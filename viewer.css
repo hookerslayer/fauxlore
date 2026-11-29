@@ -930,3 +930,16 @@ dialog.military-formation-dialog .modal-shell{height:auto;max-height:calc(100dvh
 .wall-thumb{display:inline-block;width:16px;height:16px;background:currentColor;mask-repeat:no-repeat;mask-position:center;mask-size:contain;-webkit-mask-repeat:no-repeat;-webkit-mask-position:center;-webkit-mask-size:contain}
 .wall-thumb-like{mask-image:url('assets/icons/thumb-up-filled.svg');-webkit-mask-image:url('assets/icons/thumb-up-filled.svg')}
 .wall-thumb-dislike{mask-image:url('assets/icons/thumb-down-filled.svg');-webkit-mask-image:url('assets/icons/thumb-down-filled.svg')}
+@media (max-width:720px){
+  .estate-loans-table{display:block;table-layout:auto;min-width:0}
+  .estate-loans-table thead{display:none}
+  .estate-loans-table tbody{display:grid;gap:8px}
+  .estate-loans-table tr{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;padding:10px;border:1px solid rgba(255,255,255,.12);border-radius:10px;background:rgba(255,255,255,.03)}
+  .estate-loans-table td{display:flex;justify-content:space-between;gap:8px;padding:2px 0;border:0}
+  .estate-loans-table td::before{content:attr(data-label);color:#9aa4ad;font-weight:600}
+  .estate-loans-table td:last-child{grid-column:1/-1;display:block;margin-top:4px}
+  .estate-loans-table td:last-child::before{display:block;margin-bottom:4px}
+  .estate-loan-repay{max-width:none;width:100%;grid-template-columns:minmax(0,1fr) auto}
+  .estate-loan-repay input{min-height:40px;font-size:16px}
+  .estate-loan-repay button{min-height:40px}
+}

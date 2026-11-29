@@ -1,0 +1,2 @@
+# Include SQL migrations in the structural index.
+!supabase/migrations/

@@ -11,7 +11,32 @@ import {makeSortable,filterRows} from './table-tools.js?v=conquest-20261110f';
 import {renderNeutralForces} from './neutral-forces-ui.js?v=conquest-20261110fb';
 import {renderAdminRollback} from './admin-rollback-ui.js?v=conquest-20261110fb';
 const $=id=>document.getElementById(id);
-export const LAYERS={states:'Государства',races:'Расы',religions:'Религии',resources:'Ресурсы',trade:'Торговые зоны',climate:'Климат',population:'Плотность населения',development:'Развитие',military:'Военный'};
+export const LAYERS={states:'Государства',races:'Расы',religions:'Религии',resources:'Ресурсы',trade:'Торговые зоны',climate:'Климат',relief:'Рельеф',landform:'Местность',soil:'Почва',population:'Плотность населения',development:'Развитие',military:'Военный'};
+export const TERRAIN_FIELD_CONFIG={
+  relief:{field:'relief',label:'Рельеф',values:[
+    {code:'plains',label:'Равнины',color:'#AFCB8E'},
+    {code:'hills',label:'Холмы',color:'#E7D391'},
+    {code:'mountains',label:'Горы',color:'#C7A17A'},
+    {code:'high_mountains',label:'Высокие горы',color:'#5B4A3F'}
+  ]},
+  landform:{field:'landform',label:'Местность',values:[
+    {code:'none',label:'Отсутствует',color:null},
+    {code:'forest',label:'Леса',color:'#A8C8A0'},
+    {code:'marsh',label:'Болота',color:'#7FB5AE'},
+    {code:'ephemeral_wastes',label:'Эфемерная пустошь',color:'#C7A9D9'}
+  ]},
+  soil:{field:'soil',label:'Почва',values:[
+    {code:'chernozem',label:'Черноземная',color:'#E3C978'},
+    {code:'meadow',label:'Луговая',color:'#B5CE96'},
+    {code:'poor',label:'Скудная',color:'#D8BFA2'},
+    {code:'stony',label:'Каменистая',color:'#B9B9B9'}
+  ]}
+};
+export const TERRAIN_FIELD_LAYERS=Object.freeze(Object.keys(TERRAIN_FIELD_CONFIG));
+export function terrainFieldLabel(layer,code){
+  const entry=TERRAIN_FIELD_CONFIG[layer]?.values.find(value=>value.code===code);
+  return entry?.label??(code||'—');
+}
 const MARKERS={capital:'Столица',city:'Город',fortress:'Крепость',port:'Порт'};
 const INFO={routes:'Торговые пути',provinces:'Названия провинций',states:'Названия государств',races:'Названия рас',religions:'Названия религий',resources:'Названия ресурсов',trade:'Названия торговых зон'};
 const STATE_SECTIONS=['Статистика','Провинции','Экономика','Торговля','Дипломатия','Власть и династия','Военное дело','Модификаторы','Журнал'];
@@ -74,7 +99,7 @@ let visibleFormations=[];
 let pendingDiplomacyStateId=null;
 const stateEmblemCache=new Map();
 const TRADE_STATUS_VALUES=['Отсутствует','Устье реки','Природный порт','Центр торговли I','Центр торговли II','Центр торговли III'];
-const BULK_FIELDS=[['race','Раса'],['religion','Религия'],['state','Государство'],['occupation','Оккупация'],['population','Население'],['trade_status','Торговый статус'],['resource','Ресурс'],['trade','Торговая зона'],['development','Развитие'],['control','Контроль, %'],['climate','Климат'],['terrain_type','Тип местности'],['capital','Маркер столицы'],['city','Маркер города']];
+const BULK_FIELDS=[['race','Раса'],['religion','Религия'],['state','Государство'],['occupation','Оккупация'],['population','Население'],['trade_status','Торговый статус'],['resource','Ресурс'],['trade','Торговая зона'],['development','Развитие'],['control','Контроль, %'],['climate','Климат'],['relief','Рельеф'],['landform','Местность'],['soil','Почва'],['capital','Маркер столицы'],['city','Маркер города']];
 let bulkRules=[{condition_field:'climate',condition_value:'Холодный',target_field:'population',target_value:2000},{condition_field:'climate',condition_value:'Умеренный',target_field:'population',target_value:4000},{condition_field:'climate',condition_value:'Тропический',target_field:'population',target_value:5000}],bulkPreview=null,bulkBusy=false;
 const panelPages={};let layoutFrame=0;
 let adminTool='manual',colorLayer='resources',colorCategoryId=null;
@@ -91,7 +116,7 @@ function categoryColorsMarkup(){
   const entries=categories.filter(c=>c.layer===colorLayer);
   const selected=entries.find(c=>c.id===Number(colorCategoryId))||entries[0];
   colorCategoryId=selected?.id??null;
-  return group('Цвета параметров',`<form id="category-color-form" class="stack"><label class="field"><span>Параметр</span><select id="category-color-layer">${Object.entries(LAYERS).filter(([key])=>!['population','development'].includes(key)).map(([key,label])=>`<option value="${key}" ${key===colorLayer?'selected':''}>${label}</option>`).join('')}</select></label><label class="field"><span>Значение</span><select id="category-color-value" ${selected?'':'disabled'}>${entries.map(c=>`<option value="${c.id}" ${c.id===colorCategoryId?'selected':''}>${escape(c.name)}</option>`).join('')}</select></label>${selected?`<label class="field"><span>Цвет</span><input id="category-color" type="color" value="${/^#[0-9a-f]{6}$/i.test(selected.color)?selected.color:'#888888'}"><output id="category-color-code">${escape(selected.color)}</output></label><button type="submit" class="primary">Сохранить цвет</button><p class="hint">Цвет изменится во всех провинциях с этим значением.</p>`:'<p class="hint">Значения этого параметра ещё не созданы.</p>'}</form>`);
+  return group('Цвета параметров',`<form id="category-color-form" class="stack"><label class="field"><span>Параметр</span><select id="category-color-layer">${Object.entries(LAYERS).filter(([key])=>!['population','development',...TERRAIN_FIELD_LAYERS].includes(key)).map(([key,label])=>`<option value="${key}" ${key===colorLayer?'selected':''}>${label}</option>`).join('')}</select></label><label class="field"><span>Значение</span><select id="category-color-value" ${selected?'':'disabled'}>${entries.map(c=>`<option value="${c.id}" ${c.id===colorCategoryId?'selected':''}>${escape(c.name)}</option>`).join('')}</select></label>${selected?`<label class="field"><span>Цвет</span><input id="category-color" type="color" value="${/^#[0-9a-f]{6}$/i.test(selected.color)?selected.color:'#888888'}"><output id="category-color-code">${escape(selected.color)}</output></label><button type="submit" class="primary">Сохранить цвет</button><p class="hint">Цвет изменится во всех провинциях с этим значением.</p>`:'<p class="hint">Значения этого параметра ещё не созданы.</p>'}</form>`);
 }
 function economyConfigMarkup(){
   const config=economyDraft||{};
@@ -207,6 +232,7 @@ const bulkCategoryLayer={race:'races',religion:'religions',state:'states',resour
 function bulkValueControl(field,value,side,index){
   const id=`bulk-${side}-${index}`;
   if(field==='terrain_type')return `<select data-bulk-value="${side}" data-index="${index}"><option value="" ${value==null?'selected':''}>Не задано</option>${[['forest','Лес'],['marsh','Болото'],['plains','Равнины'],['hills','Холмы'],['mountains','Горы'],['high_mountains','Высокие горы']].map(([code,label])=>`<option value="${code}" ${value===code?'selected':''}>${label}</option>`).join('')}</select>`;
+  if(TERRAIN_FIELD_CONFIG[field])return `<select data-bulk-value="${side}" data-index="${index}"><option value="" ${value==null?'selected':''}>Не задано</option>${TERRAIN_FIELD_CONFIG[field].values.map(({code,label})=>`<option value="${code}" ${value===code?'selected':''}>${label}</option>`).join('')}</select>`;
   if(field==='occupation')return `<select data-bulk-value="${side}" data-index="${index}"><option value="" ${value==null?'selected':''}>Не оккупирована</option>${categories.filter(c=>c.layer==='states').map(c=>`<option value="${escape(c.name)}" ${value===c.name?'selected':''}>${escape(c.name)}</option>`).join('')}</select>`;
   if(field==='trade_status')return `<select data-bulk-value="${side}" data-index="${index}">${TRADE_STATUS_VALUES.map(v=>`<option value="${v}" ${value===v?'selected':''}>${v}</option>`).join('')}</select>`;
   if(bulkCategoryLayer[field]&&!(field==='state'&&side==='target')){
@@ -294,14 +320,14 @@ function renderDrawer(){
   if(current==='info')host.innerHTML=group('Поиск',searchForm())+group('Карта',`<div class="check-grid">${checks({ids:'ID провинций'},{ids:settings.showIds},'ids')}${checks({routes:INFO.routes,events:'Маркеры событий'},settings.information,'information')}</div>`)+group('Подписи',`<div class="check-grid">${checks(Object.fromEntries(Object.entries(INFO).filter(([k])=>k!=='routes')),settings.information,'information')}</div>`);
   if(current==='tools')host.innerHTML=group('Инструмент',`<div class="tool-grid"><button data-tool="distance" aria-pressed="${toolMode==='distance'}">Расстояние</button><button data-tool="area" aria-pressed="${toolMode==='area'}">Площадь</button><button data-tool="coordinates" aria-pressed="${toolMode==='coordinates'}">Координаты</button><button id="copy-coordinates">Копировать точку</button></div>`)+group('Измерение',`<p class="hint">Две точки — расстояние. Три и более — площадь.</p><div id="tool-result" class="tool-result">${escape(lastToolResult||'Выберите инструмент')}</div><div class="tool-actions"><button id="finish-area">Завершить</button><button id="undo-point">Отменить точку</button><button id="clear-tool">Очистить</button></div>`)+group('Переход',`<form id="coordinate-form" class="stack"><label>Перейти к координатам</label><div class="coordinate-row"><input name="x" type="number" min="0" max="9999" step="any" placeholder="X" aria-label="Координата X" required><input name="y" type="number" min="0" max="9999" step="any" placeholder="Y" aria-label="Координата Y" required></div><button type="submit">Перейти</button></form>`);
   if(current==='admin'){
-    const fields=[['name','Название'],['race','Раса'],['religion','Религия'],['state','Государство'],['occupation','Оккупация'],['population','Население'],['trade_status','Торговый статус'],['resource','Ресурс'],['trade','Торговая зона'],['development','Развитие'],['control','Контроль, %'],['climate','Климат'],['terrain_type','Тип местности'],['capital','Маркер столицы'],['city','Маркер города']];
+    const fields=[['name','Название'],['race','Раса'],['religion','Религия'],['state','Государство'],['occupation','Оккупация'],['population','Население'],['trade_status','Торговый статус'],['resource','Ресурс'],['trade','Торговая зона'],['development','Развитие'],['control','Контроль, %'],['climate','Климат'],['relief','Рельеф'],['landform','Местность'],['soil','Почва'],['capital','Маркер столицы'],['city','Маркер города']];
     const field=fields.some(([key])=>key===paintField)?paintField:'climate';
     let valueControl='';
     if(['race','religion','resource','climate'].includes(field)){
       const layer={race:'races',religion:'religions',resource:'resources',trade:'trade',climate:'climate'}[field];
       valueControl=`<select id="admin-paint-value"><option value="">— очистить значение —</option>${categories.filter(c=>c.layer===layer).map(c=>`<option value="${escape(c.name)}" ${paintValue===c.name?'selected':''}>${escape(c.name)}</option>`).join('')}</select>`;
     }else if(field==='occupation')valueControl=`<select id="admin-paint-value"><option value="">— снять оккупацию —</option>${categories.filter(c=>c.layer==='states').map(c=>`<option value="${escape(c.name)}" ${paintValue===c.name?'selected':''}>${escape(c.name)}</option>`).join('')}</select>`;
-    else if(field==='terrain_type')valueControl=`<select id="admin-paint-value"><option value="">— убрать тип местности —</option>${[['forest','Лес'],['marsh','Болото'],['plains','Равнины'],['hills','Холмы'],['mountains','Горы'],['high_mountains','Высокие горы']].map(([code,label])=>`<option value="${code}" ${paintValue===code?'selected':''}>${label}</option>`).join('')}</select>`;
+    else if(TERRAIN_FIELD_CONFIG[field])valueControl=`<select id="admin-paint-value"><option value="">— не задано —</option>${TERRAIN_FIELD_CONFIG[field].values.map(({code,label})=>`<option value="${code}" ${paintValue===code?'selected':''}>${label}</option>`).join('')}</select>`;
     else if(['capital','city'].includes(field))valueControl=`<select id="admin-paint-value"><option value="true" ${paintValue==='true'?'selected':''}>Включить</option><option value="false" ${paintValue==='false'?'selected':''}>Выключить</option></select>`;
     else if(field==='trade_status')valueControl=`<select id="admin-paint-value">${TRADE_STATUS_VALUES.map(v=>`<option value="${v}" ${paintValue===v?'selected':''}>${v}</option>`).join('')}</select>`;
     else if(field==='control')valueControl=`<input id="admin-paint-value" type="number" min="0" max="100" step="1" value="${escape(paintValue||'100')}" placeholder="0–100%">`;
@@ -370,7 +396,7 @@ function renderDrawer(){
   if($('toggle-admin-edit'))$('toggle-admin-edit').onclick=()=>{adminEditing=!adminEditing;if(!adminEditing){paintActive=false;emit('map:admin-paint',null);}emit('admin:editing',{enabled:adminEditing});renderDrawer();};
   if($('admin-paint-field'))$('admin-paint-field').onchange=e=>{if(paintActive){paintActive=false;emit('map:admin-paint',null);}paintField=e.target.value;paintValue=({capital:'true',city:'true',control:'100'}[paintField]||'');renderDrawer();};
   if($('admin-paint-value'))$('admin-paint-value').onchange=e=>{if(paintActive){paintActive=false;emit('map:admin-paint',null);const button=$('toggle-admin-paint');button.textContent='Наносить по кликам';button.setAttribute('aria-pressed','false');}paintValue=e.target.value;};
-  if($('toggle-admin-paint'))$('toggle-admin-paint').onclick=()=>{const input=$('admin-paint-value');paintValue=input.value;if(['name','state'].includes(paintField)&&!paintValue.trim()){showStatus('Введите значение параметра',3000);return;}if(paintField==='control'&&(!Number.isInteger(Number(paintValue))||Number(paintValue)<0||Number(paintValue)>100)){showStatus('Контроль должен быть целым числом от 0 до 100',3000);return;}paintActive=!paintActive;emit('map:admin-paint',paintActive?{field:paintField,value:['population','development','control'].includes(paintField)?Number(paintValue):['capital','city'].includes(paintField)?paintValue==='true':['terrain_type','occupation'].includes(paintField)?(paintValue||null):paintValue}:null);renderDrawer();};
+  if($('toggle-admin-paint'))$('toggle-admin-paint').onclick=()=>{const input=$('admin-paint-value');paintValue=input.value;if(['name','state'].includes(paintField)&&!paintValue.trim()){showStatus('Введите значение параметра',3000);return;}if(paintField==='control'&&(!Number.isInteger(Number(paintValue))||Number(paintValue)<0||Number(paintValue)>100)){showStatus('Контроль должен быть целым числом от 0 до 100',3000);return;}paintActive=!paintActive;emit('map:admin-paint',paintActive?{field:paintField,value:['population','development','control'].includes(paintField)?Number(paintValue):['capital','city'].includes(paintField)?paintValue==='true':['terrain_type','occupation',...TERRAIN_FIELD_LAYERS].includes(paintField)?(paintValue||null):paintValue}:null);renderDrawer();};
   host.querySelectorAll('[data-bulk-field]').forEach(select=>select.onchange=()=>{const index=Number(select.dataset.index),side=select.dataset.bulkField,field=select.value;bulkRules[index][`${side}_field`]=field;bulkRules[index][`${side}_value`]=field==='trade_status'?'Отсутствует':['capital','city'].includes(field)?true:['population','development'].includes(field)?0:null;bulkPreview=null;renderDrawer();});
   host.querySelectorAll('[data-bulk-value]').forEach(input=>input.onchange=()=>{const index=Number(input.dataset.index),side=input.dataset.bulkValue,field=bulkRules[index][`${side}_field`];let value=input.value;if(['population','development','control'].includes(field))value=Number(value);else if(['capital','city'].includes(field))value=value==='true';else if(value==='')value=null;bulkRules[index][`${side}_value`]=value;bulkPreview=null;renderDrawer();});
   host.querySelectorAll('[data-bulk-remove]').forEach(button=>button.onclick=()=>{if(bulkRules.length===1){showStatus('Добавьте другое правило перед удалением этого',3000);return;}bulkRules.splice(Number(button.dataset.bulkRemove),1);bulkPreview=null;renderDrawer();});
@@ -389,15 +415,16 @@ function renderDrawer(){
 }
 function renderLegend(){
   if(!legendOpen)return;
-  const host=$('legend-content'),entries=categories.filter(c=>c.layer===settings.layer);
+  const host=$('legend-content'),entries=categories.filter(c=>c.layer===settings.layer),fieldConfig=TERRAIN_FIELD_CONFIG[settings.layer];
   let html=`<h3>${LAYERS[settings.layer]}</h3>`;
   if(settings.layer==='military')html+='<div class="military-legend"><div><i class="military-token army"><img src="assets/icons/military-army.svg?v=military-token-colors-20261027" alt=""></i><span>Армия</span></div><div><i class="military-token fleet"><img src="assets/icons/military-fleet.svg?v=military-token-colors-20261027" alt=""></i><span>Флотилия</span></div></div><p class="hint">Фишки армий и флотов видны согласно правилу тумана войны. Гарнизоны и их состав указаны в окне провинции.</p>';
+  else if(fieldConfig)html+=fieldConfig.values.map(value=>`<div class="legend-row"><i class="legend-swatch" style="${value.color?`background:${value.color}`:'background:transparent;border:1px dashed #ffffff66'}"></i><span>${escape(value.label)}</span></div>`).join('');
   else if(entries.length)html+=entries.map(c=>`<div class="legend-row"><i class="legend-swatch" style="background:${/^#[0-9a-f]{6}$/i.test(c.color)?c.color:'#888'}"></i><span>${escape(c.name)}</span></div>`).join('');
   else if(['population','development'].includes(settings.layer)){
     const values=allProvinces.map(p=>settings.layer==='population'?(p.kind==='land'&&p.population!=null?Number(p.population):null):p.development).filter(v=>v!=null);
     html+=values.length?`<p>${settings.layer==='population'?'Население провинций: ':''}от ${Math.min(...values).toLocaleString('ru-RU')} до ${Math.max(...values).toLocaleString('ru-RU')}${settings.layer==='population'?' чел.':''}</p><div class="gradient-key"></div>`:'<p class="hint">Показатели пока не заполнены.</p>';
   }else html+='<p class="hint">Для выбранного слоя данные пока не назначены.</p>';
-  host.innerHTML=group('Слой',html)+group('Местность','<div class="legend-row"><i class="terrain-swatch forest"></i><span>Лес</span></div><div class="legend-row"><i class="terrain-swatch marsh"></i><span>Болото</span></div>')+group('Территории','<div class="legend-row"><i class="legend-swatch" style="background:#ffe7d6"></i><span>Нейтральные территории</span></div><div class="legend-row"><i class="legend-swatch" style="background:#486370"></i><span>Море</span></div><div class="legend-row"><i class="legend-swatch" style="background:#1f87ad"></i><span>Озеро</span></div>');
+  host.innerHTML=group('Слой',html)+group('Местность','<div class="legend-row"><i class="terrain-swatch forest"></i><span>Леса</span></div><div class="legend-row"><i class="terrain-swatch marsh"></i><span>Болота</span></div><div class="legend-row"><i class="terrain-swatch ephemeral"></i><span>Эфемерная пустошь</span></div>')+group('Территории','<div class="legend-row"><i class="legend-swatch" style="background:#ffe7d6"></i><span>Нейтральные территории</span></div><div class="legend-row"><i class="legend-swatch" style="background:#486370"></i><span>Море</span></div><div class="legend-row"><i class="legend-swatch" style="background:#1f87ad"></i><span>Озеро</span></div>');
   queueLayout();
 }
 function togglePanel(key){

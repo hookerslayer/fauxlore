@@ -132,6 +132,7 @@ dialog.auth-dialog .modal-shell{max-height:none}dialog.auth-dialog #modal-conten
 #legend-content .terrain-swatch{display:inline-block;width:32px;height:20px;flex:none;border:1px solid #ffffff35;border-radius:3px;background-color:#d8ddce}
 #legend-content .terrain-swatch.forest{background-color:#ffe7d6;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8' shape-rendering='crispEdges'%3E%3Cpath fill='%23927768' d='M0 0h2v2H0zM4 1h2v2H4zM1 5h2v2H1zM5 5h2v2H5z'/%3E%3C/svg%3E");background-size:8px 8px}
 #legend-content .terrain-swatch.marsh{background-color:#ffe7d6;background-image:linear-gradient(#927768,#927768),linear-gradient(#927768,#927768),linear-gradient(#927768,#927768),linear-gradient(#927768,#927768),linear-gradient(#927768,#927768),linear-gradient(#927768,#927768);background-size:4px 1px,3px 1px,4px 1px,3px 1px,4px 1px,3px 1px;background-position:1px 3px,10px 6px,19px 3px,5px 13px,15px 16px,25px 12px;background-repeat:no-repeat}
+#legend-content .terrain-swatch.ephemeral{background-color:#e7dced;background-image:repeating-linear-gradient(90deg,transparent 0 3px,#8f6aa6 3px 5px);background-size:10px 100%}
 
 /* The menu frame is the only permanent surface behind navigation items. */
 dialog.menu-dialog .menu-tabs button{background:transparent;border:1px solid transparent;box-shadow:none}

@@ -1,4 +1,4 @@
-import {initUI,hydrateUI,api,loadInitialMap,settings,LAYERS,TERRAIN_FIELD_CONFIG,isAdmin,isAdminEditing,isAdminPainting,canRenameProvince,canRenameMarker,consistentProvinceProjectionApi} from './ui.js?v=terrain-fields-20261130';
+import {initUI,hydrateUI,api,loadInitialMap,settings,LAYERS,TERRAIN_FIELD_CONFIG,isAdmin,isAdminEditing,isAdminPainting,canRenameProvince,canRenameMarker,consistentProvinceProjectionApi} from './ui.js?v=province-icons-20261130b';
 import {localEventsApi} from './supabase-api.js?v=session-persist-20261122';
 import {showLocalEvent,positionLocalEvent,closeLocalEvent} from './local-events.js?v=conquest-20261110f';
 import {militaryMapApi,militaryOrderApi} from './supabase-api.js?v=session-persist-20261122';
@@ -7,6 +7,12 @@ import {distance,polygonArea,simplePolygon,niceLength} from './map-tools.js';
 // PostgreSQL metadata + tiled WebGL geometry, no full CPU pixel copy.
 const $ = id => document.getElementById(id);
 const html = value => String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const PROVINCE_ICON_MAP={
+  races:{'Люди':'race-humans','Дварфы':'race-dwarves','Эльфы':'race-elves','Полуэльфы':'race-half-elves','Зверолюди':'race-beastfolk'},
+  religions:{'Правоверие':'religion-pravoverie','Стратерианство':'religion-straterianstvo','Атомизм':'religion-atomism','Астроизм':'religion-astroism','Витализм':'religion-vitalism'},
+  resources:{'Морепродукты':'resource-fish','Лес':'resource-wood','Металлы':'resource-metals','Драгоценные металлы':'resource-precious-metals','Мех':'resource-fur','Жемчуг':'resource-pearl','Зерно':'resource-grain','Животноводство':'resource-livestock','Хлопок':'resource-cotton','Соль':'resource-salt','Фрукты':'resource-fruit','Эфемера':'resource-ephemera','Красители':'resource-dye','Табак':'resource-tobacco','Селитра':'resource-saltpeter','Сахар':'resource-sugar','Чай':'resource-tea','Кофе':'resource-coffee','Шёлк':'resource-silk','Магическая пустошь':'resource-magic-waste','Эфемерная пустошь':'resource-ephemeral-waste'}
+};
+const provinceIconId=(layer,name)=>PROVINCE_ICON_MAP[layer]?.[name]||(layer==='resources'?'resource-generic':null);
 const canvas = $('map'), labels = $('labels'), ctx = labels.getContext('2d');
 const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, preserveDrawingBuffer: false });
 const view = { x: 0, y: 0, scale: 1, min: 0.01, max: 12 };
@@ -826,6 +832,17 @@ function zoom(factor,x=viewportWidth/2,y=viewportHeight/2) {
 function select(id, focus=false) {
   const p = provinces.get(id); if (!p) { status(`Провинция с ID ${id} не найдена в игровой области`,4000); return; }
   selected = id; $('selection').hidden = false;$('selection').classList.toggle('admin-edit',p.kind==='land'&&isAdminEditing()); $('selection-title').textContent = p.name;
+  const iconHost=$('selection-icons');iconHost?.replaceChildren();
+  if(iconHost&&p.kind==='land'){
+    for(const[layer,label]of [['races','Раса'],['religions','Религия'],['resources','Ресурс']]){
+      const category=p.layers?.[layer];if(!category?.name)continue;
+      const iconId=provinceIconId(layer,category.name);if(!iconId)continue;
+      const item=document.createElement('span');item.className='selection-icon';item.tabIndex=0;
+      item.dataset.tooltip=category.name;item.setAttribute('aria-label',`${label}: ${category.name}`);
+      const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.classList.add('selection-icon-svg');
+      const use=document.createElementNS('http://www.w3.org/2000/svg','use');use.setAttribute('href',`assets/icons/province-icons.svg#${iconId}`);svg.append(use);item.append(svg);iconHost.append(item);
+    }
+  }
   const relationLine=$('selection-relations');relationLine.replaceChildren();
   if(p.kind==='land'&&p.layers?.states?.id!=null){
     const appendState=(stateId,stateName,label)=>{const row=document.createElement('div');row.className='selection-state-link';const flag=document.createElement('span');flag.className='diplomacy-flag';flag.dataset.stateFlag=String(stateId);const category=categoryList.find(item=>item.layer==='states'&&Number(item.id)===Number(stateId));flag.style.setProperty('--state-color',category?.color||'#697264');row.append(flag);const link=document.createElement('button');link.type='button';link.textContent=`${label}: ${stateName}`;link.onclick=()=>window.dispatchEvent(new CustomEvent('ui:open-diplomacy-state',{detail:{stateId:Number(stateId)}}));row.append(link);relationLine.append(row);};

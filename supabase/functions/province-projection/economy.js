@@ -50,12 +50,24 @@ function groupStatusForProvince(province,groupType){
 }
 const groupStatusEffect=(province,groupType,metric)=>GROUP_STATUS_EFFECTS[groupStatusForProvince(province,groupType)]?.[metric]??1;
 const resourceFor=(province,config=activeConfig)=>(config.resources||ECONOMY_RESOURCES).find(item=>item.name===province?.layers?.resources?.name);
+const PROVINCE_SLOT_FACTORS={Колония:[.5,0,0],Поселение:[1,0,0],Городок:[1,.35,0],Город:[1,.35,.1],Столица:[1,.35,.1]};
+function provinceClassOf(province){return province?.province_class||province?.province_type||'Поселение';}
+const resourceByName=(name,config=activeConfig)=>(config.resources||ECONOMY_RESOURCES).find(item=>item.name===name);
+function terrainProductionFactor(province){
+  return ({'Холодный':.8,'Тропический':1.2}[province?.layers?.climate?.name]??1)
+    *({hills:.95,mountains:.85,high_mountains:.75}[province?.relief]??1)
+    *({forest:.85,marsh:.6,ephemeral_wastes:0}[province?.landform]??1);
+}
+function soilProductionFactor(province,resourceName,slot){
+  return slot===1&&['Зерно','Фрукты'].includes(resourceName)
+    ?({chernozem:1.65,poor:.8,stony:.6}[province?.soil]??1):1;
+}
 export const calculateProvinceShare=(province,beneficiary)=>{const occupation=province?.occupation,owner=province?.layers?.states?.name;if(!occupation||occupation===owner)return owner===beneficiary?1:beneficiary?0:1;return occupation===beneficiary?Number(activeConfig.occupationMultiplier??.5):0;};
 
-function provincePermanentModifier(province,stateContext,key){
+function provincePermanentModifier(province,stateContext,key,resourceName=null){
   const principles=stateContext?.principles||province?.layers?.states?.principles||{};
-  const type=province?.province_type,race=province?.layers?.races?.name,religion=province?.layers?.religions?.name;
-  const resource=province?.layers?.resources?.name,hasRace=name=>race===name,hasReligion=name=>religion===name;
+  const type=provinceClassOf(province),race=province?.layers?.races?.name,religion=province?.layers?.religions?.name;
+  const resource=resourceName??province?.layers?.resources?.name,hasRace=name=>race===name,hasReligion=name=>religion===name;
   let value=0;
   if(key==='tax_efficiency'){
     if(principles.authority==='Диктат'||principles.structure==='Деспотизм')value+=.10;
@@ -124,8 +136,8 @@ function effectiveProvinceControl(province,stateContext){
 }
 export function calculateProvinceEstateTaxes(province,beneficiary=province?.layers?.states?.name,stateContext=null){
   if(province?.kind!=='land')return null;
-  const population=Math.max(0,Number(province.population)||0),counts=estatePopulation(province.province_type,population);
-  const type=activeConfig.provinceModifiers?.[province.province_type],control=effectiveProvinceControl(province,stateContext),development=developmentMultiplier(province.development??100),taxEfficiency=Math.max(0,Math.min(1,provinceTaxEfficiency(province.province_type)+provincePermanentModifier(province,stateContext,'tax_efficiency')));
+  const provinceClass=provinceClassOf(province),population=Math.max(0,Number(province.population)||0),counts=estatePopulation(provinceClass,population);
+  const type=activeConfig.provinceModifiers?.[provinceClass],control=effectiveProvinceControl(province,stateContext),development=developmentMultiplier(province.development??100),taxEfficiency=Math.max(0,Math.min(1,provinceTaxEfficiency(provinceClass)+provincePermanentModifier(province,stateContext,'tax_efficiency')));
   const occupied=province.occupation&&province.occupation!==province.layers?.states?.name;
   const rates=occupied?province.occupation_estate_tax_rates??activeConfig.estateTaxRates:province.layers?.states?.estate_tax_rates??activeConfig.estateTaxRates;
   if(!counts||!type||development===null||taxEfficiency===null||!Number.isFinite(control)||control<0||control>100)return null;
@@ -145,12 +157,13 @@ export function calculateProvinceEstateTaxes(province,beneficiary=province?.laye
 
 export function calculateProvinceEconomy(province, beneficiary=province?.layers?.states?.name,stateContext=null) {
   if(!province||province.kind!=='land')return {taxes:null,production:null,tradeInfluence:null,populationGrowth:null,recruitGrowth:null,recruitLimit:null,missing:['not-land']};
-  const type=activeConfig.provinceModifiers?.[province.province_type];
-  const resource=resourceFor(province);
+  const provinceClass=provinceClassOf(province);
+  const type=activeConfig.provinceModifiers?.[provinceClass];
   const share=calculateProvinceShare(province,beneficiary);
   const missing=[];
   if(!type)missing.push('province-type');
-  if(!resource&&province.layers?.resources?.name)missing.push('resource-coefficient');
+  const slotNames=(province.slots||[]).slice(0,3);
+  for(const name of slotNames)if(!resourceByName(name))missing.push('resource-coefficient');
   const controlPercent=effectiveProvinceControl(province,stateContext);
   const control=controlPercent===null?null:controlPercent/100;
   if(control===null)missing.push('control-modifier');
@@ -172,13 +185,16 @@ export function calculateProvinceEconomy(province, beneficiary=province?.layers?
   const rawCrime=Number(stateLayer?.crime??(stateLayer ? .2 : 0));
   const crime=Number.isFinite(rawCrime)&&rawCrime>=0&&rawCrime<=1?rawCrime:null;
   if(crime===null)missing.push('crime-rate');
-  const terrainFactor=({'Холодный':.8,'Тропический':1.2}[province.layers?.climate?.name]??1)
-    *({hills:.95,mountains:.85,high_mountains:.75}[province.relief]??1)
-    *({forest:.85,marsh:.6,ephemeral_wastes:0}[province.landform]??1);
-  const soilFactor=resource&&['Зерно','Фрукты'].includes(resource.name)
-    ?({chernozem:1.65,poor:.8,stony:.6}[province.soil]??1):1;
-  const production=type&&resource&&control!==null&&crime!==null&&development!==null
-    ?floorToInteger(population*resource.production*type.production*control*(1-crime)*share*(1+provincePermanentModifier(province,stateContext,'production'))*groupStatusEffect(province,'race','production')*groupStatusEffect(province,'religion','production')*development*terrainFactor*soilFactor):null;
+  const terrainFactor=terrainProductionFactor(province);
+  const slotFactors=PROVINCE_SLOT_FACTORS[provinceClass]||[0,0,0];
+  const slotLines=slotNames.map((name,index)=>{
+    const resource=resourceByName(name);
+    if(!resource||control===null||crime===null||development===null)return null;
+    const slotFactor=slotFactors[index]??0;
+    const amount=floorToInteger(population*resource.production*slotFactor*control*(1-crime)*share*(1+provincePermanentModifier(province,stateContext,'production',name))*groupStatusEffect(province,'race','production')*groupStatusEffect(province,'religion','production')*development*terrainFactor*soilProductionFactor(province,name,index+1));
+    return {slot:index+1,name,resource,amount,value:floorToInteger(amount*resource.value)};
+  }).filter(Boolean);
+  const production=slotLines.length?floorToInteger(slotLines.reduce((sum,line)=>sum+line.value,0)):null;
   const tradeStatus=province.trade_status||'Отсутствует';
   const tradeModifier=activeConfig.tradeStatusModifiers?.[tradeStatus];
   if(tradeModifier===undefined)missing.push('trade-status-modifier');
@@ -189,9 +205,9 @@ export function calculateProvinceEconomy(province, beneficiary=province?.layers?
   const growthPoints=provincePermanentModifier(province,stateContext,'population_growth_pp');
   const populationGrowth=growthModifier===undefined||development===null?null:province.layers?.states?.name===beneficiary?Math.max(-population,floorToInteger(population*(.015*growthModifier+growthPoints)*Math.max(0,1+raceGrowthAdjustment)*urbanizationGrowthMultiplier*(1-(crime??0)*effects.crimePopulationPenalty)*groupStatusEffect(province,'race','population')*groupStatusEffect(province,'religion','population')*development)):0;
   if(populationGrowth===null)missing.push('race-growth-coefficient');
-  const recruitGrowthModifier=activeConfig.recruitGrowthModifiers?.[province.province_type];
-  const recruitLimitModifier=activeConfig.recruitLimitModifiers?.[province.province_type];
-  const estateCounts=estatePopulation(province.province_type,population);
+  const recruitGrowthModifier=activeConfig.recruitGrowthModifiers?.[provinceClass];
+  const recruitLimitModifier=activeConfig.recruitLimitModifiers?.[provinceClass];
+  const estateCounts=estatePopulation(provinceClass,population);
   const estateRecruitModifier=estateCounts&&population>0?Object.entries(estateCounts).reduce((sum,[estate,count])=>sum+count*Number(activeConfig.estateRecruitModifiers?.[estate]??0),0)/population:0;
   if(recruitGrowthModifier===undefined)missing.push('recruit-growth-modifier');
   if(recruitLimitModifier===undefined)missing.push('recruit-limit-modifier');
@@ -199,7 +215,7 @@ export function calculateProvinceEconomy(province, beneficiary=province?.layers?
   const recruitEffect=groupStatusEffect(province,'race','recruit')*groupStatusEffect(province,'religion','recruit');
   const recruitGrowth=recruitGrowthModifier===undefined||control===null||development===null?null:floorToInteger(population/1000*recruitGrowthModifier*control*share*(1+provincePermanentModifier(province,stateContext,'recruit_growth'))*(1+recipientCrime*effects.crimeRecruitBonus)*recruitEffect*development);
   const recruitLimit=recruitLimitModifier===undefined||!estateCounts||control===null||development===null?null:floorToInteger(population/10*recruitLimitModifier*estateRecruitModifier*control*share*(1+provincePermanentModifier(province,stateContext,'recruit_limit'))*recruitEffect*development);
-  return {taxes,grossTaxes,corruptionTaxLoss,crimeTaxLoss,production,tradeInfluence,populationGrowth,recruitGrowth,recruitLimit,effectiveControl:controlPercent,crime,missing};
+  return {taxes,grossTaxes,corruptionTaxLoss,crimeTaxLoss,production,slotLines,tradeInfluence,populationGrowth,recruitGrowth,recruitLimit,effectiveControl:controlPercent,crime,missing};
 }
 
 // Province value uses the workbook's weighted components. Recruitment limits
@@ -207,8 +223,7 @@ export function calculateProvinceEconomy(province, beneficiary=province?.layers?
 export function calculateProvinceValue(province, beneficiary=province?.layers?.states?.name,stateContext=null) {
   const economy=calculateProvinceEconomy(province,beneficiary,stateContext);
   if(economy.taxes===null||economy.tradeInfluence===null||economy.recruitLimit===null)return null;
-  const resource=resourceFor(province);
-  const productionGold=(economy.production??0)*(resource?.value??0);
+  const productionGold=economy.production??0;
   const population=Math.max(0,Number(province?.population)||0);
   const weights=activeConfig.provinceValueWeights||PROVINCE_VALUE_WEIGHTS;
   const value=((economy.taxes+productionGold)*weights.gold)
@@ -246,7 +261,7 @@ export function calculateStatePolitics(provinces,politicsRows,stateName,stateCon
     const share=calculateProvinceShare(province,stateName);
     if(share<=0)continue;
     const population=Math.max(0,Number(province.population)||0);
-    const counts=estatePopulation(province.province_type,population);
+    const counts=estatePopulation(provinceClassOf(province),population);
     if(!counts)continue;
     const value=calculateProvinceValue(province,stateName,stateContext);
     const rates=province.occupation&&province.occupation!==province.layers?.states?.name
@@ -373,11 +388,11 @@ export function calculateStateProduction(provinces, beneficiary,stateContext=nul
   const population=provinces.filter(p=>p.layers?.states?.name===beneficiary).reduce((sum,p)=>sum+(Number(p.population)||0),0);
   const hasRace=name=>provinces.some(p=>p.kind==='land'&&p.layers?.states?.name===beneficiary&&p.layers?.races?.name===name);
   const hasReligion=name=>provinces.some(p=>p.kind==='land'&&p.layers?.states?.name===beneficiary&&p.layers?.religions?.name===name);
+  const linesByProvince=provinces.map(province=>({province,economy:calculateProvinceEconomy(province,beneficiary,stateContext)}));
   return (activeConfig.resources||ECONOMY_RESOURCES).filter(resource=>resource.showInProduction).map(resource=>{
-    const matching=provinces.filter(p=>p.layers?.resources?.name===resource.name);
-    const calculations=matching.map(p=>calculateProvinceEconomy(p,beneficiary,stateContext));
-    const production=calculations.every(item=>item.production!==null)
-      ?calculations.reduce((sum,item)=>sum+item.production,0):null;
+    const amounts=[];
+    for(const entry of linesByProvince)for(const line of entry.economy.slotLines||[])if(line.name===resource.name)amounts.push(line.amount);
+    const production=amounts.length?amounts.reduce((sum,amount)=>sum+amount,0):0;
     const principles=stateContext?.principles||{};
     let consumptionModifier=(['Гильдии','Адмиралтейство'].includes(principles.economy)?.10:0)
       +(hasReligion('Стратерианство')?-.20:0)
@@ -385,8 +400,8 @@ export function calculateStateProduction(provinces, beneficiary,stateContext=nul
       +(principles.authority==='Династия'&&resource.name==='Драгоценные металлы'?.10:0)
       +(hasRace('Эльфы')&&resource.name==='Драгоценные металлы'?.20:0);
     const consumption=floorToInteger(population/10*resource.consumption*Math.max(0,1+consumptionModifier));
-    return {resource:resource.name,category:resource.category,population,production,consumption,balance:production===null?null:production-consumption,
-      unresolved:calculations.some(item=>item.production===null)};
+    return {resource:resource.name,category:resource.category,population,production,consumption,balance:production-consumption,
+      unresolved:linesByProvince.some(entry=>entry.economy.production===null)};
   });
 }
 

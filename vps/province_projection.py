@@ -78,10 +78,28 @@ def _read(connection, path):
                               (path, Jsonb({}))).fetchone()[0]
 
 
+def _attach_resource_slots(routes):
+    map_data = routes.get('map') or {}
+    slots = map_data.get('resource_slots') or {}
+    if not slots:
+        return
+    for route in routes.values():
+        if not isinstance(route, dict):
+            continue
+        for key in ('provinces', 'owned_provinces'):
+            items = route.get(key)
+            if not isinstance(items, list):
+                continue
+            for province in items:
+                if isinstance(province, dict):
+                    province['slots'] = slots.get(str(province.get('id'))) or []
+
+
 def build_province_snapshot(connection, province_id: int):
     """Called only after the server has bound a verified session and DB role."""
     map_data = _read(connection, 'map')
     snapshot = {'province_id': province_id, 'routes': {'map': map_data}, 'local_events': []}
+    _attach_resource_slots(snapshot['routes'])
     province = next((p for p in map_data.get('provinces', []) if p.get('id') == province_id), None)
     if not province or province.get('kind') != 'land':
         return snapshot
@@ -133,6 +151,7 @@ def build_state_snapshot(connection, state_id: int, view: str):
     routes = {'auth/me': identity, states_path: states}
     if view not in ('trade', 'finance'):
         routes['map'] = _read(connection, 'map')
+        _attach_resource_slots(routes)
     # The worker independently checks membership before looking at private data.
     revision = connection.execute('select fauxlore.map_revision()').fetchone()[0] or {}
     rev_key = (str(revision.get('data_revision')), str(revision.get('live_revision')))

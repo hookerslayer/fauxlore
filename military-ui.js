@@ -1,4 +1,4 @@
-import {militaryApi,militaryOrderApi,militarySplitApi,militaryTransportApi,militiaApi,garrisonApi} from './supabase-api.js?v=state-table-slots-20261201';
+import {militaryApi,militaryOrderApi,militarySplitApi,militaryTransportApi,militiaApi,garrisonApi} from './supabase-api.js?v=projection-slots-20261201';
 import {makeSortable,filterRows} from './table-tools.js?v=conquest-20261110f';
 import {renderGarrisonPanel} from './garrison-ui.js?v=conquest-20261110fb';
 

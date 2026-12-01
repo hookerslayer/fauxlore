@@ -1,7 +1,7 @@
-import {initUI,hydrateUI,api,loadInitialMap,settings,LAYERS,TERRAIN_FIELD_CONFIG,isAdmin,isAdminEditing,isAdminPainting,canRenameProvince,canRenameMarker,consistentProvinceProjectionApi} from './ui.js?v=resource-three-icons-20261201';
-import {localEventsApi} from './supabase-api.js?v=resource-three-icons-20261201';
+import {initUI,hydrateUI,api,loadInitialMap,settings,LAYERS,TERRAIN_FIELD_CONFIG,isAdmin,isAdminEditing,isAdminPainting,canRenameProvince,canRenameMarker,consistentProvinceProjectionApi} from './ui.js?v=resource-split-fill2-20261201';
+import {localEventsApi} from './supabase-api.js?v=resource-split-fill2-20261201';
 import {showLocalEvent,positionLocalEvent,closeLocalEvent} from './local-events.js?v=conquest-20261110f';
-import {militaryMapApi,militaryOrderApi,upgradeProvinceCityApi} from './supabase-api.js?v=resource-three-icons-20261201';
+import {militaryMapApi,militaryOrderApi,upgradeProvinceCityApi} from './supabase-api.js?v=resource-split-fill2-20261201';
 import {isOlderMapRevision,scheduleAutomaticRetry} from './projection-sync.js?v=auto-recovery-20261031';
 import {distance,polygonArea,simplePolygon,niceLength} from './map-tools.js';
 // PostgreSQL metadata + tiled WebGL geometry, no full CPU pixel copy.
@@ -13,8 +13,6 @@ const PROVINCE_ICON_MAP={
   resources:{'Морепродукты':'resource-fish','Лес':'resource-wood','Металлы':'resource-metals','Драгоценные металлы':'resource-precious-metals','Мех':'resource-fur','Жемчуг':'resource-pearl','Зерно':'resource-grain','Животноводство':'resource-livestock','Хлопок':'resource-cotton','Соль':'resource-salt','Фрукты':'resource-fruit','Эфемера':'resource-ephemera','Красители':'resource-dye','Табак':'resource-tobacco','Селитра':'resource-saltpeter','Сахар':'resource-sugar','Чай':'resource-tea','Кофе':'resource-coffee','Шёлк':'resource-silk','Магическая пустошь':'resource-magic-waste','Эфемерная пустошь':'resource-ephemeral-waste'}
 };
 const provinceIconId=(layer,name)=>PROVINCE_ICON_MAP[layer]?.[name]||(layer==='resources'?'resource-generic':null);
-const resourceIconImages=new Map();
-(async()=>{try{const text=await (await fetch('assets/icons/province-icons.svg')).text();const doc=new DOMParser().parseFromString(text,'image/svg+xml');for(const symbol of doc.querySelectorAll('symbol[id^="resource-"]')){const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${symbol.getAttribute('viewBox')||'0 0 24 24'}" style="color:#f0ead8">${symbol.innerHTML}</svg>`;const image=new Image();image.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);resourceIconImages.set(symbol.id,image);}}catch(error){console.debug('Не удалось загрузить иконки ресурсов:',error.message);}})();
 const canvas = $('map'), labels = $('labels'), ctx = labels.getContext('2d');
 const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, preserveDrawingBuffer: false });
 const view = { x: 0, y: 0, scale: 1, min: 0.01, max: 12 };
@@ -37,7 +35,7 @@ function tintedMilitaryIcon(type,color){
   const tint=/^#[0-9a-f]{6}$/i.test(color)?color:'#6e7669',key=`${type}:${tint}`;if(tintedMilitaryIconCache.has(key))return tintedMilitaryIconCache.get(key);
   const icon=document.createElement('canvas');icon.width=32;icon.height=32;const iconContext=icon.getContext('2d');iconContext.drawImage(source,0,0,32,32);iconContext.globalCompositeOperation='source-in';iconContext.fillStyle=tint;iconContext.fillRect(0,0,32,32);tintedMilitaryIconCache.set(key,icon);return icon;
 }
-let colorsTexture,occupationColorsTexture,neutralMarkersTexture,terrainTexture,fogVisibilityTexture,activeSettings=settings,toolMode='',toolPoints=[],areaClosed=false,lastPoint=null,mapMilitary=[],militaryHitTargets=[],constructionHitTargets=[],militaryRefreshTimer=null,militaryRequestToken=0;
+let colorsTexture,occupationColorsTexture,neutralMarkersTexture,terrainTexture,fogVisibilityTexture,slot1Texture,slot2Texture,slot3Texture,slotCountTexture,slotBoundsTexture,activeSettings=settings,toolMode='',toolPoints=[],areaClosed=false,lastPoint=null,mapMilitary=[],militaryHitTargets=[],constructionHitTargets=[],militaryRefreshTimer=null,militaryRequestToken=0;
 const thematicComponents=new Map();
 let mapMarkers=[],mapColonies=[],applicationPlacement=null,applicationSelectedIds=new Set(),eventProvincePick=false;
 let mapLocalEvents=[],localEventHitTargets=[],localEventRequest=0,selectedLocalEventId=null;
@@ -123,6 +121,12 @@ function setupGL() {
   uniform sampler2D uTileSlots;
   uniform sampler2D uTypes;
   uniform sampler2D uColors;
+  uniform sampler2D uSlot1;
+  uniform sampler2D uSlot2;
+  uniform sampler2D uSlot3;
+  uniform sampler2D uSlotCount;
+  uniform sampler2D uSlotBounds;
+  uniform bool uSplitResources;
   uniform sampler2D uOccupationColors;
   uniform sampler2D uNeutralMarkers;
   uniform sampler2D uTerrain;
@@ -163,6 +167,21 @@ function setupGL() {
     const vec3 riverColor=vec3(31./255.,135./255.,173./255.);
     vec3 base=kind==1?vec3(1.,.905882,.839216):rawKind==3?riverColor:vec3(.282353,.388235,.439216);
     vec4 thematic=texelFetch(uColors,ivec2(id%256,id/256),0);
+    if(uSplitResources){
+      int slotCount=int(round(texelFetch(uSlotCount,ivec2(id%256,id/256),0).r*255.));
+      if(slotCount>0){
+        vec4 bounds=texelFetch(uSlotBounds,ivec2(id%256,id/256),0);
+        float localX=(float(p.x)-bounds.x)/max(bounds.z,1.);
+        float localY=(float(p.y)-bounds.y)/max(bounds.w,1.);
+        float splitT=clamp((localX+localY)*.5,0.,1.);
+        vec4 slot1=texelFetch(uSlot1,ivec2(id%256,id/256),0);
+        vec4 slot2=texelFetch(uSlot2,ivec2(id%256,id/256),0);
+        vec4 slot3=texelFetch(uSlot3,ivec2(id%256,id/256),0);
+        if(slotCount==1)thematic=slot1;
+        else if(slotCount==2)thematic=splitT<.5?slot1:slot2;
+        else thematic=splitT<1./3.?slot1:(splitT<2./3.?slot2:slot3);
+      }
+    }
     if(thematic.a>.5&&rawKind!=3)base=thematic.rgb;
 
     // Multiply at 60% opacity. Packed darkness already includes source alpha;
@@ -246,12 +265,14 @@ function setupGL() {
   program = gl.createProgram(); gl.attachShader(program, vertex); gl.attachShader(program, fragment); gl.linkProgram(program);
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
   gl.deleteShader(vertex); gl.deleteShader(fragment); gl.useProgram(program);
-  loc = Object.fromEntries(['Ids','Types','Colors','OccupationColors','NeutralMarkers','Terrain','FogVisibility','FogEnabled','TileSlots','Region','Viewport','Offset','MapSize','PickPoint','Scale','Dpr','TileSize','Columns','Selected','Pick','ShowOccupation','ShowNeutral','RouteCount'].map(k => [k, gl.getUniformLocation(program, `u${k}`)]));
+  loc = Object.fromEntries(['Ids','Types','Colors','OccupationColors','NeutralMarkers','Terrain','FogVisibility','FogEnabled','TileSlots','Region','Viewport','Offset','MapSize','PickPoint','Scale','Dpr','TileSize','Columns','Selected','Pick','ShowOccupation','ShowNeutral','RouteCount','Slot1','Slot2','Slot3','SlotCount','SlotBounds'].map(k => [k, gl.getUniformLocation(program, `u${k}`)]));
   loc.RouteIds=gl.getUniformLocation(program,'uRouteIds[0]');
+  loc.SplitResources=gl.getUniformLocation(program,'uSplitResources');
   gl.uniform4f(loc.Region,...region);
   gl.uniform1i(loc.Ids, 0); gl.uniform1i(loc.Types, 1); gl.uniform1i(loc.TileSlots, 2);
   gl.uniform1i(loc.Colors,4);
   gl.uniform1i(loc.OccupationColors,5);
+  gl.uniform1i(loc.Slot1,9); gl.uniform1i(loc.Slot2,10); gl.uniform1i(loc.Slot3,11); gl.uniform1i(loc.SlotCount,12); gl.uniform1i(loc.SlotBounds,13);
   gl.uniform1i(loc.Terrain,6);
   gl.uniform1i(loc.FogVisibility,7);
   gl.uniform1i(loc.NeutralMarkers,8);
@@ -290,7 +311,7 @@ function setupGL() {
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, texture);
   gl.disable(gl.DITHER); // Exact byte values for picking, including low province IDs.
-  colorsTexture=gl.createTexture(); occupationColorsTexture=gl.createTexture(); neutralMarkersTexture=gl.createTexture(); terrainTexture=gl.createTexture(); fogVisibilityTexture=gl.createTexture(); updateLayerColors(); updateTerrainTypes(); updateNeutralFlags(); updateFogVisibility();
+  colorsTexture=gl.createTexture(); occupationColorsTexture=gl.createTexture(); neutralMarkersTexture=gl.createTexture(); terrainTexture=gl.createTexture(); fogVisibilityTexture=gl.createTexture(); slot1Texture=gl.createTexture(); slot2Texture=gl.createTexture(); slot3Texture=gl.createTexture(); slotCountTexture=gl.createTexture(); slotBoundsTexture=gl.createTexture(); updateLayerColors(); updateTerrainTypes(); updateNeutralFlags(); updateFogVisibility();
 }
 function updateFogVisibility(){
   if(!fogVisibilityTexture)return;
@@ -333,6 +354,9 @@ function updateLayerColors(){
   if(!colorsTexture)return;
   const maxId=Math.max(...provinces.keys()),height=Math.ceil((maxId+1)/256),colors=new Uint8Array(256*height*4);
   const occupations=new Uint8Array(256*height*4);
+  const slot1=new Uint8Array(256*height*4),slot2=new Uint8Array(256*height*4),slot3=new Uint8Array(256*height*4);
+  const slotCounts=new Uint8Array(256*height),slotBounds=new Float32Array(256*height*4);
+  const resourceColor=name=>{const category=(categoryList||[]).find(item=>item.layer==='resources'&&item.name===name);if(category&&/^#[0-9a-f]{6}$/i.test(category.color))return category.color.slice(1).match(/../g).map(value=>parseInt(value,16));return [200,190,160];};
   const layer=activeSettings.layer,categoryLayer=layer==='military'?'states':layer,fieldConfig=TERRAIN_FIELD_CONFIG[layer];
   gl.useProgram(program);gl.uniform1i(loc.ShowOccupation,layer==='states'||layer==='military'?1:0);gl.uniform1i(loc.ShowNeutral,layer==='states'||layer==='military'?1:0);
   const numeric=p=>layer==='population'?(p.kind==='land'&&p.population!=null?Number(p.population):null):(p.development==null?null:Number(p.development));
@@ -350,6 +374,13 @@ function updateLayerColors(){
     const colony=mapColonies.find(item=>Number(item.province_id)===Number(p.id));
     if(colony?.color){const colonyRgb=colony.color.slice(1).match(/../g).map(x=>parseInt(x,16));occupations.set([...colonyRgb,128],p.id*4);}
     else if(p.occupation_color){const occupationRgb=p.occupation_color.slice(1).match(/../g).map(x=>parseInt(x,16));occupations.set([...occupationRgb,255],p.id*4);}
+    if(layer==='resources'){
+      const slots=p.slots||[];
+      slotCounts[p.id]=Math.min(3,slots.length);
+      slots.slice(0,3).forEach((name,index)=>{const slotRgb=resourceColor(name);const target=index===0?slot1:index===1?slot2:slot3;target.set([...slotRgb,255],p.id*4);});
+      const b=p.bbox||[0,0,1,1];
+      slotBounds.set([b[0],b[1],b[2]-b[0],b[3]-b[1]],p.id*4);
+    }
   }
   gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,colorsTexture);
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,256,height,0,gl.RGBA,gl.UNSIGNED_BYTE,colors);
@@ -357,6 +388,17 @@ function updateLayerColors(){
   gl.activeTexture(gl.TEXTURE5);gl.bindTexture(gl.TEXTURE_2D,occupationColorsTexture);
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,256,height,0,gl.RGBA,gl.UNSIGNED_BYTE,occupations);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+  gl.activeTexture(gl.TEXTURE9);gl.bindTexture(gl.TEXTURE_2D,slot1Texture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,256,height,0,gl.RGBA,gl.UNSIGNED_BYTE,slot1);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+  gl.activeTexture(gl.TEXTURE10);gl.bindTexture(gl.TEXTURE_2D,slot2Texture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,256,height,0,gl.RGBA,gl.UNSIGNED_BYTE,slot2);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+  gl.activeTexture(gl.TEXTURE11);gl.bindTexture(gl.TEXTURE_2D,slot3Texture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,256,height,0,gl.RGBA,gl.UNSIGNED_BYTE,slot3);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+  gl.activeTexture(gl.TEXTURE12);gl.bindTexture(gl.TEXTURE_2D,slotCountTexture);gl.texImage2D(gl.TEXTURE_2D,0,gl.R8,256,height,0,gl.RED,gl.UNSIGNED_BYTE,slotCounts);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+  gl.activeTexture(gl.TEXTURE13);gl.bindTexture(gl.TEXTURE_2D,slotBoundsTexture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,256,height,0,gl.RGBA,gl.FLOAT,slotBounds);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+  gl.uniform1i(loc.SplitResources,layer==='resources'?1:0);
   gl.activeTexture(gl.TEXTURE0);
   updateNeutralFlags();
 }
@@ -578,21 +620,6 @@ function drawLabels() {
     const labelRect={left:x-textWidth/2-3,right:x+textWidth/2+3,top:y-9,bottom:y+9};
     provinceLabels.push({text,x,y,rect:labelRect});
     occupied.add(key);
-  }
-  if(activeSettings.information.resources&&view.scale>=2.4&&resourceIconImages.size){
-    const iconSize=Math.max(12,Math.min(20,8*view.scale));
-    for(const p of ordered){
-      const slots=p.slots;if(!slots?.length)continue;
-      const x=p.center[0]*view.scale+view.x,y=p.center[1]*view.scale+view.y;
-      if(x<-40||y<-40||x>viewportWidth+40||y>viewportHeight+40)continue;
-      const names=slots.slice(0,3);
-      const total=names.length*(iconSize+3)-3;let sx=x-total/2;
-      for(const name of names){
-        const iconId=PROVINCE_ICON_MAP.resources[name];const image=iconId&&resourceIconImages.get(iconId);
-        if(image?.complete&&image.naturalWidth)ctx.drawImage(image,sx,y-iconSize-10,iconSize,iconSize);
-        sx+=iconSize+3;
-      }
-    }
   }
   for(const item of provinceLabels){
     if(labelRects.some(other=>item.rect.left<other.right+4&&item.rect.right>other.left-4&&item.rect.top<other.bottom+4&&item.rect.bottom>other.top-4))continue;

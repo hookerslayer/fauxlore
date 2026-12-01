@@ -172,8 +172,13 @@ export function calculateProvinceEconomy(province, beneficiary=province?.layers?
   const rawCrime=Number(stateLayer?.crime??(stateLayer ? .2 : 0));
   const crime=Number.isFinite(rawCrime)&&rawCrime>=0&&rawCrime<=1?rawCrime:null;
   if(crime===null)missing.push('crime-rate');
+  const terrainFactor=({'Холодный':.8,'Тропический':1.2}[province.layers?.climate?.name]??1)
+    *({hills:.95,mountains:.85,high_mountains:.75}[province.relief]??1)
+    *({forest:.85,marsh:.6,ephemeral_wastes:0}[province.landform]??1);
+  const soilFactor=resource&&['Зерно','Фрукты'].includes(resource.name)
+    ?({chernozem:1.65,poor:.8,stony:.6}[province.soil]??1):1;
   const production=type&&resource&&control!==null&&crime!==null&&development!==null
-    ?floorToInteger(population*resource.production*type.production*control*(1-crime)*share*(1+provincePermanentModifier(province,stateContext,'production'))*groupStatusEffect(province,'race','production')*groupStatusEffect(province,'religion','production')*development):null;
+    ?floorToInteger(population*resource.production*type.production*control*(1-crime)*share*(1+provincePermanentModifier(province,stateContext,'production'))*groupStatusEffect(province,'race','production')*groupStatusEffect(province,'religion','production')*development*terrainFactor*soilFactor):null;
   const tradeStatus=province.trade_status||'Отсутствует';
   const tradeModifier=activeConfig.tradeStatusModifiers?.[tradeStatus];
   if(tradeModifier===undefined)missing.push('trade-status-modifier');

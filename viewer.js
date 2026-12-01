@@ -1,7 +1,7 @@
-import {initUI,hydrateUI,api,loadInitialMap,settings,LAYERS,TERRAIN_FIELD_CONFIG,isAdmin,isAdminEditing,isAdminPainting,canRenameProvince,canRenameMarker,consistentProvinceProjectionApi} from './ui.js?v=province-growth-20261201b';
-import {localEventsApi} from './supabase-api.js?v=province-growth-20261201b';
+import {initUI,hydrateUI,api,loadInitialMap,settings,LAYERS,TERRAIN_FIELD_CONFIG,isAdmin,isAdminEditing,isAdminPainting,canRenameProvince,canRenameMarker,consistentProvinceProjectionApi} from './ui.js?v=resource-slots-fix-20261201';
+import {localEventsApi} from './supabase-api.js?v=resource-slots-fix-20261201';
 import {showLocalEvent,positionLocalEvent,closeLocalEvent} from './local-events.js?v=conquest-20261110f';
-import {militaryMapApi,militaryOrderApi,upgradeProvinceCityApi} from './supabase-api.js?v=province-growth-20261201b';
+import {militaryMapApi,militaryOrderApi,upgradeProvinceCityApi} from './supabase-api.js?v=resource-slots-fix-20261201';
 import {isOlderMapRevision,scheduleAutomaticRetry} from './projection-sync.js?v=auto-recovery-20261031';
 import {distance,polygonArea,simplePolygon,niceLength} from './map-tools.js';
 // PostgreSQL metadata + tiled WebGL geometry, no full CPU pixel copy.
@@ -1054,7 +1054,7 @@ function installMapData(data){
   tileRevision=nextTileRevision;dataRevision=String(data.data_revision||0);liveRevision=String(data.live_revision||liveRevision);region=nextRegion;
   regionSlots=(Math.ceil(region[2]/tileSize)-Math.floor(region[0]/tileSize))*(Math.ceil(region[3]/tileSize)-Math.floor(region[1]/tileSize));
   if(ready&&(tileChanged||regionChanged))resetTileCache(Math.min(regionSlots,view.scale>view.min*1.8?12:25));
-  categoryList=data.categories;mapMarkers=data.markers||[];mapColonies=data.colonies||[];mapTradeRoutes=data.trade_routes||[];provinces=new Map(data.provinces.map(p=>[p.id,{...p,rgb:p.id}]));provinceAdjacency=data.adjacency||{};provinceProjectionCache.clear();provinceProjectionPending.clear();thematicComponents.clear();
+  categoryList=data.categories;mapMarkers=data.markers||[];mapColonies=data.colonies||[];mapTradeRoutes=data.trade_routes||[];const resourceSlotMap=data.resource_slots||{};provinces=new Map(data.provinces.map(p=>{const slots=resourceSlotMap[p.id]||p.slots||null;let layers=p.layers;if(slots&&slots.length){const primary=slots[2]||slots[1]||slots[0];const category=(data.categories||[]).find(item=>item.layer==='resources'&&item.name===primary);if(category)layers={...p.layers,resources:{...category}};}return[p.id,{...p,slots,layers,rgb:p.id}];}));provinceAdjacency=data.adjacency||{};provinceProjectionCache.clear();provinceProjectionPending.clear();thematicComponents.clear();
   window.dispatchEvent(new CustomEvent('map:refreshed',{detail:data}));if(selected&&!provinces.has(selected))selected=0;if(selected)select(selected);updateLayerColors();updateTerrainTypes();updateFogVisibility();schedule();
 }
 window.addEventListener('map:cache-update',e=>{if(ready)installMapData(e.detail);});

@@ -1,4 +1,4 @@
-import {garrisonApi} from './supabase-api.js?v=province-growth-20261201b';
+import {garrisonApi} from './supabase-api.js?v=resource-slots-fix-20261201';
 
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const number=value=>Number(value||0).toLocaleString('ru-RU',{maximumFractionDigits:2});

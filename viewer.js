@@ -1,7 +1,7 @@
 import {initUI,hydrateUI,api,loadInitialMap,settings,LAYERS,TERRAIN_FIELD_CONFIG,isAdmin,isAdminEditing,isAdminPainting,canRenameProvince,canRenameMarker,consistentProvinceProjectionApi} from './ui.js?v=resource-slots-20261201';
 import {localEventsApi} from './supabase-api.js?v=session-persist-20261122';
 import {showLocalEvent,positionLocalEvent,closeLocalEvent} from './local-events.js?v=conquest-20261110f';
-import {militaryMapApi,militaryOrderApi} from './supabase-api.js?v=session-persist-20261122';
+import {militaryMapApi,militaryOrderApi,upgradeProvinceCityApi} from './supabase-api.js?v=session-persist-20261122';
 import {isOlderMapRevision,scheduleAutomaticRetry} from './projection-sync.js?v=auto-recovery-20261031';
 import {distance,polygonArea,simplePolygon,niceLength} from './map-tools.js';
 // PostgreSQL metadata + tiled WebGL geometry, no full CPU pixel copy.
@@ -866,6 +866,7 @@ function select(id, focus=false) {
     'Ценность (расчёт)':'value',
   };
   for(const[label,value]of entries){const div=document.createElement('div');div.className='province-field';if(projectionFields[label])div.dataset.projectionKey=projectionFields[label];const name=document.createElement('span');name.textContent=`${label}: `;const content=document.createElement('strong');content.textContent=val(value);div.append(name,content);details.append(div);}
+  if(p.kind==='land'&&p.province_class==='Городок'&&Number(p.development||0)>=150){const upgradeButton=document.createElement('button');upgradeButton.type='button';upgradeButton.className='province-upgrade-button';upgradeButton.textContent='Повысить до города';upgradeButton.onclick=async()=>{upgradeButton.disabled=true;try{const result=await upgradeProvinceCityApi(id);status(`Провинция повышена до города (${result.city_count}/${result.city_limit})`,5000);window.dispatchEvent(new Event('map:refresh'));}catch(error){status(error.message,5000);upgradeButton.disabled=false;}};details.append(upgradeButton);}
   if(p.kind==='land'&&canSeeEconomy&&!provinceProjectionCache.has(id)&&!provinceProjectionPending.has(id)){
     const request=consistentProvinceProjectionApi(id).then(result=>{
       provinceProjectionCache.set(id,result);

@@ -445,3 +445,9 @@ export async function adminMercenariesApi(action,payload={}) {
   if(error) throw new Error(error.message || 'Не удалось управлять наёмниками');
   return data;
 }
+
+export async function upgradeProvinceCityApi(provinceId) {
+  const {data, error} = await db.rpc('upgrade_province_city', {target_province: Number(provinceId)});
+  if (error) throw new Error(error.message);
+  return data;
+}

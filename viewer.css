@@ -950,3 +950,5 @@ dialog.military-formation-dialog .modal-shell{height:auto;max-height:calc(100dvh
   .estate-loan-repay input{min-height:40px;font-size:16px}
   .estate-loan-repay button{min-height:40px}
 }
+.province-upgrade-button{margin:10px 0 0;padding:8px 12px;border:1px solid #7f9b6a;border-radius:6px;background:#26301f;color:#e8e4d8;cursor:pointer;font:inherit}
+.province-upgrade-button:disabled{opacity:.55;cursor:default}

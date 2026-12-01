@@ -1,4 +1,4 @@
-import {garrisonApi} from './supabase-api.js?v=card-resource-icons-20261201';
+import {garrisonApi} from './supabase-api.js?v=state-table-slots-20261201';
 
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const number=value=>Number(value||0).toLocaleString('ru-RU',{maximumFractionDigits:2});

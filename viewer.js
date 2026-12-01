@@ -1,7 +1,7 @@
-import {initUI,hydrateUI,api,loadInitialMap,settings,LAYERS,TERRAIN_FIELD_CONFIG,isAdmin,isAdminEditing,isAdminPainting,canRenameProvince,canRenameMarker,consistentProvinceProjectionApi} from './ui.js?v=resource-slots-fix2-20261201';
-import {localEventsApi} from './supabase-api.js?v=resource-slots-fix2-20261201';
+import {initUI,hydrateUI,api,loadInitialMap,settings,LAYERS,TERRAIN_FIELD_CONFIG,isAdmin,isAdminEditing,isAdminPainting,canRenameProvince,canRenameMarker,consistentProvinceProjectionApi} from './ui.js?v=resource-three-icons-20261201';
+import {localEventsApi} from './supabase-api.js?v=resource-three-icons-20261201';
 import {showLocalEvent,positionLocalEvent,closeLocalEvent} from './local-events.js?v=conquest-20261110f';
-import {militaryMapApi,militaryOrderApi,upgradeProvinceCityApi} from './supabase-api.js?v=resource-slots-fix2-20261201';
+import {militaryMapApi,militaryOrderApi,upgradeProvinceCityApi} from './supabase-api.js?v=resource-three-icons-20261201';
 import {isOlderMapRevision,scheduleAutomaticRetry} from './projection-sync.js?v=auto-recovery-20261031';
 import {distance,polygonArea,simplePolygon,niceLength} from './map-tools.js';
 // PostgreSQL metadata + tiled WebGL geometry, no full CPU pixel copy.
@@ -13,6 +13,8 @@ const PROVINCE_ICON_MAP={
   resources:{'Морепродукты':'resource-fish','Лес':'resource-wood','Металлы':'resource-metals','Драгоценные металлы':'resource-precious-metals','Мех':'resource-fur','Жемчуг':'resource-pearl','Зерно':'resource-grain','Животноводство':'resource-livestock','Хлопок':'resource-cotton','Соль':'resource-salt','Фрукты':'resource-fruit','Эфемера':'resource-ephemera','Красители':'resource-dye','Табак':'resource-tobacco','Селитра':'resource-saltpeter','Сахар':'resource-sugar','Чай':'resource-tea','Кофе':'resource-coffee','Шёлк':'resource-silk','Магическая пустошь':'resource-magic-waste','Эфемерная пустошь':'resource-ephemeral-waste'}
 };
 const provinceIconId=(layer,name)=>PROVINCE_ICON_MAP[layer]?.[name]||(layer==='resources'?'resource-generic':null);
+const resourceIconImages=new Map();
+(async()=>{try{const text=await (await fetch('assets/icons/province-icons.svg')).text();const doc=new DOMParser().parseFromString(text,'image/svg+xml');for(const symbol of doc.querySelectorAll('symbol[id^="resource-"]')){const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${symbol.getAttribute('viewBox')||'0 0 24 24'}" style="color:#f0ead8">${symbol.innerHTML}</svg>`;const image=new Image();image.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);resourceIconImages.set(symbol.id,image);}}catch(error){console.debug('Не удалось загрузить иконки ресурсов:',error.message);}})();
 const canvas = $('map'), labels = $('labels'), ctx = labels.getContext('2d');
 const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, preserveDrawingBuffer: false });
 const view = { x: 0, y: 0, scale: 1, min: 0.01, max: 12 };
@@ -576,6 +578,21 @@ function drawLabels() {
     const labelRect={left:x-textWidth/2-3,right:x+textWidth/2+3,top:y-9,bottom:y+9};
     provinceLabels.push({text,x,y,rect:labelRect});
     occupied.add(key);
+  }
+  if(activeSettings.information.resources&&view.scale>=2.4&&resourceIconImages.size){
+    const iconSize=Math.max(12,Math.min(20,8*view.scale));
+    for(const p of ordered){
+      const slots=p.slots;if(!slots?.length)continue;
+      const x=p.center[0]*view.scale+view.x,y=p.center[1]*view.scale+view.y;
+      if(x<-40||y<-40||x>viewportWidth+40||y>viewportHeight+40)continue;
+      const names=slots.slice(0,3);
+      const total=names.length*(iconSize+3)-3;let sx=x-total/2;
+      for(const name of names){
+        const iconId=PROVINCE_ICON_MAP.resources[name];const image=iconId&&resourceIconImages.get(iconId);
+        if(image?.complete&&image.naturalWidth)ctx.drawImage(image,sx,y-iconSize-10,iconSize,iconSize);
+        sx+=iconSize+3;
+      }
+    }
   }
   for(const item of provinceLabels){
     if(labelRects.some(other=>item.rect.left<other.right+4&&item.rect.right>other.left-4&&item.rect.top<other.bottom+4&&item.rect.bottom>other.top-4))continue;

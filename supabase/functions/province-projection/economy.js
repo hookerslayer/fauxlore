@@ -8,13 +8,17 @@ export const ECONOMY_RESOURCES = [
   ['Промышленные','Соль',4,.35,.2],['Промышленные','Хлопок',4,.25,.15],['Промышленные','Металлы',5,.2,.15],['Промышленные','Мех',5,.2,.05],['Промышленные','Красители',6,.15,.05],
   ['Промышленные','Табак',6,.1,.05],['Промышленные','Селитра',7,.1,.05],['Роскошь','Фрукты',7,.15,.08],['Роскошь','Сахар',6,.1,.04],['Роскошь','Чай',6,.08,.03],
   ['Роскошь','Кофе',7,.08,.03],['Роскошь','Шёлк',8,.07,.03],['Роскошь','Жемчуг',9,.05,.02],['Особые','Драгоценные металлы',10,.1,.05],['Особые','Эфемера',10,.1,.01],
-  ['Особые','Эфемерная пустошь',0,0,0],['Особые','Магическая пустошь',0,0,0],
-].map(([category,name,value,production,consumption])=>({category,name,value,production,consumption,showInProduction:!name.endsWith('пустошь')}));
+].map(([category,name,value,production,consumption])=>({category,name,value,production,consumption,showInProduction:true}));
 
 export const PROVINCE_MODIFIERS = {
   'Столичная':{tax:1,production:1,trade:1.5,tradeBase:15},
   'Городская':{tax:1,production:.7,trade:1,tradeBase:10},
   'Регион':{tax:1,production:1.2,trade:.5,tradeBase:2},
+  'Колония':{tax:0,production:0,trade:.3,tradeBase:1},
+  'Поселение':{tax:.3,production:.5,trade:.5,tradeBase:2},
+  'Городок':{tax:.5,production:.8,trade:1,tradeBase:10},
+  'Город':{tax:.65,production:1,trade:1.5,tradeBase:15},
+  'Столица':{tax:.7,production:1,trade:1.5,tradeBase:15},
 };
 export const TRADE_STATUS_MODIFIERS = {
   'Отсутствует':1,'Устье реки':1.1,'Природный порт':1.25,
@@ -22,8 +26,8 @@ export const TRADE_STATUS_MODIFIERS = {
 };
 export const PROVINCE_VALUE_WEIGHTS = {gold:.001,trade:.005,production:.005,recruits:.002,population:.0005};
 
-export const RECRUIT_GROWTH_MODIFIERS={'Столичная':1.5,'Городская':1,'Регион':.5};
-export const RECRUIT_LIMIT_MODIFIERS={'Столичная':1.5,'Городская':1,'Регион':.5};
+export const RECRUIT_GROWTH_MODIFIERS={'Столичная':1.5,'Городская':1,'Регион':.5,'Колония':.3,'Поселение':.5,'Городок':.75,'Город':1,'Столица':1.5};
+export const RECRUIT_LIMIT_MODIFIERS={'Столичная':1.5,'Городская':1,'Регион':.5,'Колония':.3,'Поселение':.5,'Городок':.75,'Город':1,'Столица':1.5};
 export const ESTATE_RECRUIT_MODIFIERS={'Знать':1.2,'Духовенство':.3,'Горожане':.5,'Крестьяне':.1};
 export const ESTATE_NAMES=['Знать','Духовенство','Горожане','Крестьяне'];
 export const ESTATE_AMBITIONS={'Ключевое':.4,'Значимое':.2,'Бесправное':0};
@@ -55,19 +59,19 @@ function provincePermanentModifier(province,stateContext,key){
   let value=0;
   if(key==='tax_efficiency'){
     if(principles.authority==='Диктат'||principles.structure==='Деспотизм')value+=.10;
-    if(principles.authority==='Магистрат'&&['Городская','Столичная'].includes(type))value+=.10;
+    if(principles.authority==='Магистрат'&&['Городская','Столичная','Городок','Город','Столица'].includes(type))value+=.10;
     if(hasRace('Эльфы'))value+=.20;
     if(hasReligion('Правоверие'))value+=.15;
   }else if(key==='production'){
     if(principles.economy==='Крепостничество')value+=.50;
     if(principles.economy==='Работорговля')value+=1;
     if(principles.economy==='Корсарство')value-=.20;
-    if(principles.structure==='Ленное право'&&type==='Регион')value+=.10;
-    if((principles.structure==='Консорциум'||principles.economy==='Гильдии')&&['Городская','Столичная'].includes(type))value+=.20;
+    if(principles.structure==='Ленное право'&&['Регион','Поселение','Городок'].includes(type))value+=.10;
+    if((principles.structure==='Консорциум'||principles.economy==='Гильдии')&&['Городская','Столичная','Городок','Город','Столица'].includes(type))value+=.20;
     if(hasRace('Дварфы')&&['Металлы','Драгоценные металлы'].includes(resource))value+=.20;
     if(hasRace('Полуэльфы')&&resource==='Эфемера')value+=3;
   }else if(key==='trade_influence'){
-    if(principles.authority==='Магистрат'&&['Городская','Столичная'].includes(type))value+=.15;
+    if(principles.authority==='Магистрат'&&['Городская','Столичная','Городок','Город','Столица'].includes(type))value+=.15;
     if(principles.structure==='Консорциум')value+=.15;
     if(['Гильдии','Адмиралтейство'].includes(principles.economy))value+=.15;
     if(principles.economy==='Корсарство')value-=.15;
@@ -80,7 +84,7 @@ function provincePermanentModifier(province,stateContext,key){
     if(principles.economy==='Корсарство')value+=.30;
     if(principles.economy==='Работорговля')value+=.20;
     if(principles.military==='Гвардия')value+=1;
-    if(principles.authority==='Вече'&&type==='Регион')value+=.10;
+    if(principles.authority==='Вече'&&['Регион','Поселение','Городок'].includes(type))value+=.10;
     if(hasRace('Зверолюди'))value+=1;
     if(hasReligion('Атомизм'))value-=.20;
   }else if(key==='recruit_limit'){
@@ -101,13 +105,13 @@ function provincePermanentModifier(province,stateContext,key){
     if(item.source_kind!=='admin'||![key,...(localAliases[key]||[])].includes(item.key))continue;
     if(item.target_province_id!=null&&Number(item.target_province_id)!==Number(province.id))continue;
     const scope=String(item.scope||'');
-    if(scope==='Область:Столица'&&type!=='Столичная')continue;
-    if(scope==='Область:Города'&&!['Столичная','Городская'].includes(type))continue;
-    if(scope==='Область:Регионы'&&type!=='Регион')continue;
+    if(scope==='Область:Столица'&&!['Столичная','Столица'].includes(type))continue;
+    if(scope==='Область:Города'&&!['Столичная','Городская','Городок','Город','Столица'].includes(type))continue;
+    if(scope==='Область:Регионы'&&!['Регион','Поселение','Городок'].includes(type))continue;
     if(scope.startsWith('Область:Раса:')&&Number(scope.slice('Область:Раса:'.length))!==Number(province.layers?.races?.id))continue;
     if(scope.startsWith('Область:Религия:')&&Number(scope.slice('Область:Религия:'.length))!==Number(province.layers?.religions?.id))continue;
     if(scope.startsWith('Область:Порт:'))continue;
-    if(item.key==='regional_production'&&type!=='Регион'||item.key==='urban_production'&&!['Городская','Столичная'].includes(type))continue;
+    if(item.key==='regional_production'&&!['Регион','Поселение','Городок'].includes(type)||item.key==='urban_production'&&!['Городская','Столичная','Городок','Город','Столица'].includes(type))continue;
     if(item.key==='metal_production'&&!['Металлы','Драгоценные металлы'].includes(resource)||item.key==='ephemera_production'&&resource!=='Эфемера')continue;
     value+=Number(item.value)||0;
   }

@@ -9,7 +9,7 @@ let selectedProvinceId=null;
 export function renderGarrisonPanel(host,data,{stateId,notify,refresh,onMapChange}={}){
   if(!host)return;
   const provinces=data.provinces||[],owned=provinces.filter(p=>p.owned),neutral=provinces.filter(p=>p.neutral);
-  const selected=provinces.find(p=>Number(p.id)===selectedProvinceId)||owned.find(p=>p.type==='Столичная')||owned[0]||neutral[0];
+  const selected=provinces.find(p=>Number(p.id)===selectedProvinceId)||owned.find(p=>['Столичная','Столица'].includes(p.type))||owned[0]||neutral[0];
   selectedProvinceId=selected?.id||null;
   const projects=selected?.projects||[];
   const fort=Number(selected?.fort_level||0),wall=Number(selected?.wall_level||0);

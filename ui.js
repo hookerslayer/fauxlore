@@ -1668,7 +1668,7 @@ function renderStateDetails(host,state,tab,provinces,isAdmin,cachedIndicators=nu
     }
     return false;
   };
-  if(tab==='Провинции')provinces=[...provinces].sort((a,b)=>(a.province_type==='Столичная'?0:1)-(b.province_type==='Столичная'?0:1)||Number(a.id)-Number(b.id));
+  if(tab==='Провинции')provinces=[...provinces].sort((a,b)=>(['Столичная','Столица'].includes(a.province_type)?0:1)-(['Столичная','Столица'].includes(b.province_type)?0:1)||Number(a.id)-Number(b.id));
   if(isAdmin){
     const pageTitle=$('page-heading')?.querySelector('h1');
     if(pageTitle)pageTitle.textContent=state.name;

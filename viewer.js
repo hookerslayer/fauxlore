@@ -1,7 +1,7 @@
-import {initUI,hydrateUI,api,loadInitialMap,settings,LAYERS,TERRAIN_FIELD_CONFIG,isAdmin,isAdminEditing,isAdminPainting,canRenameProvince,canRenameMarker,consistentProvinceProjectionApi} from './ui.js?v=resource-split-fill2-20261201';
-import {localEventsApi} from './supabase-api.js?v=resource-split-fill2-20261201';
+import {initUI,hydrateUI,api,loadInitialMap,settings,LAYERS,TERRAIN_FIELD_CONFIG,isAdmin,isAdminEditing,isAdminPainting,canRenameProvince,canRenameMarker,consistentProvinceProjectionApi} from './ui.js?v=card-resource-icons-20261201';
+import {localEventsApi} from './supabase-api.js?v=card-resource-icons-20261201';
 import {showLocalEvent,positionLocalEvent,closeLocalEvent} from './local-events.js?v=conquest-20261110f';
-import {militaryMapApi,militaryOrderApi,upgradeProvinceCityApi} from './supabase-api.js?v=resource-split-fill2-20261201';
+import {militaryMapApi,militaryOrderApi,upgradeProvinceCityApi} from './supabase-api.js?v=card-resource-icons-20261201';
 import {isOlderMapRevision,scheduleAutomaticRetry} from './projection-sync.js?v=auto-recovery-20261031';
 import {distance,polygonArea,simplePolygon,niceLength} from './map-tools.js';
 // PostgreSQL metadata + tiled WebGL geometry, no full CPU pixel copy.
@@ -878,14 +878,20 @@ function select(id, focus=false) {
   selected = id; $('selection').hidden = false;$('selection').classList.toggle('admin-edit',p.kind==='land'&&isAdminEditing()); $('selection-title').textContent = p.name;
   const iconHost=$('selection-icons');iconHost?.replaceChildren();
   if(iconHost&&p.kind==='land'){
-    for(const[layer,label]of [['races','Раса'],['religions','Религия'],['resources','Ресурс']]){
-      const category=p.layers?.[layer];if(!category?.name)continue;
-      const iconId=provinceIconId(layer,category.name);if(!iconId)continue;
+    const appendIcon=(iconId,tooltip,ariaLabel)=>{
+      if(!iconId)return;
       const item=document.createElement('span');item.className='selection-icon';item.tabIndex=0;
-      item.dataset.tooltip=category.name;item.setAttribute('aria-label',`${label}: ${category.name}`);
+      item.dataset.tooltip=tooltip;item.setAttribute('aria-label',ariaLabel);
       const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.classList.add('selection-icon-svg');
       const use=document.createElementNS('http://www.w3.org/2000/svg','use');use.setAttribute('href',`assets/icons/province-icons.svg#${iconId}`);svg.append(use);item.append(svg);iconHost.append(item);
+    };
+    for(const[layer,label]of [['races','Раса'],['religions','Религия']]){
+      const category=p.layers?.[layer];if(!category?.name)continue;
+      appendIcon(provinceIconId(layer,category.name),category.name,`${label}: ${category.name}`);
     }
+    (p.slots||[]).slice(0,3).forEach((name,index)=>{
+      appendIcon(provinceIconId('resources',name),`${index+1}. ${name}`,`Ресурс ${index+1}: ${name}`);
+    });
   }
   const relationLine=$('selection-relations');relationLine.replaceChildren();
   if(p.kind==='land'&&p.layers?.states?.id!=null){

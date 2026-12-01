@@ -29,7 +29,7 @@ def verify_google_identity(token: str, client_id: str, expected_nonce: str, requ
     if len(token) > 16384:
         raise IdentityError('Invalid ID token')
     try:
-        certs = id_token._fetch_certs(request, 'https://www.googleapis.com/oauth2/v3/certs')
+        certs = id_token._fetch_certs(request, id_token._GOOGLE_OAUTH2_CERTS_URL)
         claims = google_jwt.decode(
             token, certs=certs, audience=client_id,
             clock_skew_in_seconds=10,

@@ -162,7 +162,7 @@ export function calculateProvinceEconomy(province, beneficiary=province?.layers?
   const share=calculateProvinceShare(province,beneficiary);
   const missing=[];
   if(!type)missing.push('province-type');
-  const slotNames=(province.slots||[]).slice(0,3);
+  const slotNames=province.slots?.length?province.slots.slice(0,3):(province.layers?.resources?.name?[province.layers.resources.name]:[]);
   for(const name of slotNames)if(!resourceByName(name))missing.push('resource-coefficient');
   const controlPercent=effectiveProvinceControl(province,stateContext);
   const control=controlPercent===null?null:controlPercent/100;

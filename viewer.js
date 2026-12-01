@@ -1,7 +1,7 @@
-import {initUI,hydrateUI,api,loadInitialMap,settings,LAYERS,TERRAIN_FIELD_CONFIG,isAdmin,isAdminEditing,isAdminPainting,canRenameProvince,canRenameMarker,consistentProvinceProjectionApi} from './ui.js?v=resource-slots-20261201';
-import {localEventsApi} from './supabase-api.js?v=session-persist-20261122';
+import {initUI,hydrateUI,api,loadInitialMap,settings,LAYERS,TERRAIN_FIELD_CONFIG,isAdmin,isAdminEditing,isAdminPainting,canRenameProvince,canRenameMarker,consistentProvinceProjectionApi} from './ui.js?v=province-growth-20261201b';
+import {localEventsApi} from './supabase-api.js?v=province-growth-20261201b';
 import {showLocalEvent,positionLocalEvent,closeLocalEvent} from './local-events.js?v=conquest-20261110f';
-import {militaryMapApi,militaryOrderApi,upgradeProvinceCityApi} from './supabase-api.js?v=session-persist-20261122';
+import {militaryMapApi,militaryOrderApi,upgradeProvinceCityApi} from './supabase-api.js?v=province-growth-20261201b';
 import {isOlderMapRevision,scheduleAutomaticRetry} from './projection-sync.js?v=auto-recovery-20261031';
 import {distance,polygonArea,simplePolygon,niceLength} from './map-tools.js';
 // PostgreSQL metadata + tiled WebGL geometry, no full CPU pixel copy.

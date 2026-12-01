@@ -447,6 +447,7 @@ export async function adminMercenariesApi(action,payload={}) {
 }
 
 export async function upgradeProvinceCityApi(provinceId) {
+  const db = await client();
   const {data, error} = await db.rpc('upgrade_province_city', {target_province: Number(provinceId)});
   if (error) throw new Error(error.message);
   return data;

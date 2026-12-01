@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import logging
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -13,6 +14,7 @@ from oauth_flow import OAuthFlowError
 from session_store import DEFAULT_TTL, SessionStore
 
 OAUTH_COOKIE = '__Host-fauxlore_oauth'
+logger = logging.getLogger(__name__)
 SESSION_COOKIE = '__Host-fauxlore_session'
 _COMPLETION_SCRIPT = ("const ok=new URLSearchParams(location.search).get('status')==='ok';"
                       "if(window.opener){window.opener.postMessage({type:'fauxlore:vps-oauth',success:ok},location.origin);"
@@ -65,7 +67,8 @@ def create_auth_router(*, pending, client_secret, google_transport, connection_f
                 )
                 store = SessionStore(connection)
                 token = store.create(user_id)
-        except (OAuthFlowError, IdentityError):
+        except (OAuthFlowError, IdentityError) as error:
+            logger.warning('OAuth callback failed: %s', error)
             response = RedirectResponse('/auth/complete?status=failed', status_code=303)
         else:
             response = RedirectResponse('/auth/complete?status=ok', status_code=303)

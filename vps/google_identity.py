@@ -1,10 +1,14 @@
 """Google identity verification for the future server; not wired to the preview."""
 
+import logging
 from dataclasses import dataclass
 from secrets import compare_digest
 
 from google.auth.exceptions import GoogleAuthError
+from google.auth import jwt as google_jwt
 from google.oauth2 import id_token
+
+logger = logging.getLogger(__name__)
 
 
 class IdentityError(ValueError):
@@ -25,14 +29,20 @@ def verify_google_identity(token: str, client_id: str, expected_nonce: str, requ
     if len(token) > 16384:
         raise IdentityError('Invalid ID token')
     try:
-        claims = id_token.verify_oauth2_token(token, request, audience=client_id)
+        certs = id_token._fetch_certs(request, 'https://www.googleapis.com/oauth2/v3/certs')
+        claims = google_jwt.decode(
+            token, certs=certs, audience=client_id,
+            clock_skew_in_seconds=10,
+        )
     except (ValueError, GoogleAuthError) as exc:
+        logger.warning('Google ID token rejected: %s', exc)
         raise IdentityError('Invalid ID token') from exc
     nonce = claims.get('nonce')
     subject = claims.get('sub')
     if (not isinstance(nonce, str) or not nonce or not nonce.isascii() or
             not expected_nonce.isascii() or
             not compare_digest(nonce, expected_nonce) or
+            claims.get('iss') not in ('accounts.google.com', 'https://accounts.google.com') or
             claims.get('email_verified') is not True or
             not isinstance(subject, str) or not subject or len(subject) > 255 or
             not subject.isascii() or not subject.isprintable() or

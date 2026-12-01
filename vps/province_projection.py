@@ -48,14 +48,10 @@ def cached_projection_source(connection, rev_key):
             return _SOURCE_CACHE['value'], True
     connection.execute('RESET ROLE')
     source = connection.execute('SELECT public.projection_source_api()').fetchone()[0]
-    slots = dict(connection.execute(
-        "select s.province_id, jsonb_agg(c.name order by s.slot) "
-        "from fauxlore.province_resources_slot s "
-        "join fauxlore.map_categories c on c.layer='resources' and c.id=s.resource_id "
-        "group by s.province_id").fetchall())
+    slots = connection.execute('SELECT public.fauxlore_resource_slots()').fetchone()[0] or {}
     for province in source.get('provinces', []) if isinstance(source, dict) else []:
         if isinstance(province, dict):
-            province['slots'] = slots.get(province.get('id')) or []
+            province['slots'] = slots.get(str(province.get('id'))) or []
     connection.execute('SET LOCAL ROLE authenticated')
     with _SOURCE_LOCK:
         _SOURCE_CACHE['key'] = rev_key

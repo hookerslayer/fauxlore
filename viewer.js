@@ -1,7 +1,7 @@
-import {initUI,hydrateUI,api,loadInitialMap,settings,LAYERS,TERRAIN_FIELD_CONFIG,isAdmin,isAdminEditing,isAdminPainting,canRenameProvince,canRenameMarker,consistentProvinceProjectionApi} from './ui.js?v=city-limit-overview-20261202';
-import {localEventsApi} from './supabase-api.js?v=city-limit-overview-20261202';
+import {initUI,hydrateUI,api,loadInitialMap,settings,LAYERS,TERRAIN_FIELD_CONFIG,isAdmin,isAdminEditing,isAdminPainting,canRenameProvince,canRenameMarker,consistentProvinceProjectionApi} from './ui.js?v=slot-gap-fix-20261202';
+import {localEventsApi} from './supabase-api.js?v=slot-gap-fix-20261202';
 import {showLocalEvent,positionLocalEvent,closeLocalEvent} from './local-events.js?v=conquest-20261110f';
-import {militaryMapApi,militaryOrderApi,upgradeProvinceCityApi} from './supabase-api.js?v=city-limit-overview-20261202';
+import {militaryMapApi,militaryOrderApi,upgradeProvinceCityApi} from './supabase-api.js?v=slot-gap-fix-20261202';
 import {isOlderMapRevision,scheduleAutomaticRetry} from './projection-sync.js?v=auto-recovery-20261031';
 import {distance,polygonArea,simplePolygon,niceLength} from './map-tools.js';
 // PostgreSQL metadata + tiled WebGL geometry, no full CPU pixel copy.
@@ -890,6 +890,7 @@ function select(id, focus=false) {
       appendIcon(provinceIconId(layer,category.name),category.name,`${label}: ${category.name}`);
     }
     (p.slots||[]).slice(0,3).forEach((name,index)=>{
+      if(!name)return;
       appendIcon(provinceIconId('resources',name),`${index+1}. ${name}`,`Ресурс ${index+1}: ${name}`);
     });
   }
@@ -907,7 +908,7 @@ function select(id, focus=false) {
   const occupiedByOther=p.occupation&&p.occupation!==p.layers?.states?.name;
   const canSeeEconomy=isAdmin()||(occupiedByOther?p.occupation_estate_tax_rates!=null:p.layers?.states?.estate_tax_rates!=null);
   const economy=canSeeEconomy?(provinceProjectionCache.get(id)||{}):{};
-  const entries=p.kind==='sea'?[['ID',id],['Название',p.name],['Площадь',`${p.area.toLocaleString('ru-RU')} km²`],['Тип объекта','Море']]:[['ID',id],['Тип объекта',p.kind==='lake'?'Озеро':'Суша'],['Название',p.name],['Раса',p.layers?.races?.name],['Религия',p.layers?.religions?.name],['Государство',p.layers?.states?.name],['Оккупация',p.occupation],['Тип провинции',p.province_class||p.province_type],['Население',Number(p.population??0).toLocaleString('ru-RU')],['Прирост населения (расчёт)',economy.populationGrowth?.toLocaleString('ru-RU')],['Торговый статус',p.trade_status],['Ресурсы',(p.slots||[]).length?p.slots.map((name,index)=>`${index+1}. ${name}`).join(' · '):'—'],['Торговая зона',p.layers?.trade?.name],['Развитие',p.development],['Контроль',`${p.control??100}%`],['Налоги (расчёт)',economy.taxes],['Производство, G (расчёт)',economy.production],['Торговое влияние (расчёт)',economy.tradeInfluence],['Прирост рекрутов (расчёт)',economy.recruitGrowth],['Лимит рекрутов (расчёт)',economy.recruitLimit],['Ценность (расчёт)',economy.value??null],['Климат',p.layers?.climate?.name],['Рельеф',fieldLabel('relief',p.relief)],['Местность',fieldLabel('landform',p.landform)],['Почва',fieldLabel('soil',p.soil)],['Площадь',`${p.area.toLocaleString('ru-RU')} km²`]];
+  const entries=p.kind==='sea'?[['ID',id],['Название',p.name],['Площадь',`${p.area.toLocaleString('ru-RU')} km²`],['Тип объекта','Море']]:[['ID',id],['Тип объекта',p.kind==='lake'?'Озеро':'Суша'],['Название',p.name],['Раса',p.layers?.races?.name],['Религия',p.layers?.religions?.name],['Государство',p.layers?.states?.name],['Оккупация',p.occupation],['Тип провинции',p.province_class||p.province_type],['Население',Number(p.population??0).toLocaleString('ru-RU')],['Прирост населения (расчёт)',economy.populationGrowth?.toLocaleString('ru-RU')],['Торговый статус',p.trade_status],['Ресурсы',(p.slots||[]).some(Boolean)?p.slots.map((name,index)=>name?`${index+1}. ${name}`:null).filter(Boolean).join(' · '):'—'],['Торговая зона',p.layers?.trade?.name],['Развитие',p.development],['Контроль',`${p.control??100}%`],['Налоги (расчёт)',economy.taxes],['Производство, G (расчёт)',economy.production],['Торговое влияние (расчёт)',economy.tradeInfluence],['Прирост рекрутов (расчёт)',economy.recruitGrowth],['Лимит рекрутов (расчёт)',economy.recruitLimit],['Ценность (расчёт)',economy.value??null],['Климат',p.layers?.climate?.name],['Рельеф',fieldLabel('relief',p.relief)],['Местность',fieldLabel('landform',p.landform)],['Почва',fieldLabel('soil',p.soil)],['Площадь',`${p.area.toLocaleString('ru-RU')} km²`]];
   if(p.kind==='land'&&!p.layers?.states?.id&&neutralMarkersInProvince(id).length)entries.push(['Колонизация','Недоступна: в провинции есть нейтральный маркер']);
   const projectionFields={
     'Прирост населения (расчёт)':'populationGrowth','Налоги (расчёт)':'taxes',

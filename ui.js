@@ -1,5 +1,5 @@
 import {modifierTypes,resourceModifiers,isResourceModifier,resourceModifierPayload,instantModifiers,isInstantModifier} from './modifier-catalog.js?v=modifiers-20261112';
-import {playerContactsApi,supabaseApi,supabaseLogin,loadSupabaseInitialMap,hasAuthenticatedSession,militaryApi,militaryOrderApi,militarySplitApi,militiaApi,garrisonApi,estateInvestmentApi,estateSocialApi,estateFiscalApi,colonizationApi,conquestApi,turnLimitsApi,turnReportApi,diplomacyMatrixApi,adminColonizationModifiersApi,adminResourcesApi,adminModifiersApi,instantModifierApi,judgeAssignmentsApi,judgeStateStatisticsApi,adminGlobalModifiersApi,stateProvinceProjectionApi as requestStateProjection,stateRankingsApi,provinceProjectionApi as requestProvinceProjection,governmentFormPreviewApi,stateJournalApi,stateDevelopmentGrowthApi,adminMercenariesApi} from './supabase-api.js?v=wall-cat-full-20261202';
+import {playerContactsApi,supabaseApi,supabaseLogin,loadSupabaseInitialMap,hasAuthenticatedSession,militaryApi,militaryOrderApi,militarySplitApi,militiaApi,garrisonApi,estateInvestmentApi,estateSocialApi,estateFiscalApi,colonizationApi,conquestApi,turnLimitsApi,turnReportApi,diplomacyMatrixApi,adminColonizationModifiersApi,adminResourcesApi,adminModifiersApi,instantModifierApi,judgeAssignmentsApi,judgeStateStatisticsApi,adminGlobalModifiersApi,stateProvinceProjectionApi as requestStateProjection,stateRankingsApi,provinceProjectionApi as requestProvinceProjection,governmentFormPreviewApi,stateJournalApi,stateDevelopmentGrowthApi,adminMercenariesApi} from './supabase-api.js?v=wall-cat-polish-20261202';
 import {loadConsistentProjection,scheduleAutomaticRetry} from './projection-sync.js?v=auto-recovery-20261031';
 import {refreshStateView} from './view-state.js?v=quiet-refresh-20261031';
 import {PRINCIPLES} from './state-principles.js';
@@ -2077,6 +2077,7 @@ async function renderStateRatings(host){
   if(!host)return;
   try{
     const data=await stateRankingsApi();
+    try{if(localStorage.getItem('fauxlore-wall-cat-fish')!=='1')localStorage.setItem('fauxlore-wall-cat-fish','1');}catch{}
     const order=['income','prestige','taxes','production','trade','development','recruits','army','population'];
     const present=order.filter(key=>data[key]);
     const tabs=present.map((key,index)=>`<button type="button" role="tab" data-rating-tab="${key}" aria-selected="${index===0}">${escape(data[key].title||key)}</button>`).join('');

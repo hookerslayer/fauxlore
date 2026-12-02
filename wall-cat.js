@@ -16,7 +16,18 @@ export function mountWallCat(host,{user}={}){
   page.append(wrap);
   const art=wrap.querySelector('[data-cat-art]'),bubble=wrap.querySelector('[data-cat-bubble]');
   const hide=wrap.querySelector('[data-cat-hide]'),show=wrap.querySelector('[data-cat-show]');
-  let mode='idle',eyes='o.o',petCount=Number(safeStorage.get('fauxlore-wall-cat-pets')||0),idleTimer=0,timer=0,friend=null,phraseTimer=0;
+  let mode='idle',eyes='o.o',petCount=Number(safeStorage.get('fauxlore-wall-cat-pets')||0),idleTimer=0,timer=0,friend=null,phraseTimer=0,audio=null;
+  const purr=()=>{
+    try{
+      audio??=new (window.AudioContext||window.webkitAudioContext)();
+      const osc=audio.createOscillator(),gain=audio.createGain();
+      osc.type='sawtooth';osc.frequency.value=58;gain.gain.value=.035;
+      osc.connect(gain).connect(audio.destination);osc.start();
+      osc.frequency.linearRampToValueAtTime(44,audio.currentTime+.38);
+      gain.gain.exponentialRampToValueAtTime(.001,audio.currentTime+.42);
+      osc.stop(audio.currentTime+.44);
+    }catch{}
+  };
   const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const isNight=()=>{const h=new Date().getHours();return h<6||h>=23;};
   const isWinter=()=>[11,0,1].includes(new Date().getMonth());
@@ -45,12 +56,14 @@ export function mountWallCat(host,{user}={}){
   };
   const setHidden=hidden=>{wrap.classList.toggle('is-hidden',hidden);safeStorage.set('fauxlore-wall-cat-hidden',hidden?'1':'0');};
   setHidden(safeStorage.get('fauxlore-wall-cat-hidden')==='1');
+  if(safeStorage.get('fauxlore-wall-cat-fish')==='1'){safeStorage.set('fauxlore-wall-cat-fish','0');setTimeout(fish,300);}
   hide.onclick=()=>{setHidden(true);say('Мяу...');};
   show.onclick=()=>{setHidden(false);wake();say('Я вернулся!');};
   wrap.addEventListener('pointerenter',wake);
   wrap.addEventListener('click',event=>{
     if(event.target.closest('button'))return;
     wake();petCount+=1;safeStorage.set('fauxlore-wall-cat-pets',String(petCount));
+    if(petCount%5===0)purr();
     if(petCount%10===0){dance('Муррр!');}else{say(PHRASES[petCount%PHRASES.length]);setMode('love',900);}
   });
   wrap.addEventListener('dblclick',()=>{dance('Дискотека!');fish();});
@@ -81,5 +94,8 @@ export function mountWallCat(host,{user}={}){
   });
   if(!reduced)timer=setInterval(()=>{if(!wrap.isConnected){clearInterval(timer);return;}if(mode==='idle'){eyes=eyes==='o.o'?'o.O':eyes==='o.O'?'O.o':'o.o';render();}},900);
   wake();render();
+  const postCount=page.querySelectorAll('.wall-post').length;
+  if(postCount===0)setMode('sleep');
+  else if(postCount>=3)dance('Стена кипит!');
   return {destroy(){clearInterval(timer);clearTimeout(idleTimer);wrap.remove();friend?.remove();}};
 }

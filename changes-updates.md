@@ -11,6 +11,15 @@
 - Запись добавляется до коммита; изменение без записи не считается завершённым.
 - История до создания журнала остаётся в Git; журнал ведётся начиная с версии `2026.11.29.1`.
 
+## 2026.12.02.10 — 2026-12-02
+
+### Рейтинг: разрешение в bridge
+
+- 404 `Unknown RPC` давал не PostgREST, а `postgrest_bridge.py`: `state_rankings` отсутствовал в `ALLOWED_RPC`.
+- Функция добавлена в allowlist bridge; сервис `fauxlore-postgrest-bridge-production` перезапущен.
+- Проверка: без сессии маршрут отвечает 401 `permission denied for function state_rankings` (ожидаемо), а не 404; с сессией роль `authenticated` имеет execute.
+- Файл: `vps/postgrest_bridge.py`.
+
 ## 2026.12.02.9 — 2026-12-02
 
 ### Рейтинг: public-обёртка

@@ -1,4 +1,4 @@
-import {localEventsApi} from './supabase-api.js?v=slot-gap-fix-20261202';
+import {localEventsApi} from './supabase-api.js?v=state-rankings-20261202';
 
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const localKeys=new Set(['tax_efficiency','production','trade_influence','population_growth','recruit_growth','recruit_limit','development']);

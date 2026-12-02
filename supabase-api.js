@@ -452,3 +452,9 @@ export async function upgradeProvinceCityApi(provinceId) {
   if (error) throw new Error(error.message);
   return data;
 }
+export async function stateRankingsApi() {
+  const db = await client();
+  const {data, error} = await db.rpc('state_rankings');
+  if (error) throw new Error(error.message);
+  return data;
+}

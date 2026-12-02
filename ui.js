@@ -1,5 +1,5 @@
 import {modifierTypes,resourceModifiers,isResourceModifier,resourceModifierPayload,instantModifiers,isInstantModifier} from './modifier-catalog.js?v=modifiers-20261112';
-import {playerContactsApi,supabaseApi,supabaseLogin,loadSupabaseInitialMap,hasAuthenticatedSession,militaryApi,militaryOrderApi,militarySplitApi,militiaApi,garrisonApi,estateInvestmentApi,estateSocialApi,estateFiscalApi,colonizationApi,conquestApi,turnLimitsApi,turnReportApi,diplomacyMatrixApi,adminColonizationModifiersApi,adminResourcesApi,adminModifiersApi,instantModifierApi,judgeAssignmentsApi,judgeStateStatisticsApi,adminGlobalModifiersApi,stateProvinceProjectionApi as requestStateProjection,provinceProjectionApi as requestProvinceProjection,governmentFormPreviewApi,stateJournalApi,stateDevelopmentGrowthApi,adminMercenariesApi} from './supabase-api.js?v=slot-gap-fix-20261202';
+import {playerContactsApi,supabaseApi,supabaseLogin,loadSupabaseInitialMap,hasAuthenticatedSession,militaryApi,militaryOrderApi,militarySplitApi,militiaApi,garrisonApi,estateInvestmentApi,estateSocialApi,estateFiscalApi,colonizationApi,conquestApi,turnLimitsApi,turnReportApi,diplomacyMatrixApi,adminColonizationModifiersApi,adminResourcesApi,adminModifiersApi,instantModifierApi,judgeAssignmentsApi,judgeStateStatisticsApi,adminGlobalModifiersApi,stateProvinceProjectionApi as requestStateProjection,stateRankingsApi,provinceProjectionApi as requestProvinceProjection,governmentFormPreviewApi,stateJournalApi,stateDevelopmentGrowthApi,adminMercenariesApi} from './supabase-api.js?v=state-rankings-20261202';
 import {loadConsistentProjection,scheduleAutomaticRetry} from './projection-sync.js?v=auto-recovery-20261031';
 import {refreshStateView} from './view-state.js?v=quiet-refresh-20261031';
 import {PRINCIPLES} from './state-principles.js';
@@ -39,7 +39,7 @@ export function terrainFieldLabel(layer,code){
 }
 const MARKERS={capital:'Столица',city:'Город',fortress:'Крепость',port:'Порт'};
 const INFO={routes:'Торговые пути',provinces:'Названия провинций',states:'Названия государств',races:'Названия рас',religions:'Названия религий',resources:'Названия ресурсов',trade:'Названия торговых зон'};
-const STATE_SECTIONS=['Статистика','Провинции','Экономика','Торговля','Дипломатия','Власть и династия','Военное дело','Модификаторы','Журнал'];
+const STATE_SECTIONS=['Статистика','Провинции','Экономика','Торговля','Дипломатия','Власть и династия','Военное дело','Модификаторы','Журнал','Рейтинг'];
 const PANELS={legend:['Легенда','list','left'],control:['Управление','sliders-horizontal','right'],markers:['Маркеры','map-pin','right'],info:['Информация','info','right'],tools:['Инструменты','ruler','right'],admin:['Редактор карты','shield','right']};
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const emit=(name,detail)=>window.dispatchEvent(new CustomEvent(name,{detail}));
@@ -1737,6 +1737,7 @@ function renderStateDetails(host,state,tab,provinces,isAdmin,cachedIndicators=nu
   else if(tab==='Торговля')detail=`<div data-state-trade><p class="hint">Загружаю торговые данные…</p></div>`;
   else if(tab==='Модификаторы')detail=`<div data-state-modifiers><p class="hint">Загружаю действующие модификаторы…</p></div>`;
   else if(tab==='Журнал')detail=`<div data-state-journal><p class="hint">Загружаю журнал…</p></div>`;
+  else if(tab==='Рейтинг')detail='<div data-state-ratings><p class="hint">Загружаю рейтинг…</p></div>';
   else if(tab==='Производство')detail='<div data-state-production><p class="hint">Загружаю производство…</p></div>';
   if(!detail)detail=`<div class="empty-page"><span class="badge">В РАЗРАБОТКЕ</span><h2>${escape(tab)}</h2><p>Содержание раздела пока не опубликовано.</p></div>`;
   host.innerHTML=`<div class="state-menu stack">${isAdmin?'<button id="state-back" type="button">← Все государства</button>':''}${!isAdmin?`<div class="state-heading"><h3>${escape(state.name)}</h3></div>`:''}${isAdmin?`<nav class="state-subtabs" aria-label="Разделы государства">${STATE_SECTIONS.map(name=>`<button type="button" data-state-tab="${escape(name)}" class="${name===tab?'active':''}">${name==='Статистика'?'Обзор':escape(name)}</button>`).join('')}</nav>`:''}<section class="state-detail"><h3>${escape(tab==='Статистика'?'Обзор':tab)}</h3>${detail}</section>${isAdmin?'<button id="state-delete" class="danger-button" type="button">Удалить государство</button>':''}</div>`;
@@ -1744,6 +1745,7 @@ function renderStateDetails(host,state,tab,provinces,isAdmin,cachedIndicators=nu
   if(tab==='Статистика')void renderTurnLimits(host.querySelector('[data-turn-limits]'),Number(state.id));
   if(tab==='Статистика'){const cityProvince=provinces.find(p=>p.city_limit!=null);const cityTarget=host.querySelector('[data-city-count]');if(cityTarget)cityTarget.textContent=cityProvince?`${Number(cityProvince.city_count||0)} / ${Number(cityProvince.city_limit)}`:'—';}
   if(tab==='Журнал')void renderStateJournal(host.querySelector('[data-state-journal]'),Number(state.id));
+  if(tab==='Рейтинг')void renderStateRatings(host.querySelector('[data-state-ratings]'));
   if(isAdmin){
     const picker=document.createElement('label');picker.className='page-tab-picker';picker.innerHTML=`<span>Раздел государства</span><select aria-label="Раздел государства">${STATE_SECTIONS.map(name=>`<option value="${escape(name)}" ${name===tab?'selected':''}>${name==='Статистика'?'Обзор':escape(name)}</option>`).join('')}</select>`;
     host.querySelector('.state-subtabs').after(picker);
@@ -2071,6 +2073,21 @@ async function renderStatesMenu(host){
   catch(error){if(host.isConnected&&activeMenuSection==='Государства')host.innerHTML=`<p class="form-message">${escape(error.message)}</p>`;}
 }
 
+async function renderStateRatings(host){
+  if(!host)return;
+  try{
+    const data=await stateRankingsApi();
+    const order=['income','prestige','taxes','production','trade','development','recruits','army','population'];
+    const present=order.filter(key=>data[key]);
+    const tabs=present.map((key,index)=>`<button type="button" role="tab" data-rating-tab="${key}" aria-selected="${index===0}">${escape(data[key].title||key)}</button>`).join('');
+    const panels=present.map((key,index)=>{const rows=data[key].rows||[];return `<section data-rating-panel="${key}" ${index?'hidden':''}><div class="table-scroll"><table class="state-data-table"><thead><tr><th>Место</th><th>Государство</th><th>Игрок</th></tr></thead><tbody>${rows.length?rows.map(row=>`<tr><td>${Number(row.rank)}</td><td>${escape(row.state_name)}</td><td>${escape(row.player||'—')}</td></tr>`).join(''):'<tr><td colspan="3" class="hint">Нет данных.</td></tr>'}</tbody></table></div></section>`;}).join('');
+    host.innerHTML=`<div class="trade-subtabs" role="tablist" aria-label="Рейтинги">${tabs}</div>${panels}`;
+    host.querySelectorAll('[data-rating-tab]').forEach(button=>button.onclick=()=>{
+      host.querySelectorAll('[data-rating-tab]').forEach(item=>item.setAttribute('aria-selected',String(item===button)));
+      host.querySelectorAll('[data-rating-panel]').forEach(panel=>{panel.hidden=panel.dataset.ratingPanel!==button.dataset.ratingTab;});
+    });
+  }catch(error){host.innerHTML=`<p class="hint">${escape(error.message)}</p>`;}
+}
 function renderStatesContent(host,selectedId=null,tab='Статистика',create=false){
   if(!host.isConnected)return;
   const state=stateRows.find(row=>row.id===Number(selectedId));

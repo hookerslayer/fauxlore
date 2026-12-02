@@ -35,7 +35,12 @@ export const ESTATE_INFLUENCE_FACTORS={'Ключевое':3,'Значимое':1
 export const DEFAULT_ECONOMY_CONFIG={resources:ECONOMY_RESOURCES,estateTaxRates:BASE_ESTATE_TAX_RATES,provinceModifiers:PROVINCE_MODIFIERS,tradeStatusModifiers:TRADE_STATUS_MODIFIERS,raceGrowthModifiers:{Люди:1,Дварфы:.8,Полуэльфы:.75,Эльфы:.35,Зверолюди:.6},recruitGrowthModifiers:RECRUIT_GROWTH_MODIFIERS,recruitLimitModifiers:RECRUIT_LIMIT_MODIFIERS,estateRecruitModifiers:ESTATE_RECRUIT_MODIFIERS,provinceValueWeights:PROVINCE_VALUE_WEIGHTS,estateTaxGreed:{'Ключевое|Знать':.35,'Ключевое|Духовенство':.3,'Ключевое|Горожане':.3,'Ключевое|Крестьяне':.2,'Значимое|Знать':.2,'Значимое|Духовенство':.15,'Значимое|Горожане':.15,'Значимое|Крестьяне':.1,'Бесправное|Знать':.05,'Бесправное|Духовенство':.05,'Бесправное|Горожане':.05,'Бесправное|Крестьяне':0},taxLoyaltySensitivity:.5,occupationMultiplier:.5};
 let activeConfig=DEFAULT_ECONOMY_CONFIG;
 export const DEFAULT_STATE_EFFECTS={crimeTaxPenalty:.25,crimePopulationPenalty:.5,crimeRecruitBonus:.5,corruptionTaxPenalty:1,corruptionLoyaltyDivisor:6,corruptionLoyaltyCap:.15,overloadCorruptionPerRatio:1,overloadCorruptionCapPP:3,corruptionRecoveryCapPP:1,corruptionGrowthCapPP:3,urbanizationThreshold:.15,urbanizationPenaltySlope:.5,urbanizationPenaltyCap:.5};
-export function setEconomyConfig(config){if(config&&typeof config==='object')activeConfig={...DEFAULT_ECONOMY_CONFIG,...config,stateEffects:{...DEFAULT_STATE_EFFECTS,...config.stateEffects}};}
+export function setEconomyConfig(config){if(config&&typeof config==='object')activeConfig={...DEFAULT_ECONOMY_CONFIG,...config,
+  provinceModifiers:{...DEFAULT_ECONOMY_CONFIG.provinceModifiers,...(config.provinceModifiers||{})},
+  recruitGrowthModifiers:{...DEFAULT_ECONOMY_CONFIG.recruitGrowthModifiers,...(config.recruitGrowthModifiers||{})},
+  recruitLimitModifiers:{...DEFAULT_ECONOMY_CONFIG.recruitLimitModifiers,...(config.recruitLimitModifiers||{})},
+  estateRecruitModifiers:{...DEFAULT_ECONOMY_CONFIG.estateRecruitModifiers,...(config.estateRecruitModifiers||{})},
+  stateEffects:{...DEFAULT_STATE_EFFECTS,...config.stateEffects}};}
 export function getEconomyConfig(){return activeConfig;}
 
 const floorToInteger=value=>Math.floor(Number(value)||0);
@@ -506,17 +511,19 @@ export function calculateTradeZoneForecast(provinces,previousPrices=new Map()){
   const zoneIds=[...new Set(controlled.map(p=>Number(p.layers?.trade?.id)).filter(Number.isFinite))];
   return zoneIds.map(id=>{
     const zone=controlled.filter(p=>Number(p.layers?.trade?.id)===id),states=new Map(),influence=new Map();
-    for(const p of zone){
+    const zoneRows=zone.map(p=>{
       const owner=p.layers?.states?.name,controller=p.occupation&&p.occupation!==owner?p.occupation:owner;
-      if(!controller)continue;
-      states.set(controller,(states.get(controller)||0)+(Number(p.population)||0));
-      influence.set(controller,(influence.get(controller)||0)+(Number(calculateProvinceEconomy(p,controller).tradeInfluence)||0));
+      return {province:p,controller,economy:controller?calculateProvinceEconomy(p,controller):null};
+    });
+    for(const row of zoneRows){
+      if(!row.controller)continue;
+      states.set(row.controller,(states.get(row.controller)||0)+(Number(row.province.population)||0));
+      influence.set(row.controller,(influence.get(row.controller)||0)+(Number(row.economy?.tradeInfluence)||0));
     }
     const resources=(activeConfig.resources||ECONOMY_RESOURCES).filter(r=>r.showInProduction).map(resource=>{
-      const production=zone.filter(p=>p.layers?.resources?.name===resource.name).reduce((sum,p)=>{
-        const owner=p.layers?.states?.name,controller=p.occupation&&p.occupation!==owner?p.occupation:owner;
-        return sum+(controller?Number(calculateProvinceEconomy(p,controller).production)||0:0);
-      },0);
+      const production=zoneRows.reduce((sum,row)=>sum+(row.economy?.slotLines||[])
+        .filter(line=>line.name===resource.name)
+        .reduce((lineSum,line)=>lineSum+line.amount,0),0);
       let demand=0;for(const pop of states.values())demand+=floorToInteger(pop/10*resource.consumption);
       const zonePrices=previousPrices.get?.(id)||previousPrices[id]||new Map();
       const previousValue=Number(zonePrices.get?.(resource.name)??zonePrices[resource.name]??resource.value);

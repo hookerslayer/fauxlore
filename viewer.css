@@ -952,3 +952,8 @@ dialog.military-formation-dialog .modal-shell{height:auto;max-height:calc(100dvh
 }
 .province-upgrade-button{margin:10px 0 0;padding:8px 12px;border:1px solid #7f9b6a;border-radius:6px;background:#26301f;color:#e8e4d8;cursor:pointer;font:inherit}
 .province-upgrade-button:disabled{opacity:.55;cursor:default}
+.wall-cat{position:fixed;right:18px;bottom:18px;z-index:5;pointer-events:none;opacity:.9;filter:drop-shadow(0 6px 14px #0008);animation:wall-cat-bob 1.15s ease-in-out infinite}
+.wall-cat-art{margin:0;font:600 14px/1.05 ui-monospace,SFMono-Regular,Consolas,monospace;color:#e8d9a3;white-space:pre;text-align:left}
+@keyframes wall-cat-bob{0%,100%{transform:translateY(0) rotate(-2deg)}50%{transform:translateY(-7px) rotate(2deg)}}
+@media(max-width:700px){.wall-cat{display:none}}
+@media(prefers-reduced-motion:reduce){.wall-cat{animation:none}}

@@ -1,7 +1,7 @@
 import {modifierTypes,resourceModifiers,isResourceModifier,resourceModifierPayload,instantModifiers,isInstantModifier} from './modifier-catalog.js?v=20261102d';
 import {setupWallEditor,renderWallDocument} from './wall-editor.js?v=wall-list-fix-20261031';
-import {wallApi,adminModifiersApi,wallVerdictManyApi} from './supabase-api.js?v=wall-cat-polish-20261202';
-import {mountWallCat} from './wall-cat.js?v=wall-cat-polish-20261202';
+import {wallApi,adminModifiersApi,wallVerdictManyApi} from './supabase-api.js?v=wall-cat-costume-20261202';
+import {mountWallCat} from './wall-cat.js?v=wall-cat-costume-20261202';
 
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const date=value=>new Date(value).toLocaleString('ru-RU');

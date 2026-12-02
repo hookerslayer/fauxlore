@@ -1,6 +1,6 @@
 // Панель администратора: отмена строительства с возвратом денег.
 // Сумма возврата берётся с сервера из сохранённой стоимости проекта.
-import {adminRollbackApi} from './supabase-api.js?v=wall-cat-polish-20261202';
+import {adminRollbackApi} from './supabase-api.js?v=wall-cat-costume-20261202';
 
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=value=>`${Number(value||0).toLocaleString('ru-RU')} G`;

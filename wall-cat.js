@@ -2,8 +2,8 @@ const PHRASES=['Мрр.','Где моя рыба?','Не забудь про н�
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const safeStorage={get(key){try{return localStorage.getItem(key);}catch{return null;}},set(key,value){try{localStorage.setItem(key,value);}catch{}}};
 
-function frame(eyes='o.o',extra='',tail='',paws=' /     \\'){
-  return `  /\\_/\\\n ( ${eyes} )${extra}\n  > ^ <${tail}\n${paws}`;
+function frame(eyes='o.o',extra='',tail='',paws=' /     \\',hat=''){
+  return `${hat?hat+'\n':''}  /\\_/\\\n ( ${eyes} )${extra}\n  > ^ <${tail}\n${paws}`;
 }
 
 export function mountWallCat(host,{user}={}){
@@ -37,7 +37,7 @@ export function mountWallCat(host,{user}={}){
     wrap.classList.toggle('night',isNight());
     wrap.classList.toggle('admin',user?.role==='admin');
     const base={sleep:frame('-.-',' z'),dance:frame('^.^',' ♪',' ~',' \\ / \\ /'),love:frame('♥.♥',' ♥'),read:frame(eyes,' [=]'),stamp:frame('¬.¬',' ✔'),stampBad:frame('¬.¬',' ✖'),rave:frame('★.★',' ♪♥')}[mode];
-    art.textContent=base||frame(eyes,scarf(),hat());
+    art.textContent=base||frame(eyes,scarf(),'',undefined,hat());
   };
   const setMode=(next,ms=0)=>{mode=next;render();if(ms)setTimeout(()=>{if(mode===next){mode='idle';render();}},ms);};
   const say=text=>{bubble.textContent=text;bubble.classList.add('visible');clearTimeout(phraseTimer);phraseTimer=setTimeout(()=>bubble.classList.remove('visible'),2600);};

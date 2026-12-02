@@ -957,3 +957,20 @@ dialog.military-formation-dialog .modal-shell{height:auto;max-height:calc(100dvh
 @keyframes wall-cat-bob{0%,100%{transform:translateY(0) rotate(-2deg)}50%{transform:translateY(-7px) rotate(2deg)}}
 @media(max-width:700px){.wall-cat{display:none}}
 @media(prefers-reduced-motion:reduce){.wall-cat{animation:none}}
+.wall-cat{pointer-events:auto}
+.wall-cat button{pointer-events:auto;font:inherit}
+.wall-cat-hide{position:absolute;right:-4px;top:-10px;border:0;background:#0008;color:#e8d9a3;border-radius:50%;width:20px;height:20px;line-height:1;cursor:pointer;opacity:.5}
+.wall-cat-hide:hover{opacity:1}
+.wall-cat-show{display:none;border:1px solid #e8d9a355;background:#171c18;color:#e8d9a3;border-radius:50%;width:34px;height:34px;cursor:pointer}
+.wall-cat.is-hidden .wall-cat-art,.wall-cat.is-hidden .wall-cat-bubble,.wall-cat.is-hidden .wall-cat-hide{display:none}
+.wall-cat.is-hidden .wall-cat-show{display:block}
+.wall-cat-bubble{position:absolute;right:0;bottom:calc(100% + 8px);max-width:180px;padding:5px 8px;border-radius:8px;background:#171c18ee;border:1px solid #e8d9a355;color:#f0ead8;font:13px/1.25 system-ui;opacity:0;transform:translateY(4px);transition:.18s;white-space:nowrap;pointer-events:none}
+.wall-cat-bubble.visible{opacity:1;transform:none}
+.wall-cat.night .wall-cat-art{color:#9fb0d8;text-shadow:0 0 10px #6f86c955}
+.wall-cat.admin .wall-cat-art{color:#f0d063}
+.wall-cat.walk-left{right:24px}
+.wall-cat-friend{right:120px;bottom:22px;opacity:.85;animation-delay:.3s}
+.wall-cat-fish{position:absolute;left:50%;bottom:40%;color:#e8d9a3;font:14px/1 ui-monospace;pointer-events:none;animation:wall-cat-fish-fly var(--d) ease-out forwards}
+@keyframes wall-cat-fish-fly{to{transform:translate(var(--x),var(--y));opacity:0}}
+.wall-cat-paw{position:fixed;right:80px;bottom:24px;color:#e8d9a355;font:18px/1 ui-monospace;pointer-events:none;animation:wall-cat-paw-fade 2.4s ease-out forwards}
+@keyframes wall-cat-paw-fade{to{transform:translate(var(--x),-40px);opacity:0}}

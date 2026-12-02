@@ -1,6 +1,7 @@
 import {modifierTypes,resourceModifiers,isResourceModifier,resourceModifierPayload,instantModifiers,isInstantModifier} from './modifier-catalog.js?v=20261102d';
 import {setupWallEditor,renderWallDocument} from './wall-editor.js?v=wall-list-fix-20261031';
-import {wallApi,adminModifiersApi,wallVerdictManyApi} from './supabase-api.js?v=wall-cat-20261202';
+import {wallApi,adminModifiersApi,wallVerdictManyApi} from './supabase-api.js?v=wall-cat-full-20261202';
+import {mountWallCat} from './wall-cat.js?v=wall-cat-full-20261202';
 
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const date=value=>new Date(value).toLocaleString('ru-RU');
@@ -18,26 +19,11 @@ export async function renderWall(host,user,onChange=()=>{}){
     const page=await wallApi('list',{...filterPayload(),offset:append?previousCount:0,limit:append?6:Math.max(6,previousCount+1),defer_media:true});if(!host.isConnected||version!==requestVersion)return;
     if(append){posts=[...posts,...page.slice(0,5)];hasMore=page.length>5;}
     else{posts=page.slice(0,Math.max(5,previousCount));hasMore=page.length>posts.length;}
+    if(!append&&page.length>previousCount)window.dispatchEvent(new CustomEvent('wall:cat',{detail:{type:'post'}}));
     const canPost=user?.role==='admin'||(postingEnabled&&Boolean(user?.state_ids?.length));
     mediaObserver?.disconnect();
     host.innerHTML=`<div class="wall-page"><div class="wall-intro"><h2>Стена</h2><p class="hint">Договоры, указы, реформы и игровые сводки.</p></div>${user?.role==='admin'?`<div class="wall-actions"><button type="button" data-posting-toggle>${postingEnabled?'Запретить публикации игрокам':'Разрешить публикации игрокам'}</button><span class="hint">Публикации игроков ${postingEnabled?'разрешены':'выключены'}</span><span class="form-message" data-posting-status role="status"></span></div>`:''}${canPost?`<div class="wall-actions"><button type="button" data-compose-toggle aria-expanded="false">+ Написать пост</button></div><form class="application-panel wall-compose" hidden><label id="wall-editor-label">Новая запись</label><div class="wall-toolbar" role="toolbar" aria-label="Форматирование текста"><button type="button" data-command="formatBlock" data-value="p">Текст</button><button type="button" data-command="formatBlock" data-value="h2">Заголовок</button><button type="button" data-command="formatBlock" data-value="h3">Подзаголовок</button><button type="button" data-command="bold" aria-label="Жирный"><strong>Ж</strong></button><button type="button" data-command="italic" aria-label="Курсив"><em>К</em></button><button type="button" data-command="underline" aria-label="Подчёркнутый"><u>Ч</u></button><button type="button" data-command="insertUnorderedList">• Список</button><button type="button" data-command="insertOrderedList">1. Список</button></div><div class="wall-editor" data-wall-editor contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="wall-editor-label" data-placeholder="${user?.role==='admin'?'Напишите пост до 30000 символов':'Напишите пост от 1500 до 30000 символов'}"></div><div class="wall-compose-footer"><span data-count>0 / 30 000</span><label>Изображения (до двух, по 2 МБ) <input name="images" type="file" accept="image/jpeg,image/png,image/webp" multiple></label>${user?.role==='admin'?'':`<label class="wall-checkbox"><input name="needs_verdict" type="checkbox"> Требуется вердикт судьи</label>`}<button type="submit">Опубликовать${user?.role==='admin'?'':' · 3 ОП'}</button></div><p class="form-message" role="status"></p></form>`:`<p class="hint">${user?.role==='player'&&!postingEnabled?'Сейчас выкладывание постов выключено, ожидайте нового хода! Комментарии и вердикты по-прежнему доступны.':'Публиковать посты могут игроки с государством и администратор.'}</p>`}<label class="wall-filter">Показать публикации <select data-wall-filter><option value="all" ${filter==='all'?'selected':''}>Все посты</option><option value="admin" ${filter==='admin'?'selected':''}>Администраторские</option>${filterOptions.map(item=>`<option value="${escape(item.key)}" ${filter===item.key?'selected':''}>${escape(item.name)}</option>`).join('')}</select></label><div class="wall-feed">${posts.map(post=>{const long=post.body.length>4000,brief=long?post.body.split(/\r?\n/)[0].slice(0,4000).trimEnd():post.body;return `<article class="application-panel wall-post" data-post="${Number(post.id)}"><header class="wall-author">${avatar(post.avatar,post.author)}<div><strong>${escape(post.author)}</strong><small>${escape(post.role==='admin'?'Администратор':post.state||'Игрок')} · ${date(post.created_at)}</small></div>${post.needs_verdict&&!post.verdict?'<span class="badge">Ожидает вердикта</span>':''}<div class="wall-post-actions">${post.can_edit?'<button type="button" data-edit-post>Редактировать</button>':''}${user?.role==='admin'?'<button type="button" class="wall-delete" data-delete-post aria-label="Удалить пост">Удалить</button>':''}</div></header><div class="wall-images" data-wall-media></div><div class="wall-text wall-preview">${!long&&post.rich_body?renderWallDocument(post.rich_body):escape(brief)}${long?'…':''}</div>${long?`<div class="wall-text wall-full" hidden>${post.rich_body?renderWallDocument(post.rich_body):escape(post.body)}</div><button type="button" class="wall-expand" data-expand aria-expanded="false">Показать полностью</button>`:''}<div class="wall-reactions"><button type="button" data-reaction="like" class="${post.my_reaction==='like'?'active':''}">Нравится · ${Number(post.likes)}</button><button type="button" data-reaction="dislike" class="${post.my_reaction==='dislike'?'active':''}">Не нравится · ${Number(post.dislikes)}</button><span>Комментарии · ${post.comments.length}</span></div>${post.verdict?`<div class="wall-verdict"><strong>Вердикт · ${escape(post.verdict.state)}</strong><p>${escape(post.verdict.body)}</p>${post.verdict.treasury_expense||post.verdict.prestige_expense?`<small>Расходы: ${Number(post.verdict.treasury_expense)} G; ${Number(post.verdict.prestige_expense)} ОП</small>`:''}</div>`:''}<div class="wall-comments">${post.comments.map(renderComment).join('')}</div>${user?`<form class="wall-comment-form"><textarea name="body" maxlength="3000" required placeholder="Написать комментарий"></textarea><button type="submit">Отправить</button></form>`:`<p class="hint">Войдите в аккаунт, чтобы комментировать.</p>`}${post.can_verdict&&!post.verdict?`<details class="wall-verdict-editor" data-verdict-editor><summary>Вынести вердикт</summary><div data-verdict-form>Загружаю…</div></details>`:''}</article>`}).join('')||`<p class="hint">${filter==='all'?'Публикаций пока нет.':'По выбранному фильтру публикаций нет.'}</p>`}</div>${hasMore?'<button type="button" data-wall-more>Показать следующие</button>':''}</div>`;
-    const wallPage=host.querySelector('.wall-page');
-    if(wallPage){
-      const cat=document.createElement('div');cat.className='wall-cat';cat.setAttribute('aria-hidden','true');
-      const art=document.createElement('pre');art.className='wall-cat-art';cat.append(art);wallPage.append(cat);
-      const frames=[
-        '  /\\_/\\\n ( o.o )\n  > ^ <\n /     \\',
-        '  /\\_/\\\n ( ^.^ )\n  > ^ <\n  /   \\',
-        '  /\\_/\\\n ( o.o ) ♪\n / > < \\\n  /   \\',
-        '  /\\_/\\\n ( -.- )\n  > ^ <~\n /     \\'
-      ];
-      let frame=0;
-      const draw=()=>{art.textContent=frames[frame++%frames.length];};
-      draw();
-      if(!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches){
-        const timer=setInterval(()=>{if(!cat.isConnected){clearInterval(timer);return;}draw();},260);
-      }
-    }
+    mountWallCat(host,{user});
     const loadMedia=async card=>{
       const target=card.querySelector('[data-wall-media]');
       try{
@@ -80,6 +66,7 @@ export async function renderWall(host,user,onChange=()=>{}){
           const previous=post.my_reaction;
           const next=previous===button.dataset.reaction?null:button.dataset.reaction;
           await wallApi('react',{post_id:postId,reaction:button.dataset.reaction});
+          window.dispatchEvent(new CustomEvent('wall:cat',{detail:{type:'like'}}));
           if(previous==='like')post.likes=Math.max(0,Number(post.likes)-1);
           if(previous==='dislike')post.dislikes=Math.max(0,Number(post.dislikes)-1);
           if(next==='like')post.likes=Number(post.likes)+1;

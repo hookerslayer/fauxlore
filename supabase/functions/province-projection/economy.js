@@ -4,9 +4,9 @@ import {estatePopulation, BASE_ESTATE_TAX_RATES, developmentMultiplier, province
 // technical-information tables in docs/economy.md. Derived values are never
 // written back into province source data.
 export const ECONOMY_RESOURCES = [
-  ['Базовые','Зерно',1,.8,.5],['Базовые','Лес',1,.6,.3],['Базовые','Морепродукты',2,.4,.15],['Базовые','Животноводство',3,.3,.15],
+  ['Базовые','Зерно',1,.4,.5],['Базовые','Лес',1,.2,.3],['Базовые','Морепродукты',2,.25,.15],['Базовые','Животноводство',3,.15,.15],
   ['Промышленные','Соль',4,.35,.2],['Промышленные','Хлопок',4,.25,.15],['Промышленные','Металлы',5,.2,.15],['Промышленные','Мех',5,.2,.05],['Промышленные','Красители',6,.15,.05],
-  ['Промышленные','Табак',6,.1,.05],['Промышленные','Селитра',7,.1,.05],['Роскошь','Фрукты',7,.15,.08],['Роскошь','Сахар',6,.1,.04],['Роскошь','Чай',6,.08,.03],
+  ['Промышленные','Табак',6,.1,.05],['Промышленные','Селитра',7,.05,.05],['Роскошь','Фрукты',7,.1,.08],['Роскошь','Сахар',6,.1,.04],['Роскошь','Чай',6,.08,.03],
   ['Роскошь','Кофе',7,.08,.03],['Роскошь','Шёлк',8,.07,.03],['Роскошь','Жемчуг',9,.05,.02],['Особые','Драгоценные металлы',10,.1,.05],['Особые','Эфемера',10,.1,.01],
 ].map(([category,name,value,production,consumption])=>({category,name,value,production,consumption,showInProduction:true}));
 
@@ -55,7 +55,7 @@ function groupStatusForProvince(province,groupType){
 }
 const groupStatusEffect=(province,groupType,metric)=>GROUP_STATUS_EFFECTS[groupStatusForProvince(province,groupType)]?.[metric]??1;
 const resourceFor=(province,config=activeConfig)=>(config.resources||ECONOMY_RESOURCES).find(item=>item.name===province?.layers?.resources?.name);
-const PROVINCE_SLOT_FACTORS={Колония:[.5,0,0],Поселение:[1,0,0],Городок:[1,.35,0],Город:[1,.35,.1],Столица:[1,.35,.1]};
+const PROVINCE_SLOT_FACTORS={Колония:[.5,0,0],Поселение:[1,.35,.35],Городок:[1,.70,.50],Город:[1,1,.70],Столица:[1,1,1]};
 function provinceClassOf(province){return province?.province_class||province?.province_type||'Поселение';}
 const resourceByName=(name,config=activeConfig)=>(config.resources||ECONOMY_RESOURCES).find(item=>item.name===name);
 function terrainProductionFactor(province){

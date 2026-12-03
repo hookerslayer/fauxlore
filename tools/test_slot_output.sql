@@ -54,6 +54,19 @@ begin
   if bad>0 then raise exception 'Неверные правила типов провинций: %', bad; end if;
 
   select count(*) into bad
+  from fauxlore.economy_parameters p
+  cross join lateral jsonb_array_elements(p.config->'resources') r
+  where p.singleton=true and (
+    (r->>'name'='Зерно' and (r->>'production')::numeric<>0.40) or
+    (r->>'name'='Лес' and (r->>'production')::numeric<>0.20) or
+    (r->>'name'='Морепродукты' and (r->>'production')::numeric<>0.25) or
+    (r->>'name'='Животноводство' and (r->>'production')::numeric<>0.15) or
+    (r->>'name'='Фрукты' and (r->>'production')::numeric<>0.10) or
+    (r->>'name'='Селитра' and (r->>'production')::numeric<>0.05)
+  );
+  if bad>0 then raise exception 'Неверные коэффициенты ресурсов: %', bad; end if;
+
+  select count(*) into bad
   from fauxlore.provinces p
   join fauxlore.province_type_rules r on r.province_type=p.province_class
   cross join lateral fauxlore.province_slot_output(p.id) o

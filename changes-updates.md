@@ -19,7 +19,7 @@
 - Причина расхождения: `state_resource_balances()` брала последний глобальный ход (`trade_state_resource_turns`), а карточка ресурсов показывала текущий прогноз; на live это давало 16 расхождений.
 - Текущий прогноз строится через base-расчёт слотов, контроля и преступности без самих ресурсных модификаторов — это исключает рекурсию.
 - Порог остался прежним: −100 и ниже — дефицит, +500 и выше — профицит.
-- Миграции: `20261203190000_current_resource_balance_modifiers.sql`, `20261203200000_fix_resource_balance_base_control.sql`, `20261203201000_fix_resource_balance_base_social_rate.sql`, `20261203202000_optimize_current_resource_balances.sql`.
+- Миграции: `20261203190000_current_resource_balance_modifiers.sql`, `20261203200000_fix_resource_balance_base_control.sql`, `20261203201000_fix_resource_balance_base_social_rate.sql`, `20261203202000_optimize_current_resource_balances.sql`, `20261203203000_cache_current_resource_modifiers.sql`, `20261203204000_fix_resource_modifier_null_state.sql`.
 - Релиз: `current-resource-modifiers-20261203`.
 
 ## 2026.12.03.2 — 2026-12-03

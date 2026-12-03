@@ -43,16 +43,31 @@ begin
   if bad>0 then raise exception 'Отрицательное производство: %', bad; end if;
 
   select count(*) into bad
-  from fauxlore.province_type_proposal t
-  cross join lateral fauxlore.province_slot_output(t.province_id) o
-  where t.province_type='Поселение' and o.slot=2 and o.amount<>0;
-  if bad>0 then raise exception 'Поселение производит вторую ячейку: %', bad; end if;
+  from fauxlore.province_type_rules r
+  where not (
+    (r.province_type='Колония' and r.control_cap=20 and r.slot1_factor=.50 and r.slot2_factor=0 and r.slot3_factor=0)
+    or (r.province_type='Поселение' and r.control_cap=60 and r.slot1_factor=1 and r.slot2_factor=.35 and r.slot3_factor=.35)
+    or (r.province_type='Городок' and r.control_cap=80 and r.slot1_factor=1 and r.slot2_factor=.70 and r.slot3_factor=.50)
+    or (r.province_type='Город' and r.control_cap=100 and r.slot1_factor=1 and r.slot2_factor=1 and r.slot3_factor=.70)
+    or (r.province_type='Столица' and r.control_cap=100 and r.slot1_factor=1 and r.slot2_factor=1 and r.slot3_factor=1)
+  );
+  if bad>0 then raise exception 'Неверные правила типов провинций: %', bad; end if;
 
   select count(*) into bad
-  from fauxlore.province_type_proposal t
-  cross join lateral fauxlore.province_slot_output(t.province_id) o
-  where t.province_type='Городок' and o.slot=3 and o.amount<>0;
-  if bad>0 then raise exception 'Городок производит третью ячейку: %', bad; end if;
+  from fauxlore.provinces p
+  join fauxlore.province_type_rules r on r.province_type=p.province_class
+  cross join lateral fauxlore.province_slot_output(p.id) o
+  where p.kind='land'
+    and ((o.slot=2 and r.slot2_factor=0) or (o.slot=3 and r.slot3_factor=0))
+    and o.amount<>0;
+  if bad>0 then raise exception 'Ячейка с нулевым множителем производит: %', bad; end if;
+
+  select count(*) into bad
+  from fauxlore.provinces p
+  where p.kind='land'
+    and exists(select 1 from fauxlore.colonization_missions m where m.province_id=p.id and m.status='active')
+    and p.province_class<>'Колония';
+  if bad>0 then raise exception 'Активные колонии без класса Колония: %', bad; end if;
 
   raise notice 'Slot output checks passed on % sample provinces', cardinality(sample);
 end $check$;

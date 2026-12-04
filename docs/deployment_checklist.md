@@ -1,0 +1,62 @@
+# Проверка выкладки и целостности расчётов
+
+Короткий чек-лист для изменений экономики, ресурсов, производства и торговли. Цель — не выпускать слой, который считает по старой формуле.
+
+## 1. До миграции
+
+- Сделать свежий `pg_dump` базы `fauxlore_production_candidate`.
+- Проверить, какие функции и таблицы затрагиваются: `pg_proc`, `pg_constraint`, `economy_parameters`, `province_type_rules`.
+- Если меняется формула — найти **все** её реализации:
+  - SQL-функции в `fauxlore`;
+  - `supabase/functions/province-projection/economy.js`;
+  - `ui.js`/`viewer.js`, если клиент что-то пересчитывает;
+  - JSON-конфигурацию и исторические снимки.
+
+## 2. Миграция
+
+- Применять только через `psql --single-transaction -v ON_ERROR_STOP=1`.
+- После миграции выполнить `tools/test_runtime_contract.sql`.
+- Отдельно проверить `pg_get_functiondef` затронутых функций: итоговая live-функция может отличаться от текста миграции из-за динамических замен.
+- Снять снимок критичных значений и определений функций в каталог бэкапа.
+
+## 3. Слои выкладки
+
+Обновлять одновременно:
+
+1. SQL-функции и конфигурацию в PostgreSQL.
+2. Projection-код в `/opt/fauxlore-projection` и перезапуск `fauxlore-rpc-production`.
+3. Статический релиз через `tools/build_vps_release.py`.
+4. `tools/validate_release.mjs`.
+5. Переключение `root` в nginx только после `nginx -t`.
+6. Проверка главной страницы, тега `viewer.js`, `/api/health` и одного эталонного государства.
+
+## 4. Кеши
+
+- После изменения формулы/данных проверить, что изменился `data_revision`/`live_revision`.
+- `stateProjectionCache` очищается на `state:resources-changed` и `map:refreshed`.
+- `state_resource_modifier_cache` инвалидируется по `data_revision:live_revision`.
+- `_SOURCE_CACHE`/`_INDICATOR_CACHE` projection-сервиса имеют TTL и revision-key; после выкладки projection-сервис перезапускается.
+- Пользователю после релиза может потребоваться обновить страницу, если старый JS уже загружен.
+
+## 5. Parity-проверки
+
+- `tools/test_runtime_contract.sql` — live-контракт функций, коэффициентов и правил классов.
+- `tools/test_slot_output.sql` — расчёт ячеек.
+- `tools/test_resource_balance_modifiers.sql` — текущие ресурсные модификаторы.
+- `tools/test_projection_slots.mjs` — JS-расчёт слотов и контрольных потолков.
+- При изменении торговли дополнительно проверять:
+  - `state_resource_forecast` против `trade_resource_surplus`;
+  - вычитание принятых договоров;
+  - доступность до автоэкспорта в зону.
+
+## 6. Граф кода
+
+- После крупных изменений переиндексировать проект `fauxlore`.
+- Использовать `search_graph`, `trace_path`, `detect_changes` для поиска вызовов.
+- Граф не заменяет SQL-интроспекцию, live-БД и parity-тесты: он не видит JSON-конфигурацию, динамический SQL и фактическую deployed-версию.
+
+## 7. Откат
+
+- Хранить предыдущий релиз и конфиг nginx.
+- Для БД хранить дамп перед миграцией.
+- При ошибке сначала вернуть nginx на предыдущий релиз, затем откатить БД и projection.

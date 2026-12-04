@@ -56,6 +56,7 @@ function groupStatusForProvince(province,groupType){
 const groupStatusEffect=(province,groupType,metric)=>GROUP_STATUS_EFFECTS[groupStatusForProvince(province,groupType)]?.[metric]??1;
 const resourceFor=(province,config=activeConfig)=>(config.resources||ECONOMY_RESOURCES).find(item=>item.name===province?.layers?.resources?.name);
 const PROVINCE_SLOT_FACTORS={Колония:[.5,0,0],Поселение:[1,.35,.35],Городок:[1,.70,.50],Город:[1,1,.70],Столица:[1,1,1]};
+const PROVINCE_CONTROL_CAPS={Колония:20,Поселение:60,Городок:80,Город:100,Столица:100};
 function provinceClassOf(province){return province?.province_class||province?.province_type||'Поселение';}
 const resourceByName=(name,config=activeConfig)=>(config.resources||ECONOMY_RESOURCES).find(item=>item.name===name);
 function terrainProductionFactor(province){
@@ -171,6 +172,7 @@ export function calculateProvinceEconomy(province, beneficiary=province?.layers?
   for(const name of slotNames)if(name&&!resourceByName(name))missing.push('resource-coefficient');
   const controlPercent=effectiveProvinceControl(province,stateContext);
   const control=controlPercent===null?null:controlPercent/100;
+  const productionControl=controlPercent===null?null:Math.min(controlPercent,PROVINCE_CONTROL_CAPS[provinceClass]??100)/100;
   if(control===null)missing.push('control-modifier');
   const population=Math.max(0,Number(province.population)||0);
   const stateLayer=province.layers?.states;
@@ -196,7 +198,7 @@ export function calculateProvinceEconomy(province, beneficiary=province?.layers?
     const resource=resourceByName(name);
     if(!resource||control===null||crime===null||development===null)return null;
     const slotFactor=slotFactors[index]??0;
-    const amount=floorToInteger(population*resource.production*slotFactor*control*(1-crime)*share*(1+provincePermanentModifier(province,stateContext,'production',name))*groupStatusEffect(province,'race','production')*groupStatusEffect(province,'religion','production')*development*terrainFactor*soilProductionFactor(province,name,index+1));
+    const amount=floorToInteger(population*resource.production*slotFactor*productionControl*(1-crime)*share*(1+provincePermanentModifier(province,stateContext,'production',name))*groupStatusEffect(province,'race','production')*groupStatusEffect(province,'religion','production')*development*terrainFactor*soilProductionFactor(province,name,index+1));
     return {slot:index+1,name,resource,amount,value:floorToInteger(amount*resource.value)};
   }).filter(Boolean);
   const production=slotLines.length?floorToInteger(slotLines.reduce((sum,line)=>sum+line.value,0)):null;
@@ -493,7 +495,7 @@ export function calculateInternalTradeForecast(productionRows,dutyRate=15,previo
     const quantity=Math.min(localSupply,demand);
     const turnover=floorToInteger(quantity*dynamicPrice),dutyIncome=floorToInteger(quantity*dynamicPrice*Number(dutyRate||0)/100);
     const balance=row.balance===null||row.balance===undefined?null:Math.round((residual+zoneImport-zoneExport)*100)/100;
-    return {resource_name:row.resource,production:localSupply,consumption:demand,balance,base_price:basePrice,dynamic_price:dynamicPrice,
+    return {resource_name:row.resource,production:localSupply,consumption:demand,balance,available:Math.max(0,Math.round(residual*100)/100),base_price:basePrice,dynamic_price:dynamicPrice,
       price_trend:dynamicPrice>previousPrice?'up':dynamicPrice<previousPrice?'down':'stable',
       contract_import:contractImport,contract_export:contractExport,zone_import:zoneImport,zone_export:zoneExport,
       delivered:Math.round((contractExport+zoneExport)*100)/100,received:Math.round((contractImport+zoneImport)*100)/100,

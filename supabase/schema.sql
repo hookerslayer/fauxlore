@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict Bfy6QOygn1AR5K15fs98EEW0czmN9vbSzruck5MPcTfPhKx75ieJAtTRsDvuMlN
+\restrict rrZizjzvGBmSdB6te7DrT1nYPqK4RFey8wa5RWpdNdZqJqwThvnB4B4XQrM2BTX
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8888,6 +8888,8 @@ CREATE FUNCTION fauxlore.siege_snapshot(target_siege bigint) RETURNS jsonb
     'attack_morale',c.attack_morale,'defense_morale',c.defense_morale,
     'attack_supply',c.attack_supply,'defense_supply',c.defense_supply,
     'breaches',c.breaches,'gates_broken',c.gates_broken,'status',c.status,
+    'reserved_prestige',c.reserved_prestige,'reserved_gold',c.reserved_gold,
+    'spent_prestige',c.spent_prestige,'spent_gold',c.spent_gold,
     'attacker_actions_left',c.attacker_actions_left,'defender_actions_left',c.defender_actions_left,
     'months',coalesce((select jsonb_agg(to_jsonb(m) order by m.siege_year,m.month_index) from fauxlore.siege_months m where m.siege_id=c.id),'[]'::jsonb),
     'log',coalesce((select jsonb_agg(to_jsonb(l) order by l.id) from fauxlore.siege_log l where l.siege_id=c.id),'[]'::jsonb),
@@ -24586,5 +24588,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict Bfy6QOygn1AR5K15fs98EEW0czmN9vbSzruck5MPcTfPhKx75ieJAtTRsDvuMlN
+\unrestrict rrZizjzvGBmSdB6te7DrT1nYPqK4RFey8wa5RWpdNdZqJqwThvnB4B4XQrM2BTX
 

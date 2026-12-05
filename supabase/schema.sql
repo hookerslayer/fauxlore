@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict ideyXAeGBF5PCZJBE0JCAh4m9bpj1sSAdcQIMNIGOTcegOv6ibU4QqJ3CaczvAL
+\restrict SqwfLquJuCmklVSEMH1U6D1cDMhqWFQfrfsdR3QCJfOG4iZ8usNmqIFcIaQmPUb
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8860,7 +8860,7 @@ CREATE FUNCTION fauxlore.siege_assault_step_api(path text, method text, body jso
     SET search_path TO ''
     AS $_$
 declare actor fauxlore.accounts; state_ids integer[]; campaign fauxlore.siege_campaigns; siege_id_value bigint;
-  stage_value integer; roll_value integer; bonus integer; success boolean;
+  stage_value integer; roll_value integer; bonus integer; success boolean; loss_pct numeric;
 begin
   if path !~ '^my/sieges/[0-9]+/assault-step$' or method<>'POST' then raise sqlstate 'P0002' using message='Метод API не найден'; end if;
   actor:=fauxlore.current_account();
@@ -8885,6 +8885,16 @@ begin
     status=case when success and stage_value=3 then 'captured' else status end,
     updated_at=now()
     where id=siege_id_value returning * into campaign;
+  loss_pct:=case when stage_value=1 then 3 when stage_value=2 then 8 when success then 12 else 18 end;
+  insert into fauxlore.siege_casualties(siege_id,stage,side,unit_name,quantity,lost)
+    select siege_id_value,stage_value,'attacker',c.name,u.quantity,floor(u.quantity*loss_pct/100)
+    from fauxlore.military_formations f join fauxlore.military_formation_units u on u.formation_id=f.id
+    join fauxlore.military_unit_catalog c on c.id=u.unit_id
+    where f.id=any(campaign.attacker_formation_ids) and f.active;
+  insert into fauxlore.siege_casualties(siege_id,stage,side,unit_name,quantity,lost)
+    select siege_id_value,stage_value,'defender',c.name,(x->>'quantity')::integer,floor((x->>'quantity')::numeric*loss_pct/100)
+    from jsonb_array_elements(campaign.defender_units) x
+    left join fauxlore.military_unit_catalog c on c.id=coalesce((x->>'unit_id')::bigint,0);
   insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message,payload)
     values(siege_id_value,campaign.month_index,actor.role,'assault_step',
       case when success and stage_value=3 then 'Штурм завершён: крепость взята'
@@ -16225,6 +16235,7 @@ CREATE TABLE fauxlore.siege_casualties (
     quantity integer NOT NULL,
     lost integer NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    stage smallint DEFAULT 0 NOT NULL,
     CONSTRAINT siege_casualties_side_check CHECK ((side = ANY (ARRAY['attacker'::text, 'defender'::text])))
 );
 
@@ -24767,5 +24778,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict ideyXAeGBF5PCZJBE0JCAh4m9bpj1sSAdcQIMNIGOTcegOv6ibU4QqJ3CaczvAL
+\unrestrict SqwfLquJuCmklVSEMH1U6D1cDMhqWFQfrfsdR3QCJfOG4iZ8usNmqIFcIaQmPUb
 

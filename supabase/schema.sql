@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 8lB3f5Xbm5L0cHazBdNArZWaG7pCLg0nja2nbYRdY3aAtvEer0HpmgeFNrkzxB9
+\restrict h52Bbjjmf80yZ220iIbIgTtf5ruRTsvNIOLt3rLKNOOme5Ew9PHNZ7QkISGSflc
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8695,6 +8695,7 @@ begin
       attack_morale=greatest(0,least(100,attack_morale+attack_delta-attack_loss)),
       defense_morale=greatest(0,least(100,defense_morale+defense_delta-defense_loss)),
       attack_supply=greatest(0,attack_supply-attack_supply_delta),defense_supply=greatest(0,defense_supply-defense_supply_delta),
+      attacker_actions_left=case when event_roll=20 then 2 else 1 end,defender_actions_left=case when event_roll=18 then 2 else 1 end,
       month_index=case when month_index<12 then month_index+1 else 1 end,siege_year=case when month_index=12 then siege_year+1 else siege_year end,
       status=case when defense_morale+defense_delta-defense_loss<20 then 'captured'
         when attack_morale+attack_delta-attack_loss<30 then 'repelled' else status end,
@@ -8802,6 +8803,7 @@ CREATE FUNCTION fauxlore.siege_snapshot(target_siege bigint) RETURNS jsonb
     'attack_morale',c.attack_morale,'defense_morale',c.defense_morale,
     'attack_supply',c.attack_supply,'defense_supply',c.defense_supply,
     'breaches',c.breaches,'gates_broken',c.gates_broken,'status',c.status,
+    'attacker_actions_left',c.attacker_actions_left,'defender_actions_left',c.defender_actions_left,
     'months',coalesce((select jsonb_agg(to_jsonb(m) order by m.siege_year,m.month_index) from fauxlore.siege_months m where m.siege_id=c.id),'[]'::jsonb),
     'log',coalesce((select jsonb_agg(to_jsonb(l) order by l.id) from fauxlore.siege_log l where l.siege_id=c.id),'[]'::jsonb),
     'casualties',coalesce((select jsonb_agg(to_jsonb(x) order by x.id) from fauxlore.siege_casualties x where x.siege_id=c.id),'[]'::jsonb))
@@ -15991,6 +15993,8 @@ CREATE TABLE fauxlore.siege_campaigns (
     siege_year smallint DEFAULT 1 NOT NULL,
     undermine_progress smallint DEFAULT 0 NOT NULL,
     undermine_target smallint DEFAULT 0 NOT NULL,
+    attacker_actions_left smallint DEFAULT 1 NOT NULL,
+    defender_actions_left smallint DEFAULT 1 NOT NULL,
     CONSTRAINT siege_campaigns_breaches_check CHECK (((breaches >= 0) AND (breaches <= 3))),
     CONSTRAINT siege_campaigns_fort_level_check CHECK (((fort_level >= 0) AND (fort_level <= 4))),
     CONSTRAINT siege_campaigns_month_index_check CHECK (((month_index >= 1) AND (month_index <= 12))),
@@ -24484,5 +24488,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 8lB3f5Xbm5L0cHazBdNArZWaG7pCLg0nja2nbYRdY3aAtvEer0HpmgeFNrkzxB9
+\unrestrict h52Bbjjmf80yZ220iIbIgTtf5ruRTsvNIOLt3rLKNOOme5Ew9PHNZ7QkISGSflc
 

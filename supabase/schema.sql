@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict PTnQP9eHd2e9yiS8IrW9W7KGuZRVFg9IzNgdN2rg7ggwrOElXhmryePXctisdXb
+\restrict oU9uVpbvemy8oZoqe4sptrlUOeZLcOQcuczSMQsXzZKGpgHtpn061Es7RZk4Wv0
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8690,12 +8690,19 @@ begin
   if not found then raise sqlstate 'P0002' using message='Осада не найдена'; end if;
   if campaign.status<>'active' then raise sqlstate '22023' using message='Осада уже завершена'; end if;
   if actor.role<>'admin' and not campaign.attacker_state_id=any(state_ids) then raise sqlstate '42501' using message='Штурм доступен атакующей стороне'; end if;
-  select coalesce(sum(u.quantity),0) into attack_power from fauxlore.military_formations f
+  select coalesce(sum(u.quantity*fauxlore.unit_siege_power(c.name)),0) into attack_power
+    from fauxlore.military_formations f
     join fauxlore.military_formation_units u on u.formation_id=f.id
+    join fauxlore.military_unit_catalog c on c.id=u.unit_id
     where f.id=any(campaign.attacker_formation_ids) and f.active;
-  select coalesce(sum((x->>'quantity')::numeric),0) into defense_power
-    from jsonb_array_elements(campaign.defender_units) x;
-  if defense_power=0 then select coalesce(sum(quantity),0) into defense_power from fauxlore.garrison_units where province_id=campaign.province_id; end if;
+  select coalesce(sum((x->>'quantity')::numeric*fauxlore.unit_siege_power(c.name)),0)*1.2 into defense_power
+    from jsonb_array_elements(campaign.defender_units) x
+    left join fauxlore.military_unit_catalog c on c.id=coalesce((x->>'unit_id')::bigint,0);
+  if defense_power=0 then
+      select coalesce(sum(u.quantity*fauxlore.unit_siege_power(c.name)),0)*1.2 into defense_power
+      from fauxlore.garrison_units u join fauxlore.military_unit_catalog c on c.id=u.unit_id
+      where u.province_id=campaign.province_id;
+    end if;
   roll_value:=1+floor(random()*100)::integer;
   bonus:=campaign.breaches*10+case when campaign.gates_broken then 15 else 0 end
     +case when attack_power>=defense_power*3 then 15 when attack_power>=defense_power*2 then 10 else 0 end
@@ -11321,6 +11328,26 @@ CREATE FUNCTION fauxlore.turn_snapshot_payload() RETURNS jsonb
     'military_battles',(select coalesce(jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text),'[]') from fauxlore.military_battles x)
     )
   $$;
+
+
+--
+-- Name: unit_siege_power(text); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.unit_siege_power(unit_name text) RETURNS numeric
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO ''
+    AS $$
+  select case unit_name
+    when 'Копейщик' then 2 when 'Лучник' then 3 when 'Арбалетчик' then 4
+    when 'Пищальник' then 5 when 'Пикинёр' then 3 when 'Тяжелый пехотинец' then 4
+    when 'Тяжёлый пехотинец' then 4 when 'Лёгкий всадник' then 2 when 'Легкий всадник' then 2
+    when 'Конный лучник' then 3 when 'Жандарм' then 5
+    when 'Чистокровный маг' then 40 when 'Чаромаг' then 20
+    when 'Требушет' then 200 when 'Аркбаллиста' then 150 when 'Кулеврина' then 200
+    when 'Лафетное орудие' then 300 when 'Бомбарда' then 500
+    else 1 end
+$$;
 
 
 --
@@ -24338,5 +24365,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict PTnQP9eHd2e9yiS8IrW9W7KGuZRVFg9IzNgdN2rg7ggwrOElXhmryePXctisdXb
+\unrestrict oU9uVpbvemy8oZoqe4sptrlUOeZLcOQcuczSMQsXzZKGpgHtpn061Es7RZk4Wv0
 

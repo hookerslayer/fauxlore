@@ -534,11 +534,12 @@ function renderMasterTab(container,tab){
     return;
   }
   if(tab==='military'){
-    container.innerHTML='<div data-master-decisions></div><section class="application-panel" data-master-orders></section><section class="application-panel" data-master-mercenaries></section><section class="application-panel" data-master-neutral></section>';
+    container.innerHTML='<div data-master-decisions></div><section class="application-panel" data-master-orders></section><section class="application-panel" data-master-mercenaries></section><section class="application-panel" data-master-neutral></section><section class="application-panel" data-master-sieges></section>';
     void renderMilitaryAdminQueue(container.querySelector('[data-master-decisions]'),{notify:message=>showStatus(message,4000)});
     void renderAdminMilitaryOrders(container.querySelector('[data-master-orders]'));
     void renderAdminMercenaries(container.querySelector('[data-master-mercenaries]'));
     void renderNeutralForces(container.querySelector('[data-master-neutral]'));
+    void renderAdminSieges(container.querySelector('[data-master-sieges]'));
     return;
   }
   if(tab==='economy'){
@@ -551,6 +552,15 @@ function renderMasterTab(container,tab){
     container.querySelector('#master-open-map').onclick=()=>{showMap();setTimeout(()=>{if(!$('panel-admin').hidden)togglePanel('admin');},60);};
     void renderAdminRollback(container.querySelector('[data-master-rollback]'));
   }
+}
+async function renderAdminSieges(host){
+  if(!host)return;
+  try{
+    const list=await api('my/sieges');
+    const rows=(list||[]).map(siege=>`<tr><td>ID ${Number(siege.id)}</td><td>Провинция ${Number(siege.province_id)}</td><td>${Number(siege.month_index)}/12</td><td>${Number(siege.attack_morale).toFixed(0)}% / ${Number(siege.defense_morale).toFixed(0)}%</td><td>${escape(siege.status)}</td><td><button type="button" data-siege-approve="${Number(siege.id)}">Утвердить</button></td></tr>`).join('');
+    host.innerHTML=`<h3>Осады</h3>${rows?`<div class="table-scroll"><table class="state-data-table"><thead><tr><th>Осада</th><th>Провинция</th><th>Месяц</th><th>БД</th><th>Статус</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`:'<p class="hint">Активных осад нет.</p>'}`;
+    host.querySelectorAll('[data-siege-approve]').forEach(button=>button.onclick=async()=>{button.disabled=true;try{await api(`admin/sieges/${Number(button.dataset.siegeApprove)}/approve`,{method:'POST',body:'{}'});showStatus('Месяц утверждён',3000);await renderAdminSieges(host);}catch(error){showStatus(error.message,6000);button.disabled=false;}});
+  }catch(error){host.innerHTML=`<p class="form-message">${escape(error.message)}</p>`;}
 }
 async function renderMasterPage(host,requestedTab=masterTab){
   const admin=user?.role==='admin';

@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict Qx7A2NEPEULiQhjwglIFtwcPXQcrT5i51KqN3DFzA9EjJt6CLyq0u9fuZ9eNeiO
+\restrict mndsNNIrwsFXapLmiBDGbZUimdBvSbBH0JLvhlcYTj3AKfp2tumT5MC0womZ2t0
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8581,7 +8581,7 @@ CREATE FUNCTION fauxlore.siege_api(path text, method text, body jsonb, request_i
     SET search_path TO ''
     AS $_$
 declare actor fauxlore.accounts; state_ids integer[]; target_state integer; siege_id_value bigint; campaign fauxlore.siege_campaigns;
-  month_row fauxlore.siege_months; approved_year smallint; approved_month smallint; cost_prestige numeric; cost_gold numeric; action_roll integer; event_roll integer; morale_roll integer; attack_delta numeric; defense_delta numeric;
+  month_row fauxlore.siege_months; approved_year smallint; approved_month smallint; cost_prestige numeric; weather_attack numeric; weather_defense numeric; cost_gold numeric; action_roll integer; event_roll integer; morale_roll integer; attack_delta numeric; defense_delta numeric;
   attack_loss numeric; defense_loss numeric; attack_supply_delta numeric; defense_supply_delta numeric; province_key integer;
 begin
   actor:=fauxlore.current_account();
@@ -8715,12 +8715,10 @@ begin
     defense_delta:=case when morale_roll<=10 then 10 when morale_roll<=20 then 5 when morale_roll<=30 then 3
       when morale_roll<=60 then 0 when morale_roll<=70 then -3 when morale_roll<=90 then -10 else -10 end;
     attack_loss:=0; defense_loss:=0; attack_supply_delta:=1; defense_supply_delta:=3;
-    if (select climate from fauxlore.siege_campaigns where id=siege_id_value)='Холодный'
-        and ((((select start_month from fauxlore.siege_campaigns where id=siege_id_value)+approved_month-2)%12)+1) in (11,12,1,2,3) then
-      attack_delta:=attack_delta-10; end if;
-    if (select climate from fauxlore.siege_campaigns where id=siege_id_value)='Тропический'
-        and ((((select start_month from fauxlore.siege_campaigns where id=siege_id_value)+approved_month-2)%12)+1) in (6,7,8,9) then
-      attack_delta:=attack_delta-10; end if;
+    select coalesce(w.attacker_morale_delta,0),coalesce(w.defender_morale_delta,0) into weather_attack,weather_defense
+      from fauxlore.siege_weather w
+      where w.climate=campaign.climate and w.month_number=((campaign.start_month+approved_month-2)%12)+1;
+    attack_delta:=attack_delta+coalesce(weather_attack,0); defense_delta:=defense_delta+coalesce(weather_defense,0);
     if event_roll=2 then attack_delta:=attack_delta-8; defense_delta:=defense_delta-4; end if;
     if event_roll=4 then defense_supply_delta:=defense_supply_delta+5; end if;
     if event_roll=6 then attack_supply_delta:=attack_supply_delta+5; end if;
@@ -16277,6 +16275,21 @@ ALTER TABLE fauxlore.siege_months ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTI
 
 
 --
+-- Name: siege_weather; Type: TABLE; Schema: fauxlore; Owner: -
+--
+
+CREATE TABLE fauxlore.siege_weather (
+    climate text NOT NULL,
+    month_number smallint NOT NULL,
+    attacker_morale_delta numeric(6,2) DEFAULT 0 NOT NULL,
+    defender_morale_delta numeric(6,2) DEFAULT 0 NOT NULL,
+    attack_loss numeric(6,2) DEFAULT 0 NOT NULL,
+    defense_loss numeric(6,2) DEFAULT 0 NOT NULL,
+    CONSTRAINT siege_weather_month_number_check CHECK (((month_number >= 1) AND (month_number <= 12)))
+);
+
+
+--
 -- Name: state_applications; Type: TABLE; Schema: fauxlore; Owner: -
 --
 
@@ -18151,6 +18164,14 @@ ALTER TABLE ONLY fauxlore.siege_log
 
 ALTER TABLE ONLY fauxlore.siege_months
     ADD CONSTRAINT siege_months_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: siege_weather siege_weather_pkey; Type: CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.siege_weather
+    ADD CONSTRAINT siege_weather_pkey PRIMARY KEY (climate, month_number);
 
 
 --
@@ -24689,5 +24710,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict Qx7A2NEPEULiQhjwglIFtwcPXQcrT5i51KqN3DFzA9EjJt6CLyq0u9fuZ9eNeiO
+\unrestrict mndsNNIrwsFXapLmiBDGbZUimdBvSbBH0JLvhlcYTj3AKfp2tumT5MC0womZ2t0
 

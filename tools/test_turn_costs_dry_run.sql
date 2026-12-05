@@ -7,7 +7,7 @@ begin
   lock table fauxlore.state_profiles,fauxlore.state_group_politics,fauxlore.state_characters,
     fauxlore.state_succession_events,fauxlore.state_birth_events,fauxlore.notifications,
     fauxlore.state_treasuries,fauxlore.state_treasury_debts,fauxlore.state_budget_ledger,
-    fauxlore.trade_settlements,fauxlore.trade_market_settlements,fauxlore.trade_interzone_settlements,
+    fauxlore.trade_settlements,fauxlore.trade_market_settlements,
     fauxlore.trade_state_resource_turns,fauxlore.trade_zone_resource_turns,fauxlore.trade_zone_income_turns,
     fauxlore.turn_economy_reports,fauxlore.game_calendar,fauxlore.military_formations,
     fauxlore.military_formation_units,fauxlore.military_movement_orders,fauxlore.military_battles,

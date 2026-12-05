@@ -11,6 +11,18 @@
 - Запись добавляется до коммита; изменение без записи не считается завершённым.
 - История до создания журнала остаётся в Git; журнал ведётся начиная с версии `2026.11.29.1`.
 
+## 2026.12.05.3 — 2026-12-05
+
+### Полное удаление таблицы межрыночных потоков
+
+- Переписаны без межрыночных ссылок: `finish_trade_value_turn`, `report_food_security_after_turn`, `trade_overview_api`, `turn_snapshot_payload`.
+- `trade_overview_api` больше не возвращает `flows`; доход зоны считается только по `local_income`.
+- Таблица `fauxlore.trade_interzone_settlements` удалена физически.
+- Почищены тесты `test-state-indicators.sql`, `test_turn_costs_dry_run.sql` и тест bridge.
+- Проверки: таблицы нет, ссылок `trade_interzone` в функциях нет, `turn_snapshot_payload()` работает, `test_runtime_contract.sql` пройден.
+- Бэкап: `/root/fauxlore-backups/fauxlore_production_candidate-20261205-122912-before-interzone-drop.dump`.
+- Миграция: `20261205140000_drop_interzone_table.sql`.
+
 ## 2026.12.05.2 — 2026-12-05
 
 ### Удаление межрыночных потоков

@@ -2,7 +2,7 @@
 -- No production turn is committed. Requires an existing verified admin.
 begin;
 set local statement_timeout = '90s';
-create temporary table indicator_test_results(scenario text, states integer, local_flows integer, interzone_flows integer) on commit drop;
+create temporary table indicator_test_results(scenario text, states integer, local_flows integer) on commit drop;
 do $$
 declare
   baseline jsonb; body jsonb; outcome jsonb; after_turn jsonb;
@@ -69,8 +69,6 @@ begin
           where s.year=yr and s.turn=trn and s.item_kind='resource' and s.item_name=resource.name and sid in (a.from_state_id,a.to_state_id)
           union all select case when buyer_state_id=sid then quantity else -quantity end from fauxlore.trade_market_settlements
             where year=yr and turn=trn and resource_name=resource.name and sid in (buyer_state_id,seller_state_id)
-          union all select case when buyer_state_id=sid then quantity else -quantity end from fauxlore.trade_interzone_settlements
-            where year=yr and turn=trn and resource_name=resource.name and sid in (buyer_state_id,seller_state_id)
         ) flows;
         balance:=resource.balance+delta;
         expected_required:=expected_required+resource.required;
@@ -107,8 +105,7 @@ begin
       end loop;
     end loop;
     insert into indicator_test_results select scenario,jsonb_array_length((select report from fauxlore.turn_economy_reports where year=yr and turn=trn)),
-      (select count(*) from fauxlore.trade_market_settlements where year=yr and turn=trn),
-      (select count(*) from fauxlore.trade_interzone_settlements where year=yr and turn=trn);
+      (select count(*) from fauxlore.trade_market_settlements where year=yr and turn=trn);
     perform fauxlore.test_turn_api('admin/turn/test/rollback','POST','{}',gen_random_uuid());
     if fauxlore.turn_snapshot_payload() is distinct from baseline then raise exception 'Rollback did not restore snapshot'; end if;
     if exists(select 1 from fauxlore.operations where request_id=command_id) then raise exception 'Operation survived rollback'; end if;

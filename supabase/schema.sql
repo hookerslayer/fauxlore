@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict A1mQi8gSPxeWPqYxKe5FYwCM7d0R1curaFmIHP6XekWulQoe4cPtxwi447ZJy3H
+\restrict jd8B7mMTV3mFPCjRBTciICAOMYdHzZ46lkFcczlt3jWQ2glbfi1aBiz3AaItPV3
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -4246,29 +4246,22 @@ begin
 
   -- Reconstruct the same provincial production and zonal consumption used by
   -- clear_trade_zones_after_budget, then aggregate by state and resource.
-  with cfg as (select config from fauxlore.economy_parameters where singleton=true),
-  produced as (
-    select case when p.occupation is not null and lower(p.occupation)<>lower(coalesce(owner.name,'')) then occupier.id else owner.id end state_id,
-      o.resource_name,o.amount
-    from fauxlore.provinces p
-    join fauxlore.province_values zv on zv.province_id=p.id and zv.layer='trade'
-    cross join lateral fauxlore.province_slot_output(p.id) o
-    left join fauxlore.province_values ov on ov.province_id=p.id and ov.layer='states'
-    left join fauxlore.map_categories owner on owner.layer='states' and owner.id=ov.category_id
-    left join fauxlore.map_categories occupier on occupier.layer='states' and lower(occupier.name)=lower(p.occupation)
-    where p.kind='land'
-  ),
-population as (
-    select ov.category_id state_id,zv.category_id zone_id,sum(p.population)::numeric population
-    from fauxlore.provinces p join fauxlore.province_values ov on ov.province_id=p.id and ov.layer='states'
-    join fauxlore.province_values zv on zv.province_id=p.id and zv.layer='trade'
-    where p.kind='land' group by ov.category_id,zv.category_id
-  ), consumed as (
-    select pop.state_id,res.r->>'name' resource_name,
-      sum(floor(pop.population/10*(res.r->>'consumption')::numeric*greatest(0,1+fauxlore.state_permanent_modifier_total(pop.state_id,array['consumption','other_consumption','precious_consumption'],null,res.r->>'name')))) amount
-    from population pop cross join cfg cross join lateral jsonb_array_elements(cfg.config->'resources') res(r)
-    where (res.r->>'consumption')::numeric>0 group by pop.state_id,res.r->>'name'
-  ), contracts as (
+      with cfg as (
+      select config from fauxlore.economy_parameters where singleton=true
+    ),
+    produced as (
+      select s.id state_id,f.resource_name,f.production amount
+      from fauxlore.map_categories s
+      cross join lateral fauxlore.state_resource_forecast(s.id) f
+      where s.layer='states'
+    ),
+    consumed as (
+      select s.id state_id,f.resource_name,f.consumption amount
+      from fauxlore.map_categories s
+      cross join lateral fauxlore.state_resource_forecast(s.id) f
+      where s.layer='states'
+    ),
+contracts as (
     select party.state_id,ts.item_name resource_name,
       sum(party.imported) imported,sum(party.exported) exported
     from fauxlore.trade_settlements ts join fauxlore.trade_agreements ta on ta.id=ts.agreement_id
@@ -23839,5 +23832,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict A1mQi8gSPxeWPqYxKe5FYwCM7d0R1curaFmIHP6XekWulQoe4cPtxwi447ZJy3H
+\unrestrict jd8B7mMTV3mFPCjRBTciICAOMYdHzZ46lkFcczlt3jWQ2glbfi1aBiz3AaItPV3
 

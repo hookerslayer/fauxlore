@@ -29,6 +29,11 @@ begin
     raise exception 'Food report still recomputes production';
   end if;
 
+  def:=pg_get_functiondef('fauxlore.finish_trade_value_turn()'::regprocedure);
+  if position('state_resource_forecast' in def)=0 or position('province_slot_output' in def)>0 then
+    raise exception 'Trade value turn still recomputes production';
+  end if;
+
   raise notice 'Single-source resource contract passed';
 end $check$;
 rollback;

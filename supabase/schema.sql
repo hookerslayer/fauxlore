@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict AewnLQzAzg4jSj6Mw1gUBfXU1KpwMLR8N45veEiRVA4Dd3dB8nT5Jh8SzEOoNhc
+\restrict aE8sHucfmpXouFMTagXB3bAfolHr9qYZc3cdQga9JWh57LI80exN1sc8YSFCQYB
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -9716,6 +9716,37 @@ $$;
 
 
 --
+-- Name: state_resource_forecast_api(text, text, jsonb, uuid); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.state_resource_forecast_api(path text, method text, body jsonb, request_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $_$
+declare actor fauxlore.accounts; target_state integer;
+begin
+  if path !~ '^(my|admin)/states/[0-9]+/resource-forecast$' or method<>'GET' or body<>'{}'::jsonb then
+    raise sqlstate 'P0002' using message='Метод API не найден'; end if;
+  actor:=fauxlore.current_account();
+  target_state:=split_part(path,'/',3)::integer;
+  if split_part(path,'/',1)='admin' and actor.role<>'admin' then raise sqlstate '42501' using message='Доступ запрещён'; end if;
+  if actor.role<>'admin' and not exists(select 1 from fauxlore.account_states
+    where account_id=actor.id and layer='states' and state_id=target_state) then
+    raise sqlstate '42501' using message='Доступ запрещён'; end if;
+  return jsonb_build_object('state_id',target_state,'rows',coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'resource',f.resource_name,'category',r.r->>'category',
+      'production',f.production,'consumption',f.consumption,
+      'balance',f.production-f.consumption,'available',f.available)
+      order by r.r->>'category',f.resource_name)
+    from fauxlore.state_resource_forecast(target_state) f
+    cross join lateral (select r from fauxlore.economy_parameters ep
+      cross join lateral jsonb_array_elements(ep.config->'resources') r
+      where ep.singleton=true and r->>'name'=f.resource_name limit 1) r),'[]'::jsonb));
+end $_$;
+
+
+--
 -- Name: state_resource_modifier_rows(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
@@ -11752,6 +11783,7 @@ if path ~ '^(my|admin)/states/[0-9]+/loans(/(borrow|[0-9]+/repay))?$' then retur
   elsif path ~ '^my/trade-availability/[0-9]+$' then return fauxlore.trade_availability_api(path,method,body,request_id);
   elsif path ~ '^(my|admin)/states/[0-9]+/indicators$' then return fauxlore.state_indicators_api(path,method,body,request_id);
   elsif path ~ '^(my|admin)/states/[0-9]+/trade-overview$' then return fauxlore.trade_overview_api(path,method,body,request_id);
+  elsif path ~ '^(my|admin)/states/[0-9]+/resource-forecast$' then return fauxlore.state_resource_forecast_api(path,method,body,request_id);
   elsif path ~ '^(my|admin)/states/[0-9]+/trade-zone-share$' then return fauxlore.trade_zone_share_api(path,method,body,request_id);
   elsif path ~ '^(my|admin)/states/[0-9]+/transit-tolls$' then return fauxlore.trade_route_transit_api(path,method,body,request_id);
 
@@ -23041,6 +23073,14 @@ REVOKE ALL ON FUNCTION fauxlore.state_resource_balances(target_state integer) FR
 
 
 --
+-- Name: FUNCTION state_resource_forecast_api(path text, method text, body jsonb, request_id uuid); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.state_resource_forecast_api(path text, method text, body jsonb, request_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION fauxlore.state_resource_forecast_api(path text, method text, body jsonb, request_id uuid) TO authenticated;
+
+
+--
 -- Name: FUNCTION state_resource_modifier_rows(target_state integer); Type: ACL; Schema: fauxlore; Owner: -
 --
 
@@ -23749,5 +23789,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict AewnLQzAzg4jSj6Mw1gUBfXU1KpwMLR8N45veEiRVA4Dd3dB8nT5Jh8SzEOoNhc
+\unrestrict aE8sHucfmpXouFMTagXB3bAfolHr9qYZc3cdQga9JWh57LI80exN1sc8YSFCQYB
 

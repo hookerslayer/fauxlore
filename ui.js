@@ -1512,43 +1512,6 @@ function renderPlayerStateSection(host,tab,quiet=false){
   }).catch(error=>{if(host.isConnected&&activeMenuSection===tab)host.innerHTML=`<p class="form-message">${escape(error.message)}</p>`;});
 }
 
-async function renderProductionTradeBalance(host,stateId,productionRows){
-  const table=host.querySelector('.state-detail table.state-data-table');
-  if(!table)return;
-  try{
-    const [contracts,market]=await Promise.all([api('my/trade-settlements'),api('my/trade-market')]);
-    if(!table.isConnected)return;
-    const sources=[contracts.lines||[],market.lines||[]];
-    const all=sources.flat();
-    const latest=all.reduce((value,row)=>Math.max(value,Number(row.year)*1000+Number(row.turn)),-Infinity);
-    const flows=new Map();
-    for(const [index,lines] of sources.entries())for(const line of lines){
-      if(Number(line.year)*1000+Number(line.turn)!==latest)continue;
-      if(index===0&&line.item_kind!=='resource')continue;
-      const resource=index===0?line.item_name:line.resource_name;
-      const amount=Number(index===0?line.received:line.quantity)||0;
-      const sent=Number(index===0?line.sent:line.quantity)||0;
-      if(!flows.has(resource))flows.set(resource,{imports:0,exports:0});
-      const flow=flows.get(resource);
-      if(Number(line.recipient_state_id??line.buyer_state_id)===stateId)flow.imports+=amount;
-      if(Number(line.sender_state_id??line.seller_state_id)===stateId)flow.exports+=sent;
-    }
-    const rows=[...table.tBodies[0].rows].filter(row=>!row.classList.contains('resource-category-row'));
-    rows.forEach((row,index)=>{
-      const production=productionRows[index];if(!production)return;
-      const flow=flows.get(production.resource)||{imports:0,exports:0};
-      const balance=production.balance===null?null:production.balance+flow.imports-flow.exports;
-      row.cells[3].textContent=balance===null?'—':balance.toLocaleString('ru-RU');
-      row.cells[3].className=balance===null?'':balance>0?'balance-positive':balance<0?'balance-negative':'';
-      row.cells[4].textContent=flow.imports.toLocaleString('ru-RU');
-      row.cells[5].textContent=flow.exports.toLocaleString('ru-RU');
-    });
-  }catch(error){
-    const hint=table.closest('.state-detail')?.querySelector('.hint');
-    if(hint)hint.textContent+=` Торговые потоки недоступны: ${error.message}`;
-  }
-}
-
 async function renderStateModifierTab(host,state,provinces,isAdmin){
   const target=host.querySelector('[data-state-modifiers]');
   if(!target)return;
@@ -1788,11 +1751,10 @@ function renderStateDetails(host,state,tab,provinces,isAdmin,cachedIndicators=nu
   if(tab==='Торговля')renderTradeDashboard(host.querySelector('[data-state-trade]'),Number(state.id),productionRows,state.name);
   if(tab==='Производство'){
     const target=host.querySelector('[data-state-production]');
-    stateProvinceProjectionApi(Number(state.id)).then(result=>{
+    api(`${isAdmin?'admin':'my'}/states/${Number(state.id)}/resource-forecast`).then(result=>{
       if(!target?.isConnected)return;
-      const rows=result.production_rows||[];
+      const rows=result.rows||[];
       target.innerHTML=productionTableHtml(rows,Number(state.crime??.2));
-      void renderProductionTradeBalance(host,Number(state.id),rows);
     }).catch(error=>{if(target?.isConnected)target.innerHTML=`<p class="form-message">${escape(error.message)}</p>`;});
   }
   if(tab==='Власть и династия'){

@@ -2478,6 +2478,33 @@ function positionMarkerPopover({x,y,visible}){
 window.addEventListener('map:marker-position',event=>{
   if(markerPopover?.dataset.markerId===String(event.detail.id))positionMarkerPopover(event.detail);
 });
+async function mountSiegePanel(content,marker){
+  if(!['fortress','capital','city'].includes(marker.type))return;
+  try{
+    const list=await api('my/sieges');
+    const siege=(list||[]).find(row=>Number(row.province_id)===Number(marker.province_id)&&['active','assault'].includes(row.status));
+    if(!siege){
+      if(!isAdmin())return;
+      const stateId=Number(lastAdminStateId||user?.state_ids?.[0]||0);if(!stateId)return;
+      const section=document.createElement('section');section.className='siege-panel';section.innerHTML='<h3>Осада</h3><p class="hint">Активной осады нет.</p>';
+      const start=document.createElement('button');start.type='button';start.textContent='Начать осаду';
+      start.onclick=async()=>{start.disabled=true;try{await api('my/sieges',{method:'POST',body:JSON.stringify({province_id:Number(marker.province_id),marker_id:Number(marker.id),attacker_state_id:stateId})});showStatus('Осада начата',3000);closeMarkerPopover();}catch(error){showStatus(error.message,5000);start.disabled=false;}};
+      section.append(start);content.append(section);return;
+    }
+    const side=user?.state_ids?.includes(Number(siege.attacker_state_id))?'attacker':'defender';
+    const section=document.createElement('section');section.className='siege-panel';
+    section.innerHTML=`<h3>Осада · месяц ${Number(siege.month_index)}/12</h3><p>БД: ${Number(siege.attack_morale).toFixed(1)}% атака / ${Number(siege.defense_morale).toFixed(1)}% защита</p><p>Снабжение: ${Number(siege.attack_supply).toFixed(1)}% / ${Number(siege.defense_supply).toFixed(1)}%</p><p>Бреши: ${Number(siege.breaches)} · Ворота: ${siege.gates_broken?'пробиты':'целы'}</p>`;
+    if(siege.status==='active'){
+      const select=document.createElement('select');select.dataset.siegeAction='';
+      const actions=side==='attacker'?['Укрепить лагерь','Закопать ров','Пробить брешь','Выбить ворота','Начать подкоп','Зажечь стены','Отравить источники воды','Ограбить местных','Выжигание окрестностей']:['Совершить вылазку','Ночная вылазка','Контрподкоп','Усилить оборону'];
+      for(const action of actions){const option=document.createElement('option');option.value=action;option.textContent=action;select.append(option);}
+      const send=document.createElement('button');send.type='button';send.textContent='Сохранить действие';send.onclick=async()=>{send.disabled=true;try{await api(`my/sieges/${Number(siege.id)}/action`,{method:'POST',body:JSON.stringify({side,action:select.value})});showStatus('Действие сохранено',3000);closeMarkerPopover();}catch(error){showStatus(error.message,5000);send.disabled=false;}};
+      section.append(select,send);
+    }
+    if(isAdmin()&&siege.status==='active'){const approve=document.createElement('button');approve.type='button';approve.textContent='Утвердить месяц';approve.onclick=async()=>{approve.disabled=true;try{const updated=await api(`admin/sieges/${Number(siege.id)}/approve`,{method:'POST',body:'{}'});showStatus(`Ход утверждён: ${updated.status||''}`,4000);closeMarkerPopover();}catch(error){showStatus(error.message,6000);approve.disabled=false;}};section.append(approve);}
+    const log=document.createElement('div');log.className='siege-log';for(const entry of (siege.log||[]).slice(-8)){const row=document.createElement('p');row.textContent=`М${entry.month_index}: ${entry.message}`;log.append(row);}section.append(log);content.append(section);
+  }catch{}
+}
 window.addEventListener('map:marker-selected',event=>{
   closeMarkerPopover();
   const marker=event.detail,box=document.createElement('section');box.className='surface marker-popover';box.setAttribute('role','dialog');box.setAttribute('aria-label','Информация о маркере');
@@ -2488,8 +2515,7 @@ window.addEventListener('map:marker-selected',event=>{
   const markerGarrison=visibleGarrisonsByProvince.get(Number(marker.province_id));
   if(markerGarrison){const fortNames=['Нет','Форт','Крепость I','Крепость II','Крепость III'],wallNames=['Нет','Городские стены I','Городские стены II','Городские стены III'];const section=document.createElement('section');section.className='province-garrison-summary';const heading=document.createElement('h3');heading.textContent='Гарнизон';section.append(heading);const levels=document.createElement('p');levels.textContent=`Укрепления: ${fortNames[Number(markerGarrison.fort_level)||0]||'Укрепление'}${Number(markerGarrison.wall_level)>0?` · ${wallNames[Number(markerGarrison.wall_level)]||'Стены'}`:''}`;section.append(levels);const units=markerGarrison.units||[];if(units.length){const list=document.createElement('ul');for(const unit of units){const row=document.createElement('li');row.textContent=`${unit.name} × ${Number(unit.quantity||0).toLocaleString('ru-RU')}`;list.append(row);}section.append(list);}const total=document.createElement('p');total.className='province-garrison-total';total.textContent=`Всего: ${Number(markerGarrison.total_quantity||0).toLocaleString('ru-RU')}`;section.append(total);content.append(section);}
   if(isAdmin()&&marker.type==='fortress'&&!marker.state_id){
-    const admin=document.createElement('section');admin.className='neutral-fortress-admin';admin.innerHTML='<h3>Нейтральная крепость</h3><p class="hint">Уровень и гарнизон. Содержание нейтральной крепости и гарнизона не начисляется.</p><p class="hint" data-neutral-fort-load>Загружаю…</p>';content.append(admin);
-    void api(`admin/provinces/${Number(marker.province_id)}/neutral-fortress`).then(info=>{
+    const admin=document.createElement('section');admin.className='neutral-fortress-admin';admin.innerHTML='<h3>Нейтральная крепость</h3><p class="hint">Уровень и гарнизон. Содержание нейтральной крепости и гарнизона не начисляется.</p><p class="hint" data-neutral-fort-load>Загружаю…</p>';content.append(admin);    void api(`admin/provinces/${Number(marker.province_id)}/neutral-fortress`).then(info=>{
       if(!box.isConnected||!info)return;
       const levels=document.createElement('label');levels.className='field';levels.innerHTML='<span>Уровень крепости</span>';
       const levelSelect=document.createElement('select');levelSelect.dataset.neutralFortLevel='';
@@ -2506,6 +2532,7 @@ window.addEventListener('map:marker-selected',event=>{
       admin.append(save);updateTotal();admin.querySelector('[data-neutral-fort-load]')?.remove();
     }).catch(error=>{const note=admin.querySelector('[data-neutral-fort-load]');if(note)note.textContent=error.message;});
   }
+  void mountSiegePanel(content,marker);
   if(['capital','city','fortress'].includes(marker.type)){
     const levels=document.createElement('p');levels.textContent='Укрепления: загружаю…';content.append(levels);
     void garrisonApi('info',null,Number(marker.province_id)).then(info=>{

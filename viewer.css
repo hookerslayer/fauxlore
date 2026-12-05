@@ -971,3 +971,10 @@ dialog.military-formation-dialog .modal-shell{height:auto;max-height:calc(100dvh
 .neutral-fort-unit input{width:76px}
 .neutral-fortress-admin>button{justify-self:start}
 @media(max-width:600px){.neutral-fort-units{grid-template-columns:1fr;max-height:42vh}.neutral-fort-unit input{width:84px}}
+.siege-panel{display:grid;gap:7px;margin-top:12px;padding-top:12px;border-top:1px solid #ffffff24}
+.siege-panel h3{margin:0}
+.siege-panel select{max-width:100%}
+.siege-panel button{justify-self:start}
+.siege-log{display:grid;gap:3px;max-height:190px;overflow:auto;font-size:.9em;color:#c8cfc8}
+.siege-log p{margin:0}
+@media(max-width:600px){.siege-log{max-height:32vh}}

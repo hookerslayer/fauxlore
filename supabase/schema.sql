@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict E1VCj5fpagbrTKeX0DRQ72dnXtuNbkzdz2t93wTorC8xwbe8C7ITuvWahlBKjGk
+\restrict MBnvlmtKTpNHZiUNSPpOrOSBCduxnz24rWJpos4AZS9ySLkkotOr41udlHNCzHa
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8809,6 +8809,7 @@ begin
     end if;
   roll_value:=1+floor(random()*100)::integer;
   bonus:=campaign.breaches*10+case when campaign.gates_broken then 15 else 0 end
+    +case when exists(select 1 from fauxlore.siege_equipment e where e.siege_id=siege_id_value and e.kind='mantlets' and e.quantity>0) then 5 else 0 end
     +case when attack_power>=defense_power*3 then 15 when attack_power>=defense_power*2 then 10 else 0 end
     -case when attack_power<defense_power then 10 else 0 end;
   success:=defense_power=0 or (roll_value+bonus)>=70;
@@ -8839,6 +8840,40 @@ begin
       case when success then 'Штурм успешен: крепость взята' else 'Штурм отбит' end,
       jsonb_build_object('roll',roll_value,'bonus',bonus,'attack_power',attack_power,'defense_power',defense_power,'loss',loss,'success',success));
   return fauxlore.siege_snapshot(siege_id_value);
+end $_$;
+
+
+--
+-- Name: siege_equipment_api(text, text, jsonb, uuid); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.siege_equipment_api(path text, method text, body jsonb, request_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $_$
+declare actor fauxlore.accounts; state_ids integer[]; campaign fauxlore.siege_campaigns; siege_id_value bigint;
+  kind_value text; quantity_value integer; cost numeric;
+begin
+  if path !~ '^my/sieges/[0-9]+/equipment$' or method<>'POST' then raise sqlstate 'P0002' using message='Метод API не найден'; end if;
+  actor:=fauxlore.current_account();
+  if actor.id is null then raise sqlstate '42501' using message='Войдите'; end if;
+  select coalesce(array_agg(state_id),'{}'::integer[]) into state_ids from fauxlore.account_states where account_id=actor.id and layer='states';
+  siege_id_value:=split_part(path,'/',3)::bigint;
+  select * into campaign from fauxlore.siege_campaigns where id=siege_id_value for update;
+  if not found then raise sqlstate 'P0002' using message='Осада не найдена'; end if;
+  if actor.role<>'admin' and not campaign.attacker_state_id=any(state_ids) then raise sqlstate '42501' using message='Нет доступа'; end if;
+  kind_value:=body->>'kind';
+  quantity_value:=coalesce((body->>'quantity')::integer,1);
+  if kind_value not in ('ladders','mantlets','ram') or quantity_value<1 then raise sqlstate '22023' using message='Недопустимое снаряжение'; end if;
+  cost:=quantity_value*(case kind_value when 'ladders' then 800 when 'mantlets' then 800 else 1500 end);
+  if cost>campaign.reserved_gold-campaign.spent_gold then raise sqlstate '22023' using message='Недостаточно золота в резерве осады'; end if;
+  update fauxlore.siege_campaigns set spent_gold=spent_gold+cost,updated_at=now() where id=siege_id_value;
+  insert into fauxlore.siege_equipment(siege_id,kind,quantity) values(siege_id_value,kind_value,quantity_value)
+    on conflict(siege_id,kind) do update set quantity=fauxlore.siege_equipment.quantity+excluded.quantity;
+  insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message,payload)
+    values(siege_id_value,campaign.month_index,actor.role,'equipment','Закуплено снаряжение: '||kind_value||' × '||quantity_value,
+      jsonb_build_object('kind',kind_value,'quantity',quantity_value,'cost',cost));
+  return jsonb_build_object('id',siege_id_value,'equipment',coalesce((select jsonb_agg(to_jsonb(e) order by e.kind) from fauxlore.siege_equipment e where e.siege_id=siege_id_value),'[]'::jsonb));
 end $_$;
 
 
@@ -8903,7 +8938,8 @@ CREATE FUNCTION fauxlore.siege_snapshot(target_siege bigint) RETURNS jsonb
     'attacker_actions_left',c.attacker_actions_left,'defender_actions_left',c.defender_actions_left,
     'months',coalesce((select jsonb_agg(to_jsonb(m) order by m.siege_year,m.month_index) from fauxlore.siege_months m where m.siege_id=c.id),'[]'::jsonb),
     'log',coalesce((select jsonb_agg(to_jsonb(l) order by l.id) from fauxlore.siege_log l where l.siege_id=c.id),'[]'::jsonb),
-    'casualties',coalesce((select jsonb_agg(to_jsonb(x) order by x.id) from fauxlore.siege_casualties x where x.siege_id=c.id),'[]'::jsonb))
+    'casualties',coalesce((select jsonb_agg(to_jsonb(x) order by x.id) from fauxlore.siege_casualties x where x.siege_id=c.id),'[]'::jsonb),
+    'equipment',coalesce((select jsonb_agg(to_jsonb(e) order by e.kind) from fauxlore.siege_equipment e where e.siege_id=c.id),'[]'::jsonb))
   from fauxlore.siege_campaigns c where c.id=target_siege
 $$;
 
@@ -12261,6 +12297,7 @@ if path ~ '^(my|admin)/states/[0-9]+/loans(/(borrow|[0-9]+/repay))?$' then retur
   elsif path='my/sieges' or path ~ '^(my|admin)/sieges/[0-9]+(/action|/approve)?$' then return fauxlore.siege_api(path,method,body,request_id);
   elsif path ~ '^(my|admin)/sieges/[0-9]+/assault$' then return fauxlore.siege_assault_api(path,method,body,request_id);
   elsif path ~ '^my/sieges/[0-9]+/fund$' then return fauxlore.siege_fund_api(path,method,body,request_id);
+  elsif path ~ '^my/sieges/[0-9]+/equipment$' then return fauxlore.siege_equipment_api(path,method,body,request_id);
   elsif path ~ '^(my|admin)/states/[0-9]+/tax-forecast$' then return fauxlore.state_tax_forecast_api(path,method,body,request_id);
   elsif path ~ '^(my|admin)/states/[0-9]+/resource-forecast$' then return fauxlore.state_resource_forecast_api(path,method,body,request_id);
   elsif path ~ '^(my|admin)/states/[0-9]+/trade-zone-share$' then return fauxlore.trade_zone_share_api(path,method,body,request_id);
@@ -16152,6 +16189,19 @@ ALTER TABLE fauxlore.siege_casualties ALTER COLUMN id ADD GENERATED ALWAYS AS ID
 
 
 --
+-- Name: siege_equipment; Type: TABLE; Schema: fauxlore; Owner: -
+--
+
+CREATE TABLE fauxlore.siege_equipment (
+    siege_id bigint NOT NULL,
+    kind text NOT NULL,
+    quantity integer DEFAULT 0 NOT NULL,
+    CONSTRAINT siege_equipment_kind_check CHECK ((kind = ANY (ARRAY['ladders'::text, 'mantlets'::text, 'ram'::text]))),
+    CONSTRAINT siege_equipment_quantity_check CHECK ((quantity >= 0))
+);
+
+
+--
 -- Name: siege_log; Type: TABLE; Schema: fauxlore; Owner: -
 --
 
@@ -18069,6 +18119,14 @@ ALTER TABLE ONLY fauxlore.siege_campaigns
 
 ALTER TABLE ONLY fauxlore.siege_casualties
     ADD CONSTRAINT siege_casualties_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: siege_equipment siege_equipment_pkey; Type: CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.siege_equipment
+    ADD CONSTRAINT siege_equipment_pkey PRIMARY KEY (siege_id, kind);
 
 
 --
@@ -21043,6 +21101,14 @@ ALTER TABLE ONLY fauxlore.siege_casualties
 
 
 --
+-- Name: siege_equipment siege_equipment_siege_id_fkey; Type: FK CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.siege_equipment
+    ADD CONSTRAINT siege_equipment_siege_id_fkey FOREIGN KEY (siege_id) REFERENCES fauxlore.siege_campaigns(id) ON DELETE CASCADE;
+
+
+--
 -- Name: siege_log siege_log_siege_id_fkey; Type: FK CONSTRAINT; Schema: fauxlore; Owner: -
 --
 
@@ -22083,6 +22149,12 @@ ALTER TABLE fauxlore.siege_campaigns ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE fauxlore.siege_casualties ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: siege_equipment; Type: ROW SECURITY; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE fauxlore.siege_equipment ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: siege_log; Type: ROW SECURITY; Schema: fauxlore; Owner: -
@@ -23675,6 +23747,14 @@ GRANT ALL ON FUNCTION fauxlore.siege_assault_api(path text, method text, body js
 
 
 --
+-- Name: FUNCTION siege_equipment_api(path text, method text, body jsonb, request_id uuid); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.siege_equipment_api(path text, method text, body jsonb, request_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION fauxlore.siege_equipment_api(path text, method text, body jsonb, request_id uuid) TO authenticated;
+
+
+--
 -- Name: FUNCTION siege_fund_api(path text, method text, body jsonb, request_id uuid); Type: ACL; Schema: fauxlore; Owner: -
 --
 
@@ -24601,5 +24681,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict E1VCj5fpagbrTKeX0DRQ72dnXtuNbkzdz2t93wTorC8xwbe8C7ITuvWahlBKjGk
+\unrestrict MBnvlmtKTpNHZiUNSPpOrOSBCduxnz24rWJpos4AZS9ySLkkotOr41udlHNCzHa
 

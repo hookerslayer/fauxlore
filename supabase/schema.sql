@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict he1mBxuFQEvG8sNLESJH6R0c5aCPfWGHethMT5CdfoTqzWdNRRJ7UZkoxGrrspO
+\restrict GhPwd8PbcXIbmM8TyqPJ7xKJ7VkrliknLzXZVzVhKCKapy9vehWZmMm3tmafdCv
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8661,7 +8661,7 @@ begin
       values(siege_id_value,campaign.month_index,actor.role,body->>'side','Действие: '||coalesce(body->>'action','—'),body);
     if body->>'side'='attacker' and body->>'action'='Пробить брешь' then
       action_roll:=1+floor(random()*100)::integer;
-      if action_roll>70 then update fauxlore.siege_campaigns set breaches=least(3,breaches+1),updated_at=now() where id=siege_id_value;
+      if action_roll+fauxlore.siege_breach_bonus(siege_id_value) > fauxlore.siege_breach_threshold(siege_id_value) then update fauxlore.siege_campaigns set breaches=least(3,breaches+1),updated_at=now() where id=siege_id_value;
         insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'breach','Брешь пробита: '||action_roll);
       else insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'breach','Брешь не пробита: '||action_roll);
         if action_roll<=10 then
@@ -8997,6 +8997,33 @@ begin
       jsonb_build_object('stage',stage_value,'roll',roll_value,'bonus',bonus,'success',success));
   return fauxlore.siege_snapshot(siege_id_value);
 end $_$;
+
+
+--
+-- Name: siege_breach_bonus(bigint); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.siege_breach_bonus(target_siege bigint) RETURNS numeric
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select coalesce(sum(case kind when 'trebuchet' then 1 when 'culverin' then 3 when 'bombard' then 10 else 0 end),0)
+  from fauxlore.siege_equipment where siege_id=target_siege
+$$;
+
+
+--
+-- Name: siege_breach_threshold(bigint); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.siege_breach_threshold(target_siege bigint) RETURNS numeric
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select case when exists(select 1 from fauxlore.siege_equipment where siege_id=target_siege and kind='bombard' and quantity>0) then 30
+    when exists(select 1 from fauxlore.siege_equipment where siege_id=target_siege and kind='culverin' and quantity>0) then 50
+    else 70 end
+$$;
 
 
 --
@@ -24906,5 +24933,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict he1mBxuFQEvG8sNLESJH6R0c5aCPfWGHethMT5CdfoTqzWdNRRJ7UZkoxGrrspO
+\unrestrict GhPwd8PbcXIbmM8TyqPJ7xKJ7VkrliknLzXZVzVhKCKapy9vehWZmMm3tmafdCv
 

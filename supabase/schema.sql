@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict e3S8E759kiZN9dfpbFClEYHYnI9BcpmrrYQsykf595zljpYmf5zmAfZF9pvf7jn
+\restrict Z3ZVN0pGtTc8cGS6vFtjMSQb3Nac2Pn5PNLXhVbplwhkvwIH7RpuZVKI93hG583
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8759,6 +8759,15 @@ begin
     -case when attack_power<defense_power then 10 else 0 end;
   success:=defense_power=0 or (roll_value+bonus)>=70;
   loss:=greatest(5,least(30,round((case when success then 8 else 18 end)::numeric,2)));
+  insert into fauxlore.siege_casualties(siege_id,side,unit_name,quantity,lost)
+    select siege_id_value,'attacker',c.name,u.quantity,floor(u.quantity*loss/100)
+    from fauxlore.military_formations f join fauxlore.military_formation_units u on u.formation_id=f.id
+    join fauxlore.military_unit_catalog c on c.id=u.unit_id
+    where f.id=any(campaign.attacker_formation_ids) and f.active;
+  insert into fauxlore.siege_casualties(siege_id,side,unit_name,quantity,lost)
+    select siege_id_value,'defender',c.name,(x->>'quantity')::integer,floor((x->>'quantity')::numeric*loss/100)
+    from jsonb_array_elements(campaign.defender_units) x
+    left join fauxlore.military_unit_catalog c on c.id=coalesce((x->>'unit_id')::bigint,0);
   update fauxlore.siege_campaigns set
     status=case when success then 'captured' else 'active' end,
     attack_morale=case when success then attack_morale else greatest(0,attack_morale-loss) end,
@@ -8789,7 +8798,8 @@ CREATE FUNCTION fauxlore.siege_snapshot(target_siege bigint) RETURNS jsonb
     'attack_supply',c.attack_supply,'defense_supply',c.defense_supply,
     'breaches',c.breaches,'gates_broken',c.gates_broken,'status',c.status,
     'months',coalesce((select jsonb_agg(to_jsonb(m) order by m.siege_year,m.month_index) from fauxlore.siege_months m where m.siege_id=c.id),'[]'::jsonb),
-    'log',coalesce((select jsonb_agg(to_jsonb(l) order by l.id) from fauxlore.siege_log l where l.siege_id=c.id),'[]'::jsonb))
+    'log',coalesce((select jsonb_agg(to_jsonb(l) order by l.id) from fauxlore.siege_log l where l.siege_id=c.id),'[]'::jsonb),
+    'casualties',coalesce((select jsonb_agg(to_jsonb(x) order by x.id) from fauxlore.siege_casualties x where x.siege_id=c.id),'[]'::jsonb))
   from fauxlore.siege_campaigns c where c.id=target_siege
 $$;
 
@@ -15998,6 +16008,36 @@ ALTER TABLE fauxlore.siege_campaigns ALTER COLUMN id ADD GENERATED ALWAYS AS IDE
 
 
 --
+-- Name: siege_casualties; Type: TABLE; Schema: fauxlore; Owner: -
+--
+
+CREATE TABLE fauxlore.siege_casualties (
+    id bigint NOT NULL,
+    siege_id bigint NOT NULL,
+    side text NOT NULL,
+    unit_name text NOT NULL,
+    quantity integer NOT NULL,
+    lost integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT siege_casualties_side_check CHECK ((side = ANY (ARRAY['attacker'::text, 'defender'::text])))
+);
+
+
+--
+-- Name: siege_casualties_id_seq; Type: SEQUENCE; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE fauxlore.siege_casualties ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME fauxlore.siege_casualties_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
 -- Name: siege_log; Type: TABLE; Schema: fauxlore; Owner: -
 --
 
@@ -17907,6 +17947,14 @@ ALTER TABLE ONLY fauxlore.retired_province_belonging
 
 ALTER TABLE ONLY fauxlore.siege_campaigns
     ADD CONSTRAINT siege_campaigns_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: siege_casualties siege_casualties_pkey; Type: CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.siege_casualties
+    ADD CONSTRAINT siege_casualties_pkey PRIMARY KEY (id);
 
 
 --
@@ -20873,6 +20921,14 @@ ALTER TABLE ONLY fauxlore.siege_campaigns
 
 
 --
+-- Name: siege_casualties siege_casualties_siege_id_fkey; Type: FK CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.siege_casualties
+    ADD CONSTRAINT siege_casualties_siege_id_fkey FOREIGN KEY (siege_id) REFERENCES fauxlore.siege_campaigns(id) ON DELETE CASCADE;
+
+
+--
 -- Name: siege_log siege_log_siege_id_fkey; Type: FK CONSTRAINT; Schema: fauxlore; Owner: -
 --
 
@@ -21907,6 +21963,12 @@ ALTER TABLE fauxlore.retired_state_tax_rates ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE fauxlore.siege_campaigns ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: siege_casualties; Type: ROW SECURITY; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE fauxlore.siege_casualties ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: siege_log; Type: ROW SECURITY; Schema: fauxlore; Owner: -
@@ -24417,5 +24479,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict e3S8E759kiZN9dfpbFClEYHYnI9BcpmrrYQsykf595zljpYmf5zmAfZF9pvf7jn
+\unrestrict Z3ZVN0pGtTc8cGS6vFtjMSQb3Nac2Pn5PNLXhVbplwhkvwIH7RpuZVKI93hG583
 

@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict WzY1nwelxRmgbe8GyOMfzkxMMlZvDuCm947GYNgFTooJKWv0a99QSFjwcFeTPeB
+\restrict TlCz2Gz1vzzee8EkTH9yWL9QNtiapaQAG0MsYjOSpBRBgFGxoW9II1FRa5Re1iR
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8715,12 +8715,16 @@ begin
     elsif body->>'side'='attacker' and body->>'action'='Закопать ров' then
       action_roll:=1+floor(random()*100)::integer;
       insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'ditch',case when action_roll>=85 then 'Ров закопан: ' else 'Ров не закопан: ' end||action_roll);
+      update fauxlore.siege_campaigns set attack_morale=greatest(0,attack_morale-(1+floor(random()*4)::integer-1)),
+        defense_morale=greatest(0,defense_morale-(1+floor(random()*2)::integer-1)),updated_at=now() where id=siege_id_value;
     elsif body->>'side'='attacker' and body->>'action'='Ограбить местных' then
       action_roll:=1+floor(random()*15)::integer;
-      update fauxlore.siege_campaigns set attack_supply=least(100,attack_supply+action_roll),updated_at=now() where id=siege_id_value;
+      update fauxlore.siege_campaigns set attack_supply=least(100,attack_supply+action_roll),
+        attack_morale=greatest(0,attack_morale-(1+floor(random()*3)::integer)),updated_at=now() where id=siege_id_value;
       insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'forage','Фуражировка: снабжение +'||action_roll);
     elsif body->>'side'='attacker' and body->>'action'='Выжигание окрестностей' then
-      update fauxlore.siege_campaigns set defense_supply=greatest(0,defense_supply-3),attack_supply=greatest(0,attack_supply-1),updated_at=now() where id=siege_id_value;
+      update fauxlore.siege_campaigns set defense_supply=greatest(0,defense_supply-3),attack_supply=greatest(0,attack_supply-1),
+        attack_morale=greatest(0,attack_morale-(1+floor(random()*10)::integer)),updated_at=now() where id=siege_id_value;
       insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'burn','Окрестности выжжены: снабжение защиты −3');
     end if;
     return fauxlore.siege_snapshot(siege_id_value);
@@ -24885,5 +24889,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict WzY1nwelxRmgbe8GyOMfzkxMMlZvDuCm947GYNgFTooJKWv0a99QSFjwcFeTPeB
+\unrestrict TlCz2Gz1vzzee8EkTH9yWL9QNtiapaQAG0MsYjOSpBRBgFGxoW9II1FRa5Re1iR
 

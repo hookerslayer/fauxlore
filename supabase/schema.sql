@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict TlCz2Gz1vzzee8EkTH9yWL9QNtiapaQAG0MsYjOSpBRBgFGxoW9II1FRa5Re1iR
+\restrict NjFlHSrFg8Ya8QQ8MrltRf8gWfQnMMEaMWUP87RD7drtFd6qbNn2GowceeqTOn0
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8682,9 +8682,19 @@ begin
       end if;
     elsif body->>'side'='defender' and body->>'action'='Совершить вылазку' then
       action_roll:=1+floor(random()*100)::integer;
-      if action_roll+campaign.sortie_bonus>=50 then update fauxlore.siege_campaigns set attack_morale=greatest(0,attack_morale-5),updated_at=now() where id=siege_id_value;
+      if action_roll+campaign.sortie_bonus>=90 then
+        update fauxlore.siege_campaigns set attack_morale=greatest(0,attack_morale-(1+floor(random()*15)::integer)),updated_at=now() where id=siege_id_value;
+        insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'sortie','Вылазка крайне успешна: '||action_roll);
+      elsif action_roll+campaign.sortie_bonus>=80 then
+        update fauxlore.siege_campaigns set attack_morale=greatest(0,attack_morale-(1+floor(random()*10)::integer)),updated_at=now() where id=siege_id_value;
+        insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'sortie','Вылазка удачна: '||action_roll);
+      elsif action_roll+campaign.sortie_bonus>=50 then
+        update fauxlore.siege_campaigns set attack_morale=greatest(0,attack_morale-(1+floor(random()*5)::integer)),updated_at=now() where id=siege_id_value;
         insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'sortie','Вылазка успешна: '||action_roll);
-      else insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'sortie','Вылазка отбита: '||action_roll); end if;
+      else
+        update fauxlore.siege_campaigns set defense_morale=greatest(0,defense_morale-5),updated_at=now() where id=siege_id_value;
+        insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'sortie','Вылазка отбита: '||action_roll);
+      end if;
     elsif body->>'side'='attacker' and body->>'action'='Начать подкоп' then
       update fauxlore.siege_campaigns set undermine_target=2+fort_level,undermine_progress=0,updated_at=now() where id=siege_id_value;
       insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'undermine','Подкоп начат');
@@ -24889,5 +24899,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict TlCz2Gz1vzzee8EkTH9yWL9QNtiapaQAG0MsYjOSpBRBgFGxoW9II1FRa5Re1iR
+\unrestrict NjFlHSrFg8Ya8QQ8MrltRf8gWfQnMMEaMWUP87RD7drtFd6qbNn2GowceeqTOn0
 

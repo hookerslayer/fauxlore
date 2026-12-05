@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict AeyPFtaTwba5WmRMxDg9q0wiG5yrsrcm5dY6jGhMZh0ZrOlHrZ8KYpZRgKi3f25
+\restrict c5ffURoC4O9e1KwKTj79a9imS8DZlOhVcg6zamwnMWchZNyJKd7tTYFFzkOFHOu
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8558,7 +8558,7 @@ CREATE FUNCTION fauxlore.siege_api(path text, method text, body jsonb, request_i
     AS $_$
 declare actor fauxlore.accounts; state_ids integer[]; target_state integer; siege_id_value bigint; campaign fauxlore.siege_campaigns;
   month_row fauxlore.siege_months; event_roll integer; morale_roll integer; attack_delta numeric; defense_delta numeric;
-  attack_loss numeric; defense_loss numeric; province_key integer;
+  attack_loss numeric; defense_loss numeric; attack_supply_delta numeric; defense_supply_delta numeric; province_key integer;
 begin
   actor:=fauxlore.current_account();
   if actor.id is null then raise sqlstate '42501' using message='Войдите'; end if;
@@ -8635,7 +8635,10 @@ begin
       when morale_roll<=90 then 5 else 10 end;
     defense_delta:=case when morale_roll<=10 then 10 when morale_roll<=20 then 5 when morale_roll<=30 then 3
       when morale_roll<=60 then 0 when morale_roll<=70 then -3 when morale_roll<=90 then -10 else -10 end;
-    attack_loss:=0; defense_loss:=0;
+    attack_loss:=0; defense_loss:=0; attack_supply_delta:=1; defense_supply_delta:=3;
+    if event_roll=2 then attack_delta:=attack_delta-8; defense_delta:=defense_delta-4; end if;
+    if event_roll=4 then defense_supply_delta:=defense_supply_delta+5; end if;
+    if event_roll=6 then attack_supply_delta:=attack_supply_delta+5; end if;
     if event_roll=22 then attack_loss:=5; end if;
     if event_roll=24 then defense_loss:=5; end if;
     if event_roll=8 then attack_delta:=attack_delta+5; end if;
@@ -8645,7 +8648,7 @@ begin
     update fauxlore.siege_campaigns set
       attack_morale=greatest(0,least(100,attack_morale+attack_delta-attack_loss)),
       defense_morale=greatest(0,least(100,defense_morale+defense_delta-defense_loss)),
-      attack_supply=greatest(0,attack_supply-1),defense_supply=greatest(0,defense_supply-3),
+      attack_supply=greatest(0,attack_supply-attack_supply_delta),defense_supply=greatest(0,defense_supply-defense_supply_delta),
       month_index=case when month_index<12 then month_index+1 else 12 end,
       status=case when defense_morale+defense_delta-defense_loss<20 then 'captured'
         when attack_morale+attack_delta-attack_loss<30 then 'repelled' else status end,
@@ -8653,7 +8656,7 @@ begin
     where id=siege_id_value returning * into campaign;
     insert into fauxlore.siege_months(siege_id,month_index,event_roll,morale_roll,attack_loss,defense_loss,judge_approved,details)
       values(siege_id_value,greatest(1,campaign.month_index-1),event_roll,morale_roll,attack_loss,defense_loss,true,
-        jsonb_build_object('attack_delta',attack_delta,'defense_delta',defense_delta))
+        jsonb_build_object('attack_delta',attack_delta,'defense_delta',defense_delta,'attack_supply_delta',attack_supply_delta,'defense_supply_delta',defense_supply_delta))
       on conflict(siege_id,month_index) do update set event_roll=excluded.event_roll,morale_roll=excluded.morale_roll,
         attack_loss=excluded.attack_loss,defense_loss=excluded.defense_loss,judge_approved=true,details=excluded.details;
     insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message,payload)
@@ -24333,5 +24336,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict AeyPFtaTwba5WmRMxDg9q0wiG5yrsrcm5dY6jGhMZh0ZrOlHrZ8KYpZRgKi3f25
+\unrestrict c5ffURoC4O9e1KwKTj79a9imS8DZlOhVcg6zamwnMWchZNyJKd7tTYFFzkOFHOu
 

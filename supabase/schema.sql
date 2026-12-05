@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict EboFZvBlT9Yhdnqzw3yhQBiRH4GjSVMHTGzb3pLxCiNOxACWkMR6Jdaei9hSXuv
+\restrict hbDQo5wi3bPGlBln3esgphHlMA1PEmmWgrUc77QQJqTsObTl7XMDMQm6NftdiUP
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8737,7 +8737,7 @@ begin
       when morale_roll<=90 then 5 else 10 end;
     defense_delta:=case when morale_roll<=10 then 10 when morale_roll<=20 then 5 when morale_roll<=30 then 3
       when morale_roll<=60 then 0 when morale_roll<=70 then -3 when morale_roll<=90 then -10 else -10 end;
-    attack_loss:=0; defense_loss:=0; attack_supply_delta:=1; defense_supply_delta:=3;
+    attack_loss:=0; defense_loss:=0; select s.attack_cost,s.defense_cost into attack_supply_delta,defense_supply_delta from fauxlore.siege_supply_cost(campaign.province_id) s;
     select coalesce(w.attacker_morale_delta,0),coalesce(w.defender_morale_delta,0),coalesce(w.attack_loss,0),coalesce(w.defense_loss,0)
       into weather_attack,weather_defense,weather_attack_loss,weather_defense_loss
       from fauxlore.siege_weather w
@@ -9071,6 +9071,29 @@ CREATE FUNCTION fauxlore.siege_snapshot(target_siege bigint) RETURNS jsonb
     'equipment',coalesce((select jsonb_agg(to_jsonb(e) order by e.kind) from fauxlore.siege_equipment e where e.siege_id=c.id),'[]'::jsonb))
   from fauxlore.siege_campaigns c where c.id=target_siege
 $$;
+
+
+--
+-- Name: siege_supply_cost(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.siege_supply_cost(target_province integer) RETURNS TABLE(attack_cost numeric, defense_cost numeric)
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare base_defense numeric; river boolean; terrain text;
+begin
+  base_defense:=case when exists(select 1 from fauxlore.map_markers where province_id=target_province and type in ('city','capital')) then 8 else 3 end;
+  river:=exists(select 1 from fauxlore.province_values pv join fauxlore.map_categories mc on mc.id=pv.category_id
+    where pv.province_id=target_province and mc.layer='river' and mc.name='Река');
+  select mc.name into terrain from fauxlore.province_values pv join fauxlore.map_categories mc on mc.id=pv.category_id
+    where pv.province_id=target_province and mc.layer='terrain' limit 1;
+  return query select
+    (greatest(0, -case when river then 3 else 0 end
+      + case terrain when 'Пустыня' then 6 when 'Горы' then 3 when 'Болота' then 3 else 0 end))::numeric,
+    (greatest(0, base_defense - case when river then 3 else 0 end
+      + case terrain when 'Пустыня' then 3 when 'Горы' then 2 when 'Болота' then 1 else 0 end))::numeric;
+end $$;
 
 
 --
@@ -24856,5 +24879,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict EboFZvBlT9Yhdnqzw3yhQBiRH4GjSVMHTGzb3pLxCiNOxACWkMR6Jdaei9hSXuv
+\unrestrict hbDQo5wi3bPGlBln3esgphHlMA1PEmmWgrUc77QQJqTsObTl7XMDMQm6NftdiUP
 

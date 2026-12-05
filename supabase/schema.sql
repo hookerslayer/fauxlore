@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict qwCjDOjAD3ofCdlyLwRUyp3s8PKzLIg6ItwdFsHzhISfHzxhs0elEGIq5v9cTBK
+\restrict 86pXJHF8e8Gez2AkRNrUo8JEjWwV0YoM6ajcXhdPDVEzVLubixLuHw8IbFxhBmK
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8639,6 +8639,10 @@ begin
       raise sqlstate '22023' using message='Недопустимое действие защитника'; end if;
     if body->>'side'='attacker' and campaign.attacker_actions_left<=0 then raise sqlstate '22023' using message='Действия атакующего на этот месяц исчерпаны'; end if;
     if body->>'side'='defender' and campaign.defender_actions_left<=0 then raise sqlstate '22023' using message='Действия защитника на этот месяц исчерпаны'; end if;
+    if body->>'side'='attacker' and body->>'action'='Пробить брешь'
+        and not exists(select 1 from fauxlore.siege_equipment e where e.siege_id=siege_id_value and e.kind in ('trebuchet','culverin','bombard') and e.quantity>0) then
+      raise sqlstate '22023' using message='Для пробития бреши нужны осадные орудия';
+    end if;
     if body->>'side'='attacker' and body->>'action'='Выбить ворота'
         and not exists(select 1 from fauxlore.siege_equipment e where e.siege_id=siege_id_value and e.kind='ram' and e.quantity>0) then
       raise sqlstate '22023' using message='Для выбивания ворот нужен таран';
@@ -8970,8 +8974,8 @@ begin
   if actor.role<>'admin' and not campaign.attacker_state_id=any(state_ids) then raise sqlstate '42501' using message='Нет доступа'; end if;
   kind_value:=body->>'kind';
   quantity_value:=coalesce((body->>'quantity')::integer,1);
-  if kind_value not in ('ladders','mantlets','ram') or quantity_value<1 then raise sqlstate '22023' using message='Недопустимое снаряжение'; end if;
-  cost:=quantity_value*(case kind_value when 'ladders' then 800 when 'mantlets' then 800 else 1500 end);
+  if kind_value not in ('ladders','mantlets','ram','trebuchet','culverin','bombard') or quantity_value<1 then raise sqlstate '22023' using message='Недопустимое снаряжение'; end if;
+  cost:=quantity_value*(case kind_value when 'ladders' then 800 when 'mantlets' then 800 when 'ram' then 1500 when 'culverin' then 1500 when 'trebuchet' then 2500 else 3000 end);
   if cost>campaign.reserved_gold-campaign.spent_gold then raise sqlstate '22023' using message='Недостаточно золота в резерве осады'; end if;
   update fauxlore.siege_campaigns set spent_gold=spent_gold+cost,updated_at=now() where id=siege_id_value;
   insert into fauxlore.siege_equipment(siege_id,kind,quantity) values(siege_id_value,kind_value,quantity_value)
@@ -16310,7 +16314,7 @@ CREATE TABLE fauxlore.siege_equipment (
     siege_id bigint NOT NULL,
     kind text NOT NULL,
     quantity integer DEFAULT 0 NOT NULL,
-    CONSTRAINT siege_equipment_kind_check CHECK ((kind = ANY (ARRAY['ladders'::text, 'mantlets'::text, 'ram'::text]))),
+    CONSTRAINT siege_equipment_kind_check CHECK ((kind = ANY (ARRAY['ladders'::text, 'mantlets'::text, 'ram'::text, 'trebuchet'::text, 'culverin'::text, 'bombard'::text]))),
     CONSTRAINT siege_equipment_quantity_check CHECK ((quantity >= 0))
 );
 
@@ -24833,5 +24837,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict qwCjDOjAD3ofCdlyLwRUyp3s8PKzLIg6ItwdFsHzhISfHzxhs0elEGIq5v9cTBK
+\unrestrict 86pXJHF8e8Gez2AkRNrUo8JEjWwV0YoM6ajcXhdPDVEzVLubixLuHw8IbFxhBmK
 

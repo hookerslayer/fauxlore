@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict uUd7ym2hkCnX3TsjWl8m36BakOYmmc4B11GtYuie6ThPBLV8V3mZRY2otodKrBQ
+\restrict e3S8E759kiZN9dfpbFClEYHYnI9BcpmrrYQsykf595zljpYmf5zmAfZF9pvf7jn
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8695,6 +8695,16 @@ begin
         when attack_morale+attack_delta-attack_loss<30 then 'repelled' else status end,
       updated_at=now()
     where id=siege_id_value returning * into campaign;
+    if campaign.undermine_target>0 then
+      update fauxlore.siege_campaigns set undermine_progress=undermine_progress+1,updated_at=now()
+        where id=siege_id_value returning * into campaign;
+      if campaign.undermine_progress>=campaign.undermine_target then
+        update fauxlore.siege_campaigns set breaches=least(3,breaches+1),undermine_target=0,undermine_progress=0,updated_at=now()
+          where id=siege_id_value returning * into campaign;
+        insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message)
+          values(siege_id_value,approved_month,actor.role,'undermine','Подкоп завершён: брешь');
+      end if;
+    end if;
     insert into fauxlore.siege_months(siege_id,month_index,event_roll,morale_roll,attack_loss,defense_loss,judge_approved,details)
       values(siege_id_value,approved_year,approved_month,event_roll,morale_roll,attack_loss,defense_loss,true,
         jsonb_build_object('attack_delta',attack_delta,'defense_delta',defense_delta,'attack_supply_delta',attack_supply_delta,'defense_supply_delta',defense_supply_delta))
@@ -24407,5 +24417,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict uUd7ym2hkCnX3TsjWl8m36BakOYmmc4B11GtYuie6ThPBLV8V3mZRY2otodKrBQ
+\unrestrict e3S8E759kiZN9dfpbFClEYHYnI9BcpmrrYQsykf595zljpYmf5zmAfZF9pvf7jn
 

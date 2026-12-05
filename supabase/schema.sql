@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict aQXpDCIgaU7Dma24ZmGEyE1Q4cB5n1yGUevcUSUbBwfa38U9b3PcHLLsRnhS8u3
+\restrict uUd7ym2hkCnX3TsjWl8m36BakOYmmc4B11GtYuie6ThPBLV8V3mZRY2otodKrBQ
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8632,6 +8632,30 @@ begin
       if action_roll>=50 then update fauxlore.siege_campaigns set attack_morale=greatest(0,attack_morale-5),updated_at=now() where id=siege_id_value;
         insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'sortie','Вылазка успешна: '||action_roll);
       else insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'sortie','Вылазка отбита: '||action_roll); end if;
+    elsif body->>'side'='attacker' and body->>'action'='Начать подкоп' then
+      update fauxlore.siege_campaigns set undermine_target=2+fort_level,undermine_progress=0,updated_at=now() where id=siege_id_value;
+      insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'undermine','Подкоп начат');
+    elsif body->>'side'='attacker' and body->>'action'='Зажечь стены' then
+      action_roll:=1+floor(random()*100)::integer;
+      if action_roll>90 then update fauxlore.siege_campaigns set breaches=least(3,breaches+2),defense_morale=greatest(0,defense_morale-5),updated_at=now() where id=siege_id_value;
+        insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'fire','Стены подожжены: две бреши');
+      elsif action_roll>50 then update fauxlore.siege_campaigns set breaches=least(3,breaches+1),defense_morale=greatest(0,defense_morale-3),updated_at=now() where id=siege_id_value;
+        insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'fire','Стены подожжены: брешь');
+      else insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'fire','Поджог не удался'); end if;
+    elsif body->>'side'='attacker' and body->>'action'='Отравить источники воды' then
+      update fauxlore.siege_campaigns set defense_supply=greatest(0,defense_supply-5),attack_supply=greatest(0,attack_supply-1),updated_at=now() where id=siege_id_value;
+      insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'water','Источники воды отравлены');
+    elsif body->>'side'='defender' and body->>'action'='Ночная вылазка' then
+      update fauxlore.siege_campaigns set attack_supply=greatest(0,attack_supply-3),updated_at=now() where id=siege_id_value;
+      insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'sortie','Ночная вылазка: снабжение атаки -3');
+    elsif body->>'side'='defender' and body->>'action'='Контрподкоп' then
+      action_roll:=1+floor(random()*100)::integer;
+      if action_roll>=90 then update fauxlore.siege_campaigns set undermine_target=0,undermine_progress=0,updated_at=now() where id=siege_id_value;
+        insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'undermine','Контрподкоп успешен');
+      else insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'undermine','Контрподкоп не удался: '||action_roll); end if;
+    elsif body->>'side'='defender' and body->>'action'='Усилить оборону' then
+      update fauxlore.siege_campaigns set defense_morale=least(100,defense_morale+5),updated_at=now() where id=siege_id_value;
+      insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'defense','Оборона усилена: БД +5');
     end if;
     return fauxlore.siege_snapshot(siege_id_value);
   end if;
@@ -15940,6 +15964,8 @@ CREATE TABLE fauxlore.siege_campaigns (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     siege_year smallint DEFAULT 1 NOT NULL,
+    undermine_progress smallint DEFAULT 0 NOT NULL,
+    undermine_target smallint DEFAULT 0 NOT NULL,
     CONSTRAINT siege_campaigns_breaches_check CHECK (((breaches >= 0) AND (breaches <= 3))),
     CONSTRAINT siege_campaigns_fort_level_check CHECK (((fort_level >= 0) AND (fort_level <= 4))),
     CONSTRAINT siege_campaigns_month_index_check CHECK (((month_index >= 1) AND (month_index <= 12))),
@@ -24381,5 +24407,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict aQXpDCIgaU7Dma24ZmGEyE1Q4cB5n1yGUevcUSUbBwfa38U9b3PcHLLsRnhS8u3
+\unrestrict uUd7ym2hkCnX3TsjWl8m36BakOYmmc4B11GtYuie6ThPBLV8V3mZRY2otodKrBQ
 

@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict h52Bbjjmf80yZ220iIbIgTtf5ruRTsvNIOLt3rLKNOOme5Ew9PHNZ7QkISGSflc
+\restrict cnvTN6ILzfZBjaibZ7oFMzJ9O112nvj9XGS7VewiOuzl4MTxhbU2I9LGZ5qjK1M
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8695,7 +8695,7 @@ begin
       attack_morale=greatest(0,least(100,attack_morale+attack_delta-attack_loss)),
       defense_morale=greatest(0,least(100,defense_morale+defense_delta-defense_loss)),
       attack_supply=greatest(0,attack_supply-attack_supply_delta),defense_supply=greatest(0,defense_supply-defense_supply_delta),
-      attacker_actions_left=case when event_roll=20 then 2 else 1 end,defender_actions_left=case when event_roll=18 then 2 else 1 end,
+      attacker_actions_left=case when event_roll=8 then 0 when event_roll=20 then 2 else 1 end,defender_actions_left=case when event_roll=10 then 0 when event_roll=18 then 2 else 1 end,
       month_index=case when month_index<12 then month_index+1 else 1 end,siege_year=case when month_index=12 then siege_year+1 else siege_year end,
       status=case when defense_morale+defense_delta-defense_loss<20 then 'captured'
         when attack_morale+attack_delta-attack_loss<30 then 'repelled' else status end,
@@ -24488,5 +24488,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict h52Bbjjmf80yZ220iIbIgTtf5ruRTsvNIOLt3rLKNOOme5Ew9PHNZ7QkISGSflc
+\unrestrict cnvTN6ILzfZBjaibZ7oFMzJ9O112nvj9XGS7VewiOuzl4MTxhbU2I9LGZ5qjK1M
 

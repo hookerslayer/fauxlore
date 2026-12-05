@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict Xp7tFILgyBPtSDe58KK2l7FSanOOCFlzteE4tzP8MRfoF1JH8eahsf79i68qVSH
+\restrict Bfy6QOygn1AR5K15fs98EEW0czmN9vbSzruck5MPcTfPhKx75ieJAtTRsDvuMlN
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8581,7 +8581,7 @@ CREATE FUNCTION fauxlore.siege_api(path text, method text, body jsonb, request_i
     SET search_path TO ''
     AS $_$
 declare actor fauxlore.accounts; state_ids integer[]; target_state integer; siege_id_value bigint; campaign fauxlore.siege_campaigns;
-  month_row fauxlore.siege_months; approved_year smallint; approved_month smallint; action_roll integer; event_roll integer; morale_roll integer; attack_delta numeric; defense_delta numeric;
+  month_row fauxlore.siege_months; approved_year smallint; approved_month smallint; cost_prestige numeric; cost_gold numeric; action_roll integer; event_roll integer; morale_roll integer; attack_delta numeric; defense_delta numeric;
   attack_loss numeric; defense_loss numeric; attack_supply_delta numeric; defense_supply_delta numeric; province_key integer;
 begin
   actor:=fauxlore.current_account();
@@ -8633,7 +8633,13 @@ begin
       raise sqlstate '22023' using message='Недопустимое действие атакующего'; end if;
     if body->>'side'='defender' and coalesce(body->>'action','') not in ('Совершить вылазку','Ночная вылазка','Контрподкоп','Усилить оборону') then
       raise sqlstate '22023' using message='Недопустимое действие защитника'; end if;
-    insert into fauxlore.siege_months(siege_id,month_index,attacker_action,defender_action)
+    if body->>'side'='attacker' and campaign.attacker_actions_left<=0 then raise sqlstate '22023' using message='Действия атакующего на этот месяц исчерпаны'; end if;
+    if body->>'side'='defender' and campaign.defender_actions_left<=0 then raise sqlstate '22023' using message='Действия защитника на этот месяц исчерпаны'; end if;
+    select c.prestige,c.gold into cost_prestige,cost_gold from fauxlore.siege_action_cost(body->>'action',campaign.fort_level) c;
+    if cost_prestige>campaign.reserved_prestige-campaign.spent_prestige then raise sqlstate '22023' using message='Недостаточно ОП в резерве осады'; end if;
+    if cost_gold>campaign.reserved_gold-campaign.spent_gold then raise sqlstate '22023' using message='Недостаточно золота в резерве осады'; end if;
+    update fauxlore.siege_campaigns set spent_prestige=spent_prestige+cost_prestige,spent_gold=spent_gold+cost_gold,updated_at=now() where id=siege_id_value;
+    insert into fauxlore.siege_months(siege_id,siege_year,month_index,attacker_action,defender_action)
       values(siege_id_value,campaign.siege_year,campaign.month_index,case when body->>'side'='attacker' then body->>'action' end,
         case when body->>'side'='defender' then body->>'action' end)
       on conflict(siege_id,siege_year,month_index) do update set
@@ -8812,6 +8818,12 @@ begin
     defense_morale=case when success then greatest(0,defense_morale-30) else greatest(0,defense_morale-10) end,
     updated_at=now()
   where id=siege_id_value returning * into campaign;
+  if success and campaign.reserved_prestige>0 then
+    update fauxlore.state_profiles set prestige=prestige+floor(campaign.reserved_prestige*.5)
+      where state_id=campaign.attacker_state_id;
+    insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message)
+      values(siege_id_value,campaign.month_index,actor.role,'refund','Возврат 50% ОП: '||floor(campaign.reserved_prestige*.5));
+  end if;
   insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message,payload)
     values(siege_id_value,campaign.month_index,actor.role,'assault',
       case when success then 'Штурм успешен: крепость взята' else 'Штурм отбит' end,
@@ -24574,5 +24586,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict Xp7tFILgyBPtSDe58KK2l7FSanOOCFlzteE4tzP8MRfoF1JH8eahsf79i68qVSH
+\unrestrict Bfy6QOygn1AR5K15fs98EEW0czmN9vbSzruck5MPcTfPhKx75ieJAtTRsDvuMlN
 

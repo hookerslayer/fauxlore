@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict eGXBUBDVG0JZA575ndkxY4CYXKh3UIItO1qzg8VgJWPNbIBLUUiVmN85bThsoZ4
+\restrict AewnLQzAzg4jSj6Mw1gUBfXU1KpwMLR8N45veEiRVA4Dd3dB8nT5Jh8SzEOoNhc
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -9650,7 +9650,7 @@ $$;
 -- Name: state_resource_forecast(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.state_resource_forecast(target_state integer) RETURNS TABLE(resource_name text, production numeric, consumption numeric, available numeric)
+CREATE FUNCTION fauxlore.state_resource_forecast(target_state integer) RETURNS TABLE(resource_name text, production numeric, consumption numeric, available numeric, keep_percent numeric, zone_export numeric)
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO ''
     AS $$
@@ -9693,16 +9693,25 @@ CREATE FUNCTION fauxlore.state_resource_forecast(target_state integer) RETURNS T
       floor(owned_population.population/10*(resource_row->>'consumption')::numeric*
         greatest(0,1+fauxlore.state_permanent_modifier_total(
           target_state,array['consumption','other_consumption','precious_consumption'],null,resource_row->>'name')))::numeric consumption,
-      coalesce(contract_out.quantity,0)::numeric contract_out
+      coalesce(contract_out.quantity,0)::numeric contract_out,
+      coalesce((select keep_percent from fauxlore.state_resource_trade_policies
+        where state_id=target_state and resource_name=resource_row->>'name'),100)::numeric keep
     from cfg
     cross join owned_population
     cross join lateral jsonb_array_elements(cfg.config->'resources') resource_row
     left join output on output.resource_name=resource_row->>'name'
     left join contract_out on contract_out.resource_name=resource_row->>'name'
+  ),
+  residuals as (
+    select resource_name,production,consumption,keep,
+      greatest(0,production-consumption-contract_out)::numeric residual
+    from amounts
   )
   select resource_name,production,consumption,
-    (greatest(0,production-consumption-contract_out)*coalesce((select keep_percent from fauxlore.state_resource_trade_policies where state_id=target_state and resource_name=amounts.resource_name),100)/100)::numeric available
-  from amounts
+    (residual*keep/100)::numeric available,
+    keep::numeric keep_percent,
+    (residual-residual*keep/100)::numeric zone_export
+  from residuals
 $$;
 
 
@@ -10443,37 +10452,9 @@ CREATE FUNCTION fauxlore.trade_resource_surplus(state_value integer, resource_va
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO ''
     AS $$
-  with cfg as (select config from fauxlore.economy_parameters where singleton=true),
-  resource_config as (select r from cfg cross join lateral jsonb_array_elements(cfg.config->'resources') r where r->>'name'=resource_value limit 1),
-  owned_population as (
-    select coalesce(sum(p.population),0)::numeric amount from fauxlore.provinces p
-    join fauxlore.province_values owner on owner.province_id=p.id and owner.layer='states' and owner.category_id=state_value
-    where p.kind='land'
-  ),
-  contract_out as (
-    select coalesce(sum((good->>'quantity')::numeric),0)::numeric amount
-    from fauxlore.trade_agreements a
-    cross join lateral jsonb_array_elements(
-      case when a.from_state_id=state_value then coalesce(a.terms->'from_goods','[]'::jsonb)
-           when a.to_state_id=state_value then coalesce(a.terms->'to_goods','[]'::jsonb)
-           else '[]'::jsonb end
-    ) good
-    where a.status='accepted'
-      and (a.from_state_id=state_value or a.to_state_id=state_value)
-      and good->>'name'=resource_value
-  ),
-  output as (
-    select coalesce(sum(o.amount),0)::numeric amount
-    from fauxlore.provinces p
-    join fauxlore.province_values ov on ov.province_id=p.id and ov.layer='states'
-    left join fauxlore.map_categories owner on owner.layer='states' and owner.id=ov.category_id
-    left join fauxlore.map_categories occupier on occupier.layer='states' and lower(occupier.name)=lower(p.occupation)
-    cross join lateral fauxlore.province_slot_output(p.id) o
-    where p.kind='land' and o.resource_name=resource_value
-      and (case when p.occupation is not null and lower(p.occupation)<>lower(coalesce(owner.name,'')) then occupier.id else ov.category_id end)=state_value
-  )
-  select (coalesce(output.amount,0)-coalesce(contract_out.amount,0)-floor(owned_population.amount/10*(resource_config.r->>'consumption')::numeric*greatest(0,1+fauxlore.state_permanent_modifier_total(state_value,array['consumption','other_consumption','precious_consumption'],null,resource_value))))*coalesce((select keep_percent from fauxlore.state_resource_trade_policies where state_id=state_value and resource_name=resource_value),100)/100
-  from output cross join owned_population cross join resource_config cross join contract_out
+  -- contract_out is applied once inside state_resource_forecast.
+  select coalesce((select f.available from fauxlore.state_resource_forecast(state_value) f
+    where f.resource_name=resource_value),0)
 $$;
 
 
@@ -23060,13 +23041,6 @@ REVOKE ALL ON FUNCTION fauxlore.state_resource_balances(target_state integer) FR
 
 
 --
--- Name: FUNCTION state_resource_forecast(target_state integer); Type: ACL; Schema: fauxlore; Owner: -
---
-
-REVOKE ALL ON FUNCTION fauxlore.state_resource_forecast(target_state integer) FROM PUBLIC;
-
-
---
 -- Name: FUNCTION state_resource_modifier_rows(target_state integer); Type: ACL; Schema: fauxlore; Owner: -
 --
 
@@ -23775,5 +23749,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict eGXBUBDVG0JZA575ndkxY4CYXKh3UIItO1qzg8VgJWPNbIBLUUiVmN85bThsoZ4
+\unrestrict AewnLQzAzg4jSj6Mw1gUBfXU1KpwMLR8N45veEiRVA4Dd3dB8nT5Jh8SzEOoNhc
 

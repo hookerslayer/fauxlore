@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 7w3ZqeJgJygF4a0L1YTzN4fbe3bzjq7mUvr82Oh1DOv3ztb4bmZhCKJUjf4v1J3
+\restrict bhGAMn9Qn5T5hLcqqDqql12IKknV9qD6xB8SQegQbkXLzoDLcBO0AR0CWqs8p9W
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8569,6 +8569,7 @@ CREATE FUNCTION fauxlore.siege_action_cost(action_name text, fort_level integer)
   case
     when action_name='Укрепить лагерь' then 5000::numeric
     when action_name='Санитарные меры' then 1500::numeric
+    when action_name='Починить осадные орудия' then 300::numeric
     when action_name='Начать подкоп' and coalesce(fort_level,0)>=3 then 6000::numeric
     when action_name='Начать подкоп' then 2000::numeric
     else 0::numeric end
@@ -8636,7 +8637,7 @@ begin
     if not found then raise sqlstate 'P0002' using message='Осада не найдена'; end if;
     if campaign.status<>'active' then raise sqlstate '22023' using message='Осада уже завершена'; end if;
     if body->>'side' not in ('attacker','defender') then raise sqlstate '22023' using message='Укажите сторону'; end if;
-    if body->>'side'='attacker' and coalesce(body->>'action','') not in ('Укрепить лагерь','Закопать ров','Пробить брешь','Выбить ворота','Начать подкоп','Зажечь стены','Отравить источники воды','Ограбить местных','Выжигание окрестностей','Децимация','Заразить крепость','Санитарные меры') then
+    if body->>'side'='attacker' and coalesce(body->>'action','') not in ('Укрепить лагерь','Закопать ров','Пробить брешь','Выбить ворота','Начать подкоп','Зажечь стены','Отравить источники воды','Ограбить местных','Выжигание окрестностей','Децимация','Заразить крепость','Санитарные меры','Починить осадные орудия') then
       raise sqlstate '22023' using message='Недопустимое действие атакующего'; end if;
     if body->>'side'='defender' and coalesce(body->>'action','') not in ('Совершить вылазку','Ночная вылазка','Контрподкоп','Усилить оборону') then
       raise sqlstate '22023' using message='Недопустимое действие защитника'; end if;
@@ -8668,7 +8669,7 @@ begin
         insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'breach','Брешь пробита: '||action_roll);
       else insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'breach','Брешь не пробита: '||action_roll);
         if action_roll<=10 then
-          update fauxlore.siege_equipment set quantity=greatest(0,quantity-1)
+          update fauxlore.siege_equipment set quantity=greatest(0,quantity-1),damaged=damaged+1
             where ctid=(select ctid from fauxlore.siege_equipment where siege_id=siege_id_value and kind in ('trebuchet','culverin','bombard') and quantity>0 limit 1);
           insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'equipment','Осадное орудие разрушено при выстреле');
         end if;
@@ -8687,7 +8688,7 @@ begin
       action_roll:=1+floor(random()*100)::integer;
       if action_roll+campaign.sortie_bonus>=90 then
         update fauxlore.siege_campaigns set attack_morale=greatest(0,attack_morale-(1+floor(random()*15)::integer)),updated_at=now() where id=siege_id_value;
-        update fauxlore.siege_equipment set quantity=greatest(0,quantity-1)
+        update fauxlore.siege_equipment set quantity=greatest(0,quantity-1),damaged=damaged+1
           where ctid=(select ctid from fauxlore.siege_equipment where siege_id=siege_id_value and kind in ('trebuchet','culverin','bombard') and quantity>0 limit 1);
         insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message)
           values(siege_id_value,campaign.month_index,actor.role,'equipment','Вылазка повредила осадное орудие');
@@ -8766,6 +8767,12 @@ begin
     elsif body->>'side'='attacker' and body->>'action'='Санитарные меры' then
       update fauxlore.siege_campaigns set attack_infected=false,attack_morale=greatest(0,attack_morale-3),updated_at=now() where id=siege_id_value;
       insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'disease','Санитарные меры: заражение снято');
+    elsif body->>'side'='attacker' and body->>'action'='Починить осадные орудия' then
+      if not exists(select 1 from fauxlore.siege_equipment where siege_id=siege_id_value and damaged>0) then
+        raise sqlstate '22023' using message='Нет повреждённых орудий'; end if;
+      update fauxlore.siege_equipment set quantity=quantity+1,damaged=damaged-1
+        where ctid=(select ctid from fauxlore.siege_equipment where siege_id=siege_id_value and damaged>0 limit 1);
+      insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'equipment','Осадное орудие починено');
     end if;
     return fauxlore.siege_snapshot(siege_id_value);
   end if;
@@ -16437,6 +16444,7 @@ CREATE TABLE fauxlore.siege_equipment (
     siege_id bigint NOT NULL,
     kind text NOT NULL,
     quantity integer DEFAULT 0 NOT NULL,
+    damaged integer DEFAULT 0 NOT NULL,
     CONSTRAINT siege_equipment_kind_check CHECK ((kind = ANY (ARRAY['ladders'::text, 'mantlets'::text, 'ram'::text, 'trebuchet'::text, 'culverin'::text, 'bombard'::text]))),
     CONSTRAINT siege_equipment_quantity_check CHECK ((quantity >= 0))
 );
@@ -24960,5 +24968,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 7w3ZqeJgJygF4a0L1YTzN4fbe3bzjq7mUvr82Oh1DOv3ztb4bmZhCKJUjf4v1J3
+\unrestrict bhGAMn9Qn5T5hLcqqDqql12IKknV9qD6xB8SQegQbkXLzoDLcBO0AR0CWqs8p9W
 

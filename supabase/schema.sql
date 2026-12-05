@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict oU9uVpbvemy8oZoqe4sptrlUOeZLcOQcuczSMQsXzZKGpgHtpn061Es7RZk4Wv0
+\restrict aQXpDCIgaU7Dma24ZmGEyE1Q4cB5n1yGUevcUSUbBwfa38U9b3PcHLLsRnhS8u3
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8557,7 +8557,7 @@ CREATE FUNCTION fauxlore.siege_api(path text, method text, body jsonb, request_i
     SET search_path TO ''
     AS $_$
 declare actor fauxlore.accounts; state_ids integer[]; target_state integer; siege_id_value bigint; campaign fauxlore.siege_campaigns;
-  month_row fauxlore.siege_months; approved_year smallint; approved_month smallint; event_roll integer; morale_roll integer; attack_delta numeric; defense_delta numeric;
+  month_row fauxlore.siege_months; approved_year smallint; approved_month smallint; action_roll integer; event_roll integer; morale_roll integer; attack_delta numeric; defense_delta numeric;
   attack_loss numeric; defense_loss numeric; attack_supply_delta numeric; defense_supply_delta numeric; province_key integer;
 begin
   actor:=fauxlore.current_account();
@@ -8617,6 +8617,22 @@ begin
         defender_action=coalesce(excluded.defender_action,fauxlore.siege_months.defender_action);
     insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message,payload)
       values(siege_id_value,campaign.month_index,actor.role,body->>'side','Действие: '||coalesce(body->>'action','—'),body);
+    if body->>'side'='attacker' and body->>'action'='Пробить брешь' then
+      action_roll:=1+floor(random()*100)::integer;
+      if action_roll>70 then update fauxlore.siege_campaigns set breaches=least(3,breaches+1),updated_at=now() where id=siege_id_value;
+        insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'breach','Брешь пробита: '||action_roll);
+      else insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'breach','Брешь не пробита: '||action_roll); end if;
+    elsif body->>'side'='attacker' and body->>'action'='Выбить ворота' then
+      action_roll:=1+floor(random()*100)::integer;
+      if action_roll>50 then update fauxlore.siege_campaigns set gates_broken=true,updated_at=now() where id=siege_id_value;
+        insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'gates','Ворота выбиты: '||action_roll);
+      else insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'gates','Ворота устояли: '||action_roll); end if;
+    elsif body->>'side'='defender' and body->>'action'='Совершить вылазку' then
+      action_roll:=1+floor(random()*100)::integer;
+      if action_roll>=50 then update fauxlore.siege_campaigns set attack_morale=greatest(0,attack_morale-5),updated_at=now() where id=siege_id_value;
+        insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'sortie','Вылазка успешна: '||action_roll);
+      else insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'sortie','Вылазка отбита: '||action_roll); end if;
+    end if;
     return fauxlore.siege_snapshot(siege_id_value);
   end if;
 
@@ -24365,5 +24381,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict oU9uVpbvemy8oZoqe4sptrlUOeZLcOQcuczSMQsXzZKGpgHtpn061Es7RZk4Wv0
+\unrestrict aQXpDCIgaU7Dma24ZmGEyE1Q4cB5n1yGUevcUSUbBwfa38U9b3PcHLLsRnhS8u3
 

@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 633BCjEV7TSDomIYk0Ww4E9O6h3BwFuQsXHJCe7ewFgcLLlXzzEPciuECvCE7yf
+\restrict XKGvTzpsR91XlEW4MeLJiGmCd0gSdHvWcHBhGw5OlVnt3HwSdzwJhyqKbGu8PYs
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -9152,6 +9152,7 @@ begin
   insert into fauxlore.province_values(province_id,layer,category_id)
     select c.province_id,'states',mc.id from fauxlore.map_categories mc where mc.layer='states' and mc.id=c.attacker_state_id
     on conflict do nothing;
+  delete from fauxlore.garrison_units where province_id=c.province_id;
   update fauxlore.garrison_sites set state_id=c.attacker_state_id where province_id=c.province_id;
   insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message)
     values(c.id,c.month_index,'system','capture','Крепость перешла атакующему');
@@ -25179,5 +25180,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 633BCjEV7TSDomIYk0Ww4E9O6h3BwFuQsXHJCe7ewFgcLLlXzzEPciuECvCE7yf
+\unrestrict XKGvTzpsR91XlEW4MeLJiGmCd0gSdHvWcHBhGw5OlVnt3HwSdzwJhyqKbGu8PYs
 

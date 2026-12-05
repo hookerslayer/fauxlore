@@ -14,7 +14,6 @@ begin
     fauxlore.province_weather,fauxlore.provinces,fauxlore.province_values,fauxlore.map_markers,
     fauxlore.military_port_projects,fauxlore.military_port_builds,fauxlore.garrison_sites,
     fauxlore.garrison_units,fauxlore.garrison_projects,fauxlore.garrison_charges,
-    fauxlore.estate_investment_events,fauxlore.estate_social_actions,fauxlore.estate_fiscal_events,
     fauxlore.state_estate_loans,fauxlore.state_estate_loan_events,fauxlore.military_sieges
     in access exclusive mode nowait;
   select a.auth_user_id into uid from fauxlore.accounts a

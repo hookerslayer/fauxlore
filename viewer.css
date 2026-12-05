@@ -183,22 +183,6 @@ dialog.menu-dialog .menu-tabs button[data-section="Уведомления"]{posi
 .balance-neutral{color:var(--ui-accent);font-weight:650}
 .economy-estate-summary{min-width:0}
 .economy-estate-summary .state-data-table{white-space:nowrap}
-.estate-investment-panel{min-width:0}
-.estate-investment-panel [data-estate-investments]{display:grid;justify-items:start;gap:12px;min-width:0}
-.estate-investment-panel .table-scroll{width:100%;min-width:0}
-.estate-investment-panel .state-data-table{white-space:nowrap}
-.estate-investment-panel select{min-width:130px}
-.estate-social-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:10px}
-.estate-social-card{display:grid;gap:7px;align-content:start;padding:12px;border:1px solid var(--border,#414740);border-radius:8px;background:rgba(0,0,0,.25)}
-.estate-social-card small{color:var(--text-muted,#aeb3aa)}
-.estate-social-card button{justify-self:start}
-.garrison-sponsor-form{display:grid;gap:10px;margin:16px 0;padding:12px;border:1px solid var(--border,#414740);border-radius:8px;background:rgba(0,0,0,.2)}
-.garrison-sponsor-form .field{max-width:260px}
-.garrison-sponsor-form button{justify-self:start}
-.estate-fiscal-panel{min-width:0}
-.estate-fiscal-panel .table-scroll{max-width:100%}
-.estate-fiscal-panel input[type=number]{width:110px;min-width:0}
-.estate-fiscal-panel [data-fiscal-war]{max-width:min(100%,430px)}
 .estate-loan-borrow{display:grid;grid-template-columns:minmax(0,1fr) max-content;align-items:end;gap:8px;max-width:560px;width:100%}
 .estate-loan-borrow .field{width:100%;margin:0}
 .estate-loan-borrow .field:first-child{grid-column:1/-1}

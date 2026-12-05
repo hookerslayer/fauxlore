@@ -31,11 +31,6 @@ begin
   quote:=public.garrison_api('snapshot',state_value,null,'{}'::jsonb);
   if not exists(select 1 from jsonb_array_elements(quote->'provinces') p where (p->>'id')::integer=test_province and p ? 'troop_upkeep' and p ? 'fortification_upkeep') then
     raise exception 'Garrison snapshot missing upkeep'; end if;
-  quote:=public.estate_social_api('snapshot',state_value,null);
-  if (quote->>'cost')::numeric<>2800 then raise exception 'Social spending quote incorrect: %',quote; end if;
-  select * into candidate from fauxlore.estate_investment_candidate(state_value,'Крестьяне',9999,1,100000000);
-  if candidate.province_id is null or candidate.cost<>floor((1000+20*candidate.development_before)*1.4) then
-    raise exception 'Estate investment price incorrect'; end if;
   perform fauxlore.militia_preview(state_value);
   perform fauxlore.militia_crown_upkeep(state_value);
   quote:=public.military_api('snapshot',state_value,'{}'::jsonb);

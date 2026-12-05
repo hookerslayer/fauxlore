@@ -1412,7 +1412,8 @@ async function renderTradeDashboard(host,stateId,productionRows=[],stateName='')
       if(!current)return row;
       const production=Number(current.production)||0,consumption=Number(current.consumption)||0;
       return {...row,production,consumption,available:Number(current.available)||0,
-        balance:production-consumption,zone_export:Math.max(0,Number(current.available)||0)};
+        balance:production-consumption,
+        zone_export:Math.max(0,production-consumption-Number(row.contract_export||0)-(Number(current.available)||0))};
     });
     const shareByResource=zoneShare.shares||{};
     const resourceRows=displayResources.map(row=>{const keep=Number(shareByResource[row.resource_name]??100);return `<tr data-balance="${Number(row.balance??(Number(row.production||0)-Number(row.consumption||0)))}"><td>${escape(row.resource_name)}</td><td>${qty(row.production)}</td><td>${qty(row.consumption)}</td><td class="${Number(row.balance)>0?'balance-positive':Number(row.balance)<0?'balance-negative':''}">${qty(row.balance??(Number(row.production||0)-Number(row.consumption||0)))}</td><td>${qty(row.available??0)}</td><td class="trade-share-cell"><input type="range" min="0" max="100" step="1" value="${keep}" data-trade-share="${escape(row.resource_name)}" aria-label="Доля ресурса ${escape(row.resource_name)}, остающаяся внутри государства"><output data-trade-share-value>${keep}%</output></td><td>${money(row.base_price)}</td><td>${unitPrice(row.dynamic_price)}</td><td>${priceTrend(row.price_trend)}</td><td>${qty(row.contract_import)} / ${qty(row.zone_import)}</td><td>${qty(row.contract_export)} / ${qty(row.zone_export)}</td><td>${money(row.duty_income)}</td></tr>`;});

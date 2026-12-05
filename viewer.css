@@ -978,3 +978,6 @@ dialog.military-formation-dialog .modal-shell{height:auto;max-height:calc(100dvh
 .siege-log{display:grid;gap:3px;max-height:190px;overflow:auto;font-size:.9em;color:#c8cfc8}
 .siege-log p{margin:0}
 @media(max-width:600px){.siege-log{max-height:32vh}}
+.siege-buy{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.siege-buy input{width:64px}
+@media(max-width:600px){.siege-buy{display:grid}.siege-buy input{width:100%}}

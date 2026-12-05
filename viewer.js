@@ -1,4 +1,4 @@
-import {initUI,hydrateUI,api,loadInitialMap,settings,LAYERS,TERRAIN_FIELD_CONFIG,isAdmin,isAdminEditing,isAdminPainting,canRenameProvince,canRenameMarker,consistentProvinceProjectionApi} from './ui.js?v=siege-player-final-20261205';
+import {initUI,hydrateUI,api,loadInitialMap,settings,LAYERS,TERRAIN_FIELD_CONFIG,isAdmin,isAdminEditing,isAdminPainting,canRenameProvince,canRenameMarker,consistentProvinceProjectionApi} from './ui.js?v=siege-click-20261205';
 import {localEventsApi} from './supabase-api.js?v=wall-cat-costume-20261202';
 import {showLocalEvent,positionLocalEvent,closeLocalEvent} from './local-events.js?v=conquest-20261110f';
 import {militaryMapApi,militaryOrderApi,upgradeProvinceCityApi} from './supabase-api.js?v=wall-cat-costume-20261202';
@@ -797,7 +797,8 @@ function mapClick(x,y){
     return;
   }
   const marker=pickMarker(x,y);
-  if(marker&&canRenameMarker(marker)){selectedMarkerPopup=marker;window.dispatchEvent(new CustomEvent('map:marker-selected',{detail:{...marker,screenX:x,screenY:y}}));return;}
+  const canOpenMarker=!!marker&&(canRenameMarker(marker)||['fortress','capital','city'].includes(marker.type));
+  if(marker&&canOpenMarker){selectedMarkerPopup=marker;window.dispatchEvent(new CustomEvent('map:marker-selected',{detail:{...marker,screenX:x,screenY:y}}));return;}
   selectedMarkerPopup=null;
   window.dispatchEvent(new CustomEvent('map:close-marker-popup'));
   const constructionHit=pickConstruction(x,y);

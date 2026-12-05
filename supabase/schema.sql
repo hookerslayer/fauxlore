@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 9l6BxEhZMr5DVj1wade6kShZNCPgRGFSFqSy35WDBHJojAfw3cZpMe45mLK7XI5
+\restrict t8dU4CWZ6ijecbCKE3pG6Pt2ddOoawqqHsIZJNJZqcxMkLfFCPGaDmqMr59SOPw
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -15680,6 +15680,119 @@ CREATE TABLE fauxlore.retired_state_tax_rates (
 
 
 --
+-- Name: siege_campaigns; Type: TABLE; Schema: fauxlore; Owner: -
+--
+
+CREATE TABLE fauxlore.siege_campaigns (
+    id bigint NOT NULL,
+    province_id integer NOT NULL,
+    marker_id bigint,
+    attacker_state_id integer NOT NULL,
+    defender_state_id integer,
+    attacker_formation_ids bigint[] DEFAULT '{}'::bigint[] NOT NULL,
+    defender_units jsonb DEFAULT '[]'::jsonb NOT NULL,
+    fort_level smallint DEFAULT 0 NOT NULL,
+    start_year integer NOT NULL,
+    start_turn integer NOT NULL,
+    month_index smallint DEFAULT 1 NOT NULL,
+    attack_morale numeric(6,2) DEFAULT 100 NOT NULL,
+    defense_morale numeric(6,2) DEFAULT 100 NOT NULL,
+    attack_supply numeric(6,2) DEFAULT 100 NOT NULL,
+    defense_supply numeric(6,2) DEFAULT 100 NOT NULL,
+    breaches smallint DEFAULT 0 NOT NULL,
+    gates_broken boolean DEFAULT false NOT NULL,
+    status text DEFAULT 'active'::text NOT NULL,
+    judge_approved boolean DEFAULT false NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT siege_campaigns_breaches_check CHECK (((breaches >= 0) AND (breaches <= 3))),
+    CONSTRAINT siege_campaigns_fort_level_check CHECK (((fort_level >= 0) AND (fort_level <= 4))),
+    CONSTRAINT siege_campaigns_month_index_check CHECK (((month_index >= 1) AND (month_index <= 12))),
+    CONSTRAINT siege_campaigns_status_check CHECK ((status = ANY (ARRAY['active'::text, 'assault'::text, 'captured'::text, 'repelled'::text])))
+);
+
+
+--
+-- Name: siege_campaigns_id_seq; Type: SEQUENCE; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE fauxlore.siege_campaigns ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME fauxlore.siege_campaigns_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: siege_log; Type: TABLE; Schema: fauxlore; Owner: -
+--
+
+CREATE TABLE fauxlore.siege_log (
+    id bigint NOT NULL,
+    siege_id bigint NOT NULL,
+    month_index smallint NOT NULL,
+    actor text NOT NULL,
+    kind text NOT NULL,
+    message text NOT NULL,
+    payload jsonb DEFAULT '{}'::jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT siege_log_month_index_check CHECK (((month_index >= 1) AND (month_index <= 12)))
+);
+
+
+--
+-- Name: siege_log_id_seq; Type: SEQUENCE; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE fauxlore.siege_log ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME fauxlore.siege_log_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: siege_months; Type: TABLE; Schema: fauxlore; Owner: -
+--
+
+CREATE TABLE fauxlore.siege_months (
+    id bigint NOT NULL,
+    siege_id bigint NOT NULL,
+    month_index smallint NOT NULL,
+    attacker_action text,
+    defender_action text,
+    event_roll smallint,
+    morale_roll smallint,
+    attack_loss numeric(6,2) DEFAULT 0 NOT NULL,
+    defense_loss numeric(6,2) DEFAULT 0 NOT NULL,
+    judge_approved boolean DEFAULT false NOT NULL,
+    details jsonb DEFAULT '{}'::jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT siege_months_month_index_check CHECK (((month_index >= 1) AND (month_index <= 12)))
+);
+
+
+--
+-- Name: siege_months_id_seq; Type: SEQUENCE; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE fauxlore.siege_months ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME fauxlore.siege_months_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
 -- Name: state_applications; Type: TABLE; Schema: fauxlore; Owner: -
 --
 
@@ -17517,6 +17630,38 @@ ALTER TABLE ONLY fauxlore.retired_province_belonging
 
 
 --
+-- Name: siege_campaigns siege_campaigns_pkey; Type: CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.siege_campaigns
+    ADD CONSTRAINT siege_campaigns_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: siege_log siege_log_pkey; Type: CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.siege_log
+    ADD CONSTRAINT siege_log_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: siege_months siege_months_pkey; Type: CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.siege_months
+    ADD CONSTRAINT siege_months_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: siege_months siege_months_siege_id_month_index_key; Type: CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.siege_months
+    ADD CONSTRAINT siege_months_siege_id_month_index_key UNIQUE (siege_id, month_index);
+
+
+--
 -- Name: state_applications state_applications_id_account_id_key; Type: CONSTRAINT; Schema: fauxlore; Owner: -
 --
 
@@ -18613,6 +18758,27 @@ CREATE INDEX province_category_idx ON fauxlore.province_values USING btree (laye
 --
 
 CREATE INDEX religion_turn_events_state_turn ON fauxlore.religion_turn_events USING btree (state_id, game_year, game_turn);
+
+
+--
+-- Name: siege_attacker_idx; Type: INDEX; Schema: fauxlore; Owner: -
+--
+
+CREATE INDEX siege_attacker_idx ON fauxlore.siege_campaigns USING btree (attacker_state_id, status);
+
+
+--
+-- Name: siege_log_siege_idx; Type: INDEX; Schema: fauxlore; Owner: -
+--
+
+CREATE INDEX siege_log_siege_idx ON fauxlore.siege_log USING btree (siege_id, id);
+
+
+--
+-- Name: siege_one_active_per_province; Type: INDEX; Schema: fauxlore; Owner: -
+--
+
+CREATE UNIQUE INDEX siege_one_active_per_province ON fauxlore.siege_campaigns USING btree (province_id) WHERE (status = ANY (ARRAY['active'::text, 'assault'::text]));
 
 
 --
@@ -20428,6 +20594,30 @@ ALTER TABLE ONLY fauxlore.province_weather
 
 
 --
+-- Name: siege_campaigns siege_campaigns_province_id_fkey; Type: FK CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.siege_campaigns
+    ADD CONSTRAINT siege_campaigns_province_id_fkey FOREIGN KEY (province_id) REFERENCES fauxlore.provinces(id) ON DELETE CASCADE;
+
+
+--
+-- Name: siege_log siege_log_siege_id_fkey; Type: FK CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.siege_log
+    ADD CONSTRAINT siege_log_siege_id_fkey FOREIGN KEY (siege_id) REFERENCES fauxlore.siege_campaigns(id) ON DELETE CASCADE;
+
+
+--
+-- Name: siege_months siege_months_siege_id_fkey; Type: FK CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.siege_months
+    ADD CONSTRAINT siege_months_siege_id_fkey FOREIGN KEY (siege_id) REFERENCES fauxlore.siege_campaigns(id) ON DELETE CASCADE;
+
+
+--
 -- Name: state_applications state_applications_account_id_fkey; Type: FK CONSTRAINT; Schema: fauxlore; Owner: -
 --
 
@@ -21440,6 +21630,24 @@ ALTER TABLE fauxlore.retired_province_belonging ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE fauxlore.retired_state_tax_rates ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: siege_campaigns; Type: ROW SECURITY; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE fauxlore.siege_campaigns ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: siege_log; Type: ROW SECURITY; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE fauxlore.siege_log ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: siege_months; Type: ROW SECURITY; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE fauxlore.siege_months ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: state_applications; Type: ROW SECURITY; Schema: fauxlore; Owner: -
@@ -23915,5 +24123,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 9l6BxEhZMr5DVj1wade6kShZNCPgRGFSFqSy35WDBHJojAfw3cZpMe45mLK7XI5
+\unrestrict t8dU4CWZ6ijecbCKE3pG6Pt2ddOoawqqHsIZJNJZqcxMkLfFCPGaDmqMr59SOPw
 

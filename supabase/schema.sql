@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict BGql5I115tiW6JUSiV8I7CfAMnEt7kjylfpXKBtsoTP5WXKGaDUuescrxuTetVD
+\restrict qwCjDOjAD3ofCdlyLwRUyp3s8PKzLIg6ItwdFsHzhISfHzxhs0elEGIq5v9cTBK
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8667,7 +8667,7 @@ begin
       else insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'gates','Ворота устояли: '||action_roll); end if;
     elsif body->>'side'='defender' and body->>'action'='Совершить вылазку' then
       action_roll:=1+floor(random()*100)::integer;
-      if action_roll>=50 then update fauxlore.siege_campaigns set attack_morale=greatest(0,attack_morale-5),updated_at=now() where id=siege_id_value;
+      if action_roll+campaign.sortie_bonus>=50 then update fauxlore.siege_campaigns set attack_morale=greatest(0,attack_morale-5),updated_at=now() where id=siege_id_value;
         insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'sortie','Вылазка успешна: '||action_roll);
       else insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'sortie','Вылазка отбита: '||action_roll); end if;
     elsif body->>'side'='attacker' and body->>'action'='Начать подкоп' then
@@ -8750,6 +8750,7 @@ begin
       defense_morale=greatest(0,least(100,defense_morale+defense_delta-defense_loss)),
       attack_supply=greatest(0,attack_supply-attack_supply_delta),defense_supply=greatest(0,defense_supply-defense_supply_delta),
       attacker_actions_left=case when event_roll=8 then 0 when event_roll=20 then 2 else 1 end,defender_actions_left=case when event_roll=10 then 0 when event_roll=18 then 2 else 1 end,
+      sortie_bonus=case when event_roll=8 then 20 else 0 end,assault_bonus=case when event_roll=10 then 15 else 0 end,
       month_index=case when month_index<12 then month_index+1 else 1 end,siege_year=case when month_index=12 then siege_year+1 else siege_year end,
       status=case when defense_morale+defense_delta-defense_loss<20 then 'captured'
         when attack_morale+attack_delta-attack_loss<30 then 'repelled' else status end,
@@ -8854,7 +8855,7 @@ begin
       where u.province_id=campaign.province_id;
     end if;
   roll_value:=1+floor(random()*100)::integer;
-  bonus:=campaign.breaches*10+case when campaign.gates_broken then 15 else 0 end
+  bonus:=campaign.breaches*10+campaign.assault_bonus+case when campaign.gates_broken then 15 else 0 end
     +case when exists(select 1 from fauxlore.siege_equipment e where e.siege_id=siege_id_value and e.kind='mantlets' and e.quantity>0) then 5 else 0 end
     +case when attack_power>=defense_power*3 then 15 when attack_power>=defense_power*2 then 10 else 0 end
     -case when attack_power<defense_power then 10 else 0 end;
@@ -16245,6 +16246,8 @@ CREATE TABLE fauxlore.siege_campaigns (
     assault_stage smallint DEFAULT 0 NOT NULL,
     attack_supply_stage smallint DEFAULT 0 NOT NULL,
     defense_supply_stage smallint DEFAULT 0 NOT NULL,
+    sortie_bonus smallint DEFAULT 0 NOT NULL,
+    assault_bonus smallint DEFAULT 0 NOT NULL,
     CONSTRAINT siege_campaigns_assault_stage_check CHECK (((assault_stage >= 0) AND (assault_stage <= 3))),
     CONSTRAINT siege_campaigns_breaches_check CHECK (((breaches >= 0) AND (breaches <= 3))),
     CONSTRAINT siege_campaigns_fort_level_check CHECK (((fort_level >= 0) AND (fort_level <= 4))),
@@ -24830,5 +24833,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict BGql5I115tiW6JUSiV8I7CfAMnEt7kjylfpXKBtsoTP5WXKGaDUuescrxuTetVD
+\unrestrict qwCjDOjAD3ofCdlyLwRUyp3s8PKzLIg6ItwdFsHzhISfHzxhs0elEGIq5v9cTBK
 

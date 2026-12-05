@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict mndsNNIrwsFXapLmiBDGbZUimdBvSbBH0JLvhlcYTj3AKfp2tumT5MC0womZ2t0
+\restrict I9RVb7cRLwDfMHKuc6IVl4XMXxtDVznKe7m0wROKwat9YhF6vdgJsyxbwb116sR
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8581,7 +8581,7 @@ CREATE FUNCTION fauxlore.siege_api(path text, method text, body jsonb, request_i
     SET search_path TO ''
     AS $_$
 declare actor fauxlore.accounts; state_ids integer[]; target_state integer; siege_id_value bigint; campaign fauxlore.siege_campaigns;
-  month_row fauxlore.siege_months; approved_year smallint; approved_month smallint; cost_prestige numeric; weather_attack numeric; weather_defense numeric; cost_gold numeric; action_roll integer; event_roll integer; morale_roll integer; attack_delta numeric; defense_delta numeric;
+  month_row fauxlore.siege_months; approved_year smallint; approved_month smallint; cost_prestige numeric; weather_attack numeric; weather_defense numeric; weather_attack_loss numeric; weather_defense_loss numeric; cost_gold numeric; action_roll integer; event_roll integer; morale_roll integer; attack_delta numeric; defense_delta numeric;
   attack_loss numeric; defense_loss numeric; attack_supply_delta numeric; defense_supply_delta numeric; province_key integer;
 begin
   actor:=fauxlore.current_account();
@@ -8715,10 +8715,12 @@ begin
     defense_delta:=case when morale_roll<=10 then 10 when morale_roll<=20 then 5 when morale_roll<=30 then 3
       when morale_roll<=60 then 0 when morale_roll<=70 then -3 when morale_roll<=90 then -10 else -10 end;
     attack_loss:=0; defense_loss:=0; attack_supply_delta:=1; defense_supply_delta:=3;
-    select coalesce(w.attacker_morale_delta,0),coalesce(w.defender_morale_delta,0) into weather_attack,weather_defense
+    select coalesce(w.attacker_morale_delta,0),coalesce(w.defender_morale_delta,0),coalesce(w.attack_loss,0),coalesce(w.defense_loss,0)
+      into weather_attack,weather_defense,weather_attack_loss,weather_defense_loss
       from fauxlore.siege_weather w
       where w.climate=campaign.climate and w.month_number=((campaign.start_month+approved_month-2)%12)+1;
     attack_delta:=attack_delta+coalesce(weather_attack,0); defense_delta:=defense_delta+coalesce(weather_defense,0);
+    attack_loss:=attack_loss+coalesce(weather_attack_loss,0); defense_loss:=defense_loss+coalesce(weather_defense_loss,0);
     if event_roll=2 then attack_delta:=attack_delta-8; defense_delta:=defense_delta-4; end if;
     if event_roll=4 then defense_supply_delta:=defense_supply_delta+5; end if;
     if event_roll=6 then attack_supply_delta:=attack_supply_delta+5; end if;
@@ -24710,5 +24712,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict mndsNNIrwsFXapLmiBDGbZUimdBvSbBH0JLvhlcYTj3AKfp2tumT5MC0womZ2t0
+\unrestrict I9RVb7cRLwDfMHKuc6IVl4XMXxtDVznKe7m0wROKwat9YhF6vdgJsyxbwb116sR
 

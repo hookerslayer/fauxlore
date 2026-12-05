@@ -60,7 +60,7 @@ GRANT EXECUTE ON FUNCTION fauxlore.transit_toll_api(text,text,jsonb,uuid) TO aut
 GRANT EXECUTE ON FUNCTION fauxlore.state_estate_loans_api(text,text,jsonb,uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION fauxlore.trade_api(text,text,jsonb,uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION fauxlore.trade_market_api(text,text,jsonb,uuid) TO authenticated;
-GRANT EXECUTE ON FUNCTION fauxlore.trade_interzone_api(text,text,jsonb,uuid) TO authenticated;
+GRANT EXECUTE ON FUNCTION fauxlore.trade_overview_api(text,text,jsonb,uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION fauxlore.trade_availability_api(text,text,jsonb,uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION fauxlore.trade_route_transit_api(text,text,jsonb,uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION fauxlore.diplomatic_proposals_api(text,text,jsonb,uuid) TO authenticated;

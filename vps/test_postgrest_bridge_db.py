@@ -55,7 +55,7 @@ def main():
             status, states = api('my/states', token)
             assert status == 200 and isinstance(states, list), (status, states)
             for path in ('my/trade-agreements', 'my/trade-settlements', 'my/trade-market',
-                         'my/trade-interzone', 'my/diplomatic-proposals', 'profile', 'my/applications',
+                         'my/diplomatic-proposals', 'profile', 'my/applications',
                          'notifications', 'preferences', f'my/states/{state}/indicators',
                          f'my/states/{state}/characters', f'my/states/{state}/succession',
                          f'my/states/{state}/loans', f'my/states/{state}/transit-tolls',

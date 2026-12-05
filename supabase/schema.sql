@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 86pXJHF8e8Gez2AkRNrUo8JEjWwV0YoM6ajcXhdPDVEzVLubixLuHw8IbFxhBmK
+\restrict ASbdHqR7rchefbha2ka2PJPgg6OX0wtAJgrzWfr1wJtYLBQeya7i7r9BgmSOaRP
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8663,7 +8663,13 @@ begin
       action_roll:=1+floor(random()*100)::integer;
       if action_roll>70 then update fauxlore.siege_campaigns set breaches=least(3,breaches+1),updated_at=now() where id=siege_id_value;
         insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'breach','Брешь пробита: '||action_roll);
-      else insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'breach','Брешь не пробита: '||action_roll); end if;
+      else insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'breach','Брешь не пробита: '||action_roll);
+        if action_roll<=10 then
+          update fauxlore.siege_equipment set quantity=greatest(0,quantity-1)
+            where ctid=(select ctid from fauxlore.siege_equipment where siege_id=siege_id_value and kind in ('trebuchet','culverin','bombard') and quantity>0 limit 1);
+          insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'equipment','Осадное орудие разрушено при выстреле');
+        end if;
+      end if;
     elsif body->>'side'='attacker' and body->>'action'='Выбить ворота' then
       action_roll:=1+floor(random()*100)::integer;
       if action_roll>50 then update fauxlore.siege_campaigns set gates_broken=true,updated_at=now() where id=siege_id_value;
@@ -24837,5 +24843,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 86pXJHF8e8Gez2AkRNrUo8JEjWwV0YoM6ajcXhdPDVEzVLubixLuHw8IbFxhBmK
+\unrestrict ASbdHqR7rchefbha2ka2PJPgg6OX0wtAJgrzWfr1wJtYLBQeya7i7r9BgmSOaRP
 

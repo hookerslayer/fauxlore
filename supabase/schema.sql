@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict MBnvlmtKTpNHZiUNSPpOrOSBCduxnz24rWJpos4AZS9ySLkkotOr41udlHNCzHa
+\restrict Qx7A2NEPEULiQhjwglIFtwcPXQcrT5i51KqN3DFzA9EjJt6CLyq0u9fuZ9eNeiO
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8639,6 +8639,10 @@ begin
       raise sqlstate '22023' using message='Недопустимое действие защитника'; end if;
     if body->>'side'='attacker' and campaign.attacker_actions_left<=0 then raise sqlstate '22023' using message='Действия атакующего на этот месяц исчерпаны'; end if;
     if body->>'side'='defender' and campaign.defender_actions_left<=0 then raise sqlstate '22023' using message='Действия защитника на этот месяц исчерпаны'; end if;
+    if body->>'side'='attacker' and body->>'action'='Выбить ворота'
+        and not exists(select 1 from fauxlore.siege_equipment e where e.siege_id=siege_id_value and e.kind='ram' and e.quantity>0) then
+      raise sqlstate '22023' using message='Для выбивания ворот нужен таран';
+    end if;
     select c.prestige,c.gold into cost_prestige,cost_gold from fauxlore.siege_action_cost(body->>'action',campaign.fort_level) c;
     if cost_prestige>campaign.reserved_prestige-campaign.spent_prestige then raise sqlstate '22023' using message='Недостаточно ОП в резерве осады'; end if;
     if cost_gold>campaign.reserved_gold-campaign.spent_gold then raise sqlstate '22023' using message='Недостаточно золота в резерве осады'; end if;
@@ -8794,6 +8798,10 @@ begin
   if not found then raise sqlstate 'P0002' using message='Осада не найдена'; end if;
   if campaign.status<>'active' then raise sqlstate '22023' using message='Осада уже завершена'; end if;
   if actor.role<>'admin' and not campaign.attacker_state_id=any(state_ids) then raise sqlstate '42501' using message='Штурм доступен атакующей стороне'; end if;
+  if campaign.breaches=0 and not campaign.gates_broken
+      and not exists(select 1 from fauxlore.siege_equipment e where e.siege_id=siege_id_value and e.kind='ladders' and e.quantity>0) then
+    raise sqlstate '22023' using message='Для штурма через стены нужны лестницы';
+  end if;
   select coalesce(sum(u.quantity*fauxlore.unit_siege_power(c.name)),0) into attack_power
     from fauxlore.military_formations f
     join fauxlore.military_formation_units u on u.formation_id=f.id
@@ -24681,5 +24689,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict MBnvlmtKTpNHZiUNSPpOrOSBCduxnz24rWJpos4AZS9ySLkkotOr41udlHNCzHa
+\unrestrict Qx7A2NEPEULiQhjwglIFtwcPXQcrT5i51KqN3DFzA9EjJt6CLyq0u9fuZ9eNeiO
 

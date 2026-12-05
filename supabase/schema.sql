@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 4fOu4CwedV2XbhmfLptB35ieYtATAl6FogvlV9n1AFIO7VM8NNQ1cqbCyqBsx7N
+\restrict 8lB3f5Xbm5L0cHazBdNArZWaG7pCLg0nja2nbYRdY3aAtvEer0HpmgeFNrkzxB9
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8686,6 +8686,11 @@ begin
     if event_roll=10 then defense_delta:=defense_delta+5; end if;
     if event_roll=12 then attack_delta:=attack_delta-10; end if;
     if event_roll=14 then attack_delta:=attack_delta+10; end if;
+    if event_roll in (16,18,20,25) then
+      insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message)
+        values(siege_id_value,approved_month,'system','event',
+          case event_roll when 16 then 'Страшный сон коменданта' when 18 then 'Защитники могут совершить 2 действия' when 20 then 'Атакующие могут совершить 2 действия' else 'Ничего не произошло' end);
+    end if;
     update fauxlore.siege_campaigns set
       attack_morale=greatest(0,least(100,attack_morale+attack_delta-attack_loss)),
       defense_morale=greatest(0,least(100,defense_morale+defense_delta-defense_loss)),
@@ -24479,5 +24484,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 4fOu4CwedV2XbhmfLptB35ieYtATAl6FogvlV9n1AFIO7VM8NNQ1cqbCyqBsx7N
+\unrestrict 8lB3f5Xbm5L0cHazBdNArZWaG7pCLg0nja2nbYRdY3aAtvEer0HpmgeFNrkzxB9
 

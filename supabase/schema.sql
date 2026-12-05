@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict j7FC3Dyy7mTnamRmVXVhU06ZQ9f8zmUQyhbSE0rbTULyWZ635EGtdRr7VjwsKmF
+\restrict EoS5LpTovs72iodmkfJyaOUyMPdgj6Snme5dUmZmWM7T6l0hlavmNzcuilM0waX
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8662,6 +8662,10 @@ begin
       on conflict(siege_id,siege_year,month_index) do update set
         attacker_action=coalesce(excluded.attacker_action,fauxlore.siege_months.attacker_action),
         defender_action=coalesce(excluded.defender_action,fauxlore.siege_months.defender_action);
+    update fauxlore.siege_months set
+      attacker_actions=case when body->>'side'='attacker' then attacker_actions||jsonb_build_array(body->>'action') else attacker_actions end,
+      defender_actions=case when body->>'side'='defender' then defender_actions||jsonb_build_array(body->>'action') else defender_actions end
+      where siege_id=siege_id_value and siege_year=campaign.siege_year and month_index=campaign.month_index;
     insert into fauxlore.siege_actions(siege_id,siege_year,month_index,side,action,payload)
       values(siege_id_value,campaign.siege_year,campaign.month_index,body->>'side',body->>'action',body);
     insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message,payload)
@@ -8790,6 +8794,11 @@ begin
       insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'equipment','Осадное орудие починено');
     elsif body->>'side'='attacker' and body->>'action'='Расплавить стену фаерболами' then
       if campaign.mage_disabled then raise sqlstate '22023' using message='Маги уже поражены магической болезнью'; end if;
+      if campaign.fireball_year=campaign.siege_year and campaign.fireball_count>=3 then
+        raise sqlstate '22023' using message='Фаерболы уже использованы трижды в этом году'; end if;
+      update fauxlore.siege_campaigns set fireball_year=campaign.siege_year,
+        fireball_count=case when fireball_year=campaign.siege_year then fireball_count+1 else 1 end,updated_at=now()
+        where id=siege_id_value;
       select coalesce(sum(u.quantity*case when c.name='Чистокровный маг' then 5 when c.name='Чаромаг' then 1 else 0 end),0)::integer
         into engine_bonus
         from fauxlore.military_formations f join fauxlore.military_formation_units u on u.formation_id=f.id
@@ -8848,7 +8857,7 @@ begin
     if event_roll=14 then attack_delta:=attack_delta+10; end if;
     if event_roll=16 then
       action_roll:=1+floor(random()*4)::integer;
-      if action_roll=1 then update fauxlore.siege_campaigns set attack_morale=greatest(0,attack_morale-5) where id=siege_id_value;
+      if action_roll=1 then update fauxlore.siege_campaigns set attack_morale=greatest(0,attack_morale-(1+floor(random()*15)::integer)) where id=siege_id_value;
       elsif action_roll=2 then update fauxlore.siege_campaigns set attack_supply=greatest(0,attack_supply-3) where id=siege_id_value;
       elsif action_roll=3 then update fauxlore.siege_campaigns set undermine_target=0,undermine_progress=0 where id=siege_id_value;
       else update fauxlore.siege_campaigns set defense_morale=least(100,defense_morale+5) where id=siege_id_value; end if;
@@ -16503,6 +16512,8 @@ CREATE TABLE fauxlore.siege_campaigns (
     loot_count smallint DEFAULT 0 NOT NULL,
     burned boolean DEFAULT false NOT NULL,
     defender_engines integer DEFAULT 0 NOT NULL,
+    fireball_year smallint DEFAULT 0 NOT NULL,
+    fireball_count smallint DEFAULT 0 NOT NULL,
     CONSTRAINT siege_campaigns_assault_stage_check CHECK (((assault_stage >= 0) AND (assault_stage <= 3))),
     CONSTRAINT siege_campaigns_breaches_check CHECK (((breaches >= 0) AND (breaches <= 3))),
     CONSTRAINT siege_campaigns_fort_level_check CHECK (((fort_level >= 0) AND (fort_level <= 4))),
@@ -16621,6 +16632,8 @@ CREATE TABLE fauxlore.siege_months (
     details jsonb DEFAULT '{}'::jsonb NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     siege_year smallint DEFAULT 1 NOT NULL,
+    attacker_actions jsonb DEFAULT '[]'::jsonb NOT NULL,
+    defender_actions jsonb DEFAULT '[]'::jsonb NOT NULL,
     CONSTRAINT siege_months_month_index_check CHECK (((month_index >= 1) AND (month_index <= 12)))
 );
 
@@ -25127,5 +25140,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict j7FC3Dyy7mTnamRmVXVhU06ZQ9f8zmUQyhbSE0rbTULyWZ635EGtdRr7VjwsKmF
+\unrestrict EoS5LpTovs72iodmkfJyaOUyMPdgj6Snme5dUmZmWM7T6l0hlavmNzcuilM0waX
 

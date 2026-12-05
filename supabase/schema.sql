@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 683azNa4YfAcdg085gxoG3e3Xulh0PZYKjImaW33wMcOfWkdDzJdTYgsucfOFXZ
+\restrict PTnQP9eHd2e9yiS8IrW9W7KGuZRVFg9IzNgdN2rg7ggwrOElXhmryePXctisdXb
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8557,7 +8557,7 @@ CREATE FUNCTION fauxlore.siege_api(path text, method text, body jsonb, request_i
     SET search_path TO ''
     AS $_$
 declare actor fauxlore.accounts; state_ids integer[]; target_state integer; siege_id_value bigint; campaign fauxlore.siege_campaigns;
-  month_row fauxlore.siege_months; event_roll integer; morale_roll integer; attack_delta numeric; defense_delta numeric;
+  month_row fauxlore.siege_months; approved_year smallint; approved_month smallint; event_roll integer; morale_roll integer; attack_delta numeric; defense_delta numeric;
   attack_loss numeric; defense_loss numeric; attack_supply_delta numeric; defense_supply_delta numeric; province_key integer;
 begin
   actor:=fauxlore.current_account();
@@ -8610,9 +8610,9 @@ begin
     if body->>'side'='defender' and coalesce(body->>'action','') not in ('Совершить вылазку','Ночная вылазка','Контрподкоп','Усилить оборону') then
       raise sqlstate '22023' using message='Недопустимое действие защитника'; end if;
     insert into fauxlore.siege_months(siege_id,month_index,attacker_action,defender_action)
-      values(siege_id_value,campaign.month_index,case when body->>'side'='attacker' then body->>'action' end,
+      values(siege_id_value,campaign.siege_year,campaign.month_index,case when body->>'side'='attacker' then body->>'action' end,
         case when body->>'side'='defender' then body->>'action' end)
-      on conflict(siege_id,month_index) do update set
+      on conflict(siege_id,siege_year,month_index) do update set
         attacker_action=coalesce(excluded.attacker_action,fauxlore.siege_months.attacker_action),
         defender_action=coalesce(excluded.defender_action,fauxlore.siege_months.defender_action);
     insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message,payload)
@@ -8628,6 +8628,7 @@ begin
     if campaign.status<>'active' then raise sqlstate '22023' using message='Осада уже завершена'; end if;
     select * into month_row from fauxlore.siege_months where siege_id=siege_id_value and month_index=campaign.month_index for update;
     if found and month_row.judge_approved then raise sqlstate '22023' using message='Ход уже утверждён'; end if;
+    approved_year:=campaign.siege_year; approved_month:=campaign.month_index;
     event_roll:=1+floor(random()*25)::integer;
     morale_roll:=1+floor(random()*100)::integer;
     attack_delta:=case when morale_roll<=10 then -15 when morale_roll<=20 then -10 when morale_roll<=30 then -5
@@ -8649,18 +8650,18 @@ begin
       attack_morale=greatest(0,least(100,attack_morale+attack_delta-attack_loss)),
       defense_morale=greatest(0,least(100,defense_morale+defense_delta-defense_loss)),
       attack_supply=greatest(0,attack_supply-attack_supply_delta),defense_supply=greatest(0,defense_supply-defense_supply_delta),
-      month_index=case when month_index<12 then month_index+1 else 12 end,
+      month_index=case when month_index<12 then month_index+1 else 1 end,siege_year=case when month_index=12 then siege_year+1 else siege_year end,
       status=case when defense_morale+defense_delta-defense_loss<20 then 'captured'
         when attack_morale+attack_delta-attack_loss<30 then 'repelled' else status end,
       updated_at=now()
     where id=siege_id_value returning * into campaign;
     insert into fauxlore.siege_months(siege_id,month_index,event_roll,morale_roll,attack_loss,defense_loss,judge_approved,details)
-      values(siege_id_value,greatest(1,campaign.month_index-1),event_roll,morale_roll,attack_loss,defense_loss,true,
+      values(siege_id_value,approved_year,approved_month,event_roll,morale_roll,attack_loss,defense_loss,true,
         jsonb_build_object('attack_delta',attack_delta,'defense_delta',defense_delta,'attack_supply_delta',attack_supply_delta,'defense_supply_delta',defense_supply_delta))
-      on conflict(siege_id,month_index) do update set event_roll=excluded.event_roll,morale_roll=excluded.morale_roll,
+      on conflict(siege_id,siege_year,month_index) do update set event_roll=excluded.event_roll,morale_roll=excluded.morale_roll,
         attack_loss=excluded.attack_loss,defense_loss=excluded.defense_loss,judge_approved=true,details=excluded.details;
     insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message,payload)
-      values(siege_id_value,greatest(1,campaign.month_index-1),'judge','month','Ход утверждён: событие '||event_roll||', БД '||morale_roll,
+      values(siege_id_value,approved_month,'judge','month','Ход утверждён: событие '||event_roll||', БД '||morale_roll,
         jsonb_build_object('event_roll',event_roll,'morale_roll',morale_roll,'attack_delta',attack_delta,'defense_delta',defense_delta));
     return fauxlore.siege_snapshot(siege_id_value);
   end if;
@@ -8726,11 +8727,11 @@ CREATE FUNCTION fauxlore.siege_snapshot(target_siege bigint) RETURNS jsonb
   select jsonb_build_object(
     'id',c.id,'province_id',c.province_id,'marker_id',c.marker_id,
     'attacker_state_id',c.attacker_state_id,'defender_state_id',c.defender_state_id,
-    'fort_level',c.fort_level,'month_index',c.month_index,
+    'fort_level',c.fort_level,'month_index',c.month_index,'siege_year',c.siege_year,
     'attack_morale',c.attack_morale,'defense_morale',c.defense_morale,
     'attack_supply',c.attack_supply,'defense_supply',c.defense_supply,
     'breaches',c.breaches,'gates_broken',c.gates_broken,'status',c.status,
-    'months',coalesce((select jsonb_agg(to_jsonb(m) order by m.month_index) from fauxlore.siege_months m where m.siege_id=c.id),'[]'::jsonb),
+    'months',coalesce((select jsonb_agg(to_jsonb(m) order by m.siege_year,m.month_index) from fauxlore.siege_months m where m.siege_id=c.id),'[]'::jsonb),
     'log',coalesce((select jsonb_agg(to_jsonb(l) order by l.id) from fauxlore.siege_log l where l.siege_id=c.id),'[]'::jsonb))
   from fauxlore.siege_campaigns c where c.id=target_siege
 $$;
@@ -15895,6 +15896,7 @@ CREATE TABLE fauxlore.siege_campaigns (
     judge_approved boolean DEFAULT false NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    siege_year smallint DEFAULT 1 NOT NULL,
     CONSTRAINT siege_campaigns_breaches_check CHECK (((breaches >= 0) AND (breaches <= 3))),
     CONSTRAINT siege_campaigns_fort_level_check CHECK (((fort_level >= 0) AND (fort_level <= 4))),
     CONSTRAINT siege_campaigns_month_index_check CHECK (((month_index >= 1) AND (month_index <= 12))),
@@ -15964,6 +15966,7 @@ CREATE TABLE fauxlore.siege_months (
     judge_approved boolean DEFAULT false NOT NULL,
     details jsonb DEFAULT '{}'::jsonb NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    siege_year smallint DEFAULT 1 NOT NULL,
     CONSTRAINT siege_months_month_index_check CHECK (((month_index >= 1) AND (month_index <= 12)))
 );
 
@@ -17844,14 +17847,6 @@ ALTER TABLE ONLY fauxlore.siege_months
 
 
 --
--- Name: siege_months siege_months_siege_id_month_index_key; Type: CONSTRAINT; Schema: fauxlore; Owner: -
---
-
-ALTER TABLE ONLY fauxlore.siege_months
-    ADD CONSTRAINT siege_months_siege_id_month_index_key UNIQUE (siege_id, month_index);
-
-
---
 -- Name: state_applications state_applications_id_account_id_key; Type: CONSTRAINT; Schema: fauxlore; Owner: -
 --
 
@@ -18962,6 +18957,13 @@ CREATE INDEX siege_attacker_idx ON fauxlore.siege_campaigns USING btree (attacke
 --
 
 CREATE INDEX siege_log_siege_idx ON fauxlore.siege_log USING btree (siege_id, id);
+
+
+--
+-- Name: siege_months_year_month; Type: INDEX; Schema: fauxlore; Owner: -
+--
+
+CREATE UNIQUE INDEX siege_months_year_month ON fauxlore.siege_months USING btree (siege_id, siege_year, month_index);
 
 
 --
@@ -24336,5 +24338,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 683azNa4YfAcdg085gxoG3e3Xulh0PZYKjImaW33wMcOfWkdDzJdTYgsucfOFXZ
+\unrestrict PTnQP9eHd2e9yiS8IrW9W7KGuZRVFg9IzNgdN2rg7ggwrOElXhmryePXctisdXb
 

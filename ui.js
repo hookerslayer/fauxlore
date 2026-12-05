@@ -2503,7 +2503,7 @@ async function mountSiegePanel(content,marker){
     }
     const side=user?.state_ids?.includes(Number(siege.attacker_state_id))?'attacker':'defender';
     const section=document.createElement('section');section.className='siege-panel';
-    section.innerHTML=`<h3>Осада · месяц ${Number(siege.month_index)}/12</h3><p>БД: ${Number(siege.attack_morale).toFixed(1)}% атака / ${Number(siege.defense_morale).toFixed(1)}% защита</p><p>Снабжение: ${Number(siege.attack_supply).toFixed(1)}% / ${Number(siege.defense_supply).toFixed(1)}%</p><p>Бреши: ${Number(siege.breaches)} · Ворота: ${siege.gates_broken?'пробиты':'целы'}</p>`;
+    section.innerHTML=`<h3>Осада · год ${Number(siege.siege_year||1)}, месяц ${Number(siege.month_index)}/12</h3><p>БД: ${Number(siege.attack_morale).toFixed(1)}% атака / ${Number(siege.defense_morale).toFixed(1)}% защита</p><p>Снабжение: ${Number(siege.attack_supply).toFixed(1)}% / ${Number(siege.defense_supply).toFixed(1)}%</p><p>Бреши: ${Number(siege.breaches)} · Ворота: ${siege.gates_broken?'пробиты':'целы'}</p>`;
     if(siege.status==='active'){
       const select=document.createElement('select');select.dataset.siegeAction='';
       const actions=side==='attacker'?['Укрепить лагерь','Закопать ров','Пробить брешь','Выбить ворота','Начать подкоп','Зажечь стены','Отравить источники воды','Ограбить местных','Выжигание окрестностей']:['Совершить вылазку','Ночная вылазка','Контрподкоп','Усилить оборону'];

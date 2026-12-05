@@ -964,3 +964,10 @@ dialog.military-formation-dialog .modal-shell{height:auto;max-height:calc(100dvh
 .trade-share-cell input[type=range]{width:100px;max-width:42vw;vertical-align:middle;accent-color:#d6bf72}
 .trade-share-cell output{display:inline-block;min-width:38px;margin-left:6px;color:#d6bf72;font-variant-numeric:tabular-nums}
 @media(max-width:760px){.trade-share-cell{min-width:180px}.trade-share-cell input[type=range]{width:120px;max-width:46vw}}
+.neutral-fortress-admin{display:grid;gap:9px;margin-top:12px;padding-top:12px;border-top:1px solid #ffffff24}
+.neutral-fortress-admin h3{margin:0}
+.neutral-fort-units{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:6px 12px;max-height:280px;overflow:auto;padding:6px 0}
+.neutral-fort-unit{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.neutral-fort-unit input{width:76px}
+.neutral-fortress-admin>button{justify-self:start}
+@media(max-width:600px){.neutral-fort-units{grid-template-columns:1fr;max-height:42vh}.neutral-fort-unit input{width:84px}}

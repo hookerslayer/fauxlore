@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict Z3ZVN0pGtTc8cGS6vFtjMSQb3Nac2Pn5PNLXhVbplwhkvwIH7RpuZVKI93hG583
+\restrict 4fOu4CwedV2XbhmfLptB35ieYtATAl6FogvlV9n1AFIO7VM8NNQ1cqbCyqBsx7N
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8705,7 +8705,7 @@ begin
           values(siege_id_value,approved_month,actor.role,'undermine','Подкоп завершён: брешь');
       end if;
     end if;
-    insert into fauxlore.siege_months(siege_id,month_index,event_roll,morale_roll,attack_loss,defense_loss,judge_approved,details)
+    insert into fauxlore.siege_months(siege_id,siege_year,month_index,event_roll,morale_roll,attack_loss,defense_loss,judge_approved,details)
       values(siege_id_value,approved_year,approved_month,event_roll,morale_roll,attack_loss,defense_loss,true,
         jsonb_build_object('attack_delta',attack_delta,'defense_delta',defense_delta,'attack_supply_delta',attack_supply_delta,'defense_supply_delta',defense_supply_delta))
       on conflict(siege_id,siege_year,month_index) do update set event_roll=excluded.event_roll,morale_roll=excluded.morale_roll,
@@ -24479,5 +24479,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict Z3ZVN0pGtTc8cGS6vFtjMSQb3Nac2Pn5PNLXhVbplwhkvwIH7RpuZVKI93hG583
+\unrestrict 4fOu4CwedV2XbhmfLptB35ieYtATAl6FogvlV9n1AFIO7VM8NNQ1cqbCyqBsx7N
 

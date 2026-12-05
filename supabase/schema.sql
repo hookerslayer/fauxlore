@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict gdLzsnRznmkucL9iiodzuP0FqGL3aWDGYLkRBYhM5zHq0o54Jn3etq3SeLTOJG0
+\restrict j7FC3Dyy7mTnamRmVXVhU06ZQ9f8zmUQyhbSE0rbTULyWZ635EGtdRr7VjwsKmF
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8710,6 +8710,7 @@ begin
       update fauxlore.siege_campaigns set undermine_target=2+fort_level,undermine_progress=0,updated_at=now() where id=siege_id_value;
       insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'undermine','Подкоп начат');
     elsif body->>'side'='attacker' and body->>'action'='Зажечь стены' then
+      if campaign.fort_level>2 then raise sqlstate '22023' using message='Поджог доступен для форта и крепостей 1–2 уровня'; end if;
       action_roll:=1+floor(random()*100)::integer;
       update fauxlore.siege_campaigns set attack_morale=greatest(0,attack_morale-(1+floor(random()*3)::integer-1)),updated_at=now() where id=siege_id_value;
       if action_roll>90 then update fauxlore.siege_campaigns set breaches=least(3,breaches+2),defense_morale=greatest(0,defense_morale-5),updated_at=now() where id=siege_id_value;
@@ -8718,6 +8719,9 @@ begin
         insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'fire','Стены подожжены: брешь');
       else insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'fire','Поджог не удался'); end if;
     elsif body->>'side'='attacker' and body->>'action'='Отравить источники воды' then
+      if not exists(select 1 from fauxlore.province_values pv join fauxlore.map_categories mc on mc.id=pv.category_id
+        where pv.province_id=campaign.province_id and mc.layer='river' and mc.name='Река') then
+        raise sqlstate '22023' using message='Для отравления воды нужна река'; end if;
       update fauxlore.siege_campaigns set defense_supply=greatest(0,defense_supply-5),attack_supply=greatest(0,attack_supply-1),updated_at=now() where id=siege_id_value;
       insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'water','Источники воды отравлены');
     elsif body->>'side'='defender' and body->>'action'='Ночная вылазка' then
@@ -8727,9 +8731,10 @@ begin
       insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'sortie',case when action_roll>=70 then 'Ночная вылазка удачна: снабжение атаки -3' else 'Ночная вылазка: потери 2% БД защиты' end);
     elsif body->>'side'='defender' and body->>'action'='Контрподкоп' then
       action_roll:=1+floor(random()*100)::integer;
-      if action_roll>=90 then update fauxlore.siege_campaigns set undermine_target=0,undermine_progress=0,updated_at=now() where id=siege_id_value;
+      if action_roll+campaign.counter_progress>=90 then update fauxlore.siege_campaigns set undermine_target=0,undermine_progress=0,counter_progress=0,updated_at=now() where id=siege_id_value;
         insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'undermine','Контрподкоп успешен');
-      else insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'undermine','Контрподкоп не удался: '||action_roll); end if;
+      else update fauxlore.siege_campaigns set counter_progress=counter_progress+5,updated_at=now() where id=siege_id_value;
+        insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'undermine','Контрподкоп не удался: '||action_roll||', накопление +5'); end if;
     elsif body->>'side'='defender' and body->>'action'='Усилить оборону' then
       update fauxlore.siege_campaigns set defense_morale=least(100,defense_morale+5),updated_at=now() where id=siege_id_value;
       insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'defense','Оборона усилена: БД +5');
@@ -8738,17 +8743,24 @@ begin
       insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'camp','Лагерь укреплён: БД +5');
     elsif body->>'side'='attacker' and body->>'action'='Закопать ров' then
       action_roll:=1+floor(random()*100)::integer;
-      insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'ditch',case when action_roll>=85 then 'Ров закопан: ' else 'Ров не закопан: ' end||action_roll);
+      if action_roll+campaign.ditch_progress>=85 then
+        insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'ditch','Ров закопан: '||action_roll);
+      else
+        update fauxlore.siege_campaigns set ditch_progress=ditch_progress+10,updated_at=now() where id=siege_id_value;
+        insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'ditch','Ров не закопан: '||action_roll||', накопление +10');
+      end if;
       update fauxlore.siege_campaigns set attack_morale=greatest(0,attack_morale-(1+floor(random()*4)::integer-1)),
         defense_morale=greatest(0,defense_morale-(1+floor(random()*2)::integer-1)),updated_at=now() where id=siege_id_value;
     elsif body->>'side'='attacker' and body->>'action'='Ограбить местных' then
+      if campaign.burned then raise sqlstate '22023' using message='После выжигания окрестностей грабёж невозможен'; end if;
+      if campaign.loot_count>=2 then raise sqlstate '22023' using message='Грабёж уже использован дважды'; end if;
       action_roll:=1+floor(random()*15)::integer;
       update fauxlore.siege_campaigns set attack_supply=least(100,attack_supply+action_roll),
-        attack_morale=greatest(0,attack_morale-(1+floor(random()*3)::integer)),updated_at=now() where id=siege_id_value;
+        attack_morale=greatest(0,attack_morale-(1+floor(random()*3)::integer)),loot_count=loot_count+1,updated_at=now() where id=siege_id_value;
       insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'forage','Фуражировка: снабжение +'||action_roll);
     elsif body->>'side'='attacker' and body->>'action'='Выжигание окрестностей' then
       update fauxlore.siege_campaigns set defense_supply=greatest(0,defense_supply-3),attack_supply=greatest(0,attack_supply-1),
-        attack_morale=greatest(0,attack_morale-(1+floor(random()*10)::integer)),updated_at=now() where id=siege_id_value;
+        attack_morale=greatest(0,attack_morale-(1+floor(random()*10)::integer)),burned=true,updated_at=now() where id=siege_id_value;
       insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'burn','Окрестности выжжены: снабжение защиты −3');
     elsif body->>'side'='attacker' and body->>'action'='Децимация' then
       if campaign.attack_morale>=40 then raise sqlstate '22023' using message='Децимация доступна только при БД атаки ниже 40%'; end if;
@@ -8980,6 +8992,7 @@ begin
       from fauxlore.garrison_units u join fauxlore.military_unit_catalog c on c.id=u.unit_id
       where u.province_id=campaign.province_id;
     end if;
+  defense_power:=coalesce(defense_power,0)+campaign.defender_engines*200;
   roll_value:=1+floor(random()*100)::integer;
   bonus:=campaign.breaches*10+campaign.assault_bonus+case when campaign.gates_broken then 15 else 0 end
     +case when exists(select 1 from fauxlore.siege_equipment e where e.siege_id=siege_id_value and e.kind='mantlets' and e.quantity>0) then 5 else 0 end
@@ -9105,6 +9118,30 @@ $$;
 
 
 --
+-- Name: siege_defender_engines_api(text, text, jsonb, uuid); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.siege_defender_engines_api(path text, method text, body jsonb, request_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $_$
+declare actor fauxlore.accounts; campaign fauxlore.siege_campaigns; siege_id_value bigint; qty integer;
+begin
+  if path !~ '^admin/sieges/[0-9]+/engines$' or method<>'POST' then raise sqlstate 'P0002' using message='Метод API не найден'; end if;
+  actor:=fauxlore.current_account();
+  if actor.id is null or actor.role<>'admin' then raise sqlstate '42501' using message='Только судья'; end if;
+  siege_id_value:=split_part(path,'/',3)::bigint;
+  select * into campaign from fauxlore.siege_campaigns where id=siege_id_value for update;
+  if not found then raise sqlstate 'P0002' using message='Осада не найдена'; end if;
+  qty:=greatest(0,coalesce((body->>'quantity')::integer,0));
+  update fauxlore.siege_campaigns set defender_engines=qty,updated_at=now() where id=siege_id_value;
+  insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message,payload)
+    values(siege_id_value,campaign.month_index,actor.role,'engines','Орудия защиты: '||qty,jsonb_build_object('quantity',qty));
+  return fauxlore.siege_snapshot(siege_id_value);
+end $_$;
+
+
+--
 -- Name: siege_equipment_api(text, text, jsonb, uuid); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
@@ -9193,7 +9230,7 @@ CREATE FUNCTION fauxlore.siege_snapshot(target_siege bigint) RETURNS jsonb
     'fort_level',c.fort_level,'month_index',c.month_index,'siege_year',c.siege_year,'start_month',c.start_month,'climate',c.climate,
     'attack_morale',c.attack_morale,'defense_morale',c.defense_morale,
     'attack_supply',c.attack_supply,'defense_supply',c.defense_supply,
-    'breaches',c.breaches,'gates_broken',c.gates_broken,'status',c.status,'assault_stage',c.assault_stage,
+    'breaches',c.breaches,'gates_broken',c.gates_broken,'status',c.status,'assault_stage',c.assault_stage,'defender_engines',c.defender_engines,
     'reserved_prestige',c.reserved_prestige,'reserved_gold',c.reserved_gold,
     'spent_prestige',c.spent_prestige,'spent_gold',c.spent_gold,
     'attacker_actions_left',c.attacker_actions_left,'defender_actions_left',c.defender_actions_left,
@@ -12583,6 +12620,7 @@ if path ~ '^(my|admin)/states/[0-9]+/loans(/(borrow|[0-9]+/repay))?$' then retur
   elsif path ~ '^my/sieges/[0-9]+/fund$' then return fauxlore.siege_fund_api(path,method,body,request_id);
   elsif path ~ '^my/sieges/[0-9]+/equipment$' then return fauxlore.siege_equipment_api(path,method,body,request_id);
   elsif path ~ '^my/sieges/[0-9]+/assault-step$' then return fauxlore.siege_assault_step_api(path,method,body,request_id);
+  elsif path ~ '^admin/sieges/[0-9]+/engines$' then return fauxlore.siege_defender_engines_api(path,method,body,request_id);
   elsif path ~ '^(my|admin)/states/[0-9]+/tax-forecast$' then return fauxlore.state_tax_forecast_api(path,method,body,request_id);
   elsif path ~ '^(my|admin)/states/[0-9]+/resource-forecast$' then return fauxlore.state_resource_forecast_api(path,method,body,request_id);
   elsif path ~ '^(my|admin)/states/[0-9]+/trade-zone-share$' then return fauxlore.trade_zone_share_api(path,method,body,request_id);
@@ -16460,6 +16498,11 @@ CREATE TABLE fauxlore.siege_campaigns (
     attack_infected boolean DEFAULT false NOT NULL,
     defense_infected boolean DEFAULT false NOT NULL,
     mage_disabled boolean DEFAULT false NOT NULL,
+    ditch_progress integer DEFAULT 0 NOT NULL,
+    counter_progress integer DEFAULT 0 NOT NULL,
+    loot_count smallint DEFAULT 0 NOT NULL,
+    burned boolean DEFAULT false NOT NULL,
+    defender_engines integer DEFAULT 0 NOT NULL,
     CONSTRAINT siege_campaigns_assault_stage_check CHECK (((assault_stage >= 0) AND (assault_stage <= 3))),
     CONSTRAINT siege_campaigns_breaches_check CHECK (((breaches >= 0) AND (breaches <= 3))),
     CONSTRAINT siege_campaigns_fort_level_check CHECK (((fort_level >= 0) AND (fort_level <= 4))),
@@ -24142,6 +24185,14 @@ GRANT ALL ON FUNCTION fauxlore.siege_assault_step_api(path text, method text, bo
 
 
 --
+-- Name: FUNCTION siege_defender_engines_api(path text, method text, body jsonb, request_id uuid); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.siege_defender_engines_api(path text, method text, body jsonb, request_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION fauxlore.siege_defender_engines_api(path text, method text, body jsonb, request_id uuid) TO authenticated;
+
+
+--
 -- Name: FUNCTION siege_equipment_api(path text, method text, body jsonb, request_id uuid); Type: ACL; Schema: fauxlore; Owner: -
 --
 
@@ -25076,5 +25127,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict gdLzsnRznmkucL9iiodzuP0FqGL3aWDGYLkRBYhM5zHq0o54Jn3etq3SeLTOJG0
+\unrestrict j7FC3Dyy7mTnamRmVXVhU06ZQ9f8zmUQyhbSE0rbTULyWZ635EGtdRr7VjwsKmF
 

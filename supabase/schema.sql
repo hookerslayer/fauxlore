@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict aE8sHucfmpXouFMTagXB3bAfolHr9qYZc3cdQga9JWh57LI80exN1sc8YSFCQYB
+\restrict LW5CSNQewM2UBVpFTBrmsnsLsA3E9WE2kC6DzT1wf7t1cgT8JhkKxuLYtnQzV3k
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -9847,6 +9847,81 @@ $$;
 
 
 --
+-- Name: state_tax_forecast(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.state_tax_forecast(target_state integer) RETURNS TABLE(estate text, amount numeric)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  with cfg as (select config from fauxlore.economy_parameters where singleton=true),
+  profile as (
+    select sp.state_id,
+      fauxlore.effective_social_rate(sp.state_id,'crime',coalesce(sp.crime,.2)) crime,
+      fauxlore.effective_social_rate(sp.state_id,'corruption',coalesce(sp.corruption,.2)) corruption
+    from fauxlore.state_profiles sp where sp.state_id=target_state
+  ),
+  controlled as (
+    select p.id,
+      case
+        when ov.category_id=target_state and (p.occupation is null or lower(p.occupation)=lower(target_name.name)) then 1::numeric
+        when lower(p.occupation)=lower(target_name.name) then coalesce((cfg.config->>'occupationMultiplier')::numeric,.5)
+        else 0::numeric
+      end share
+    from fauxlore.provinces p
+    join fauxlore.province_values ov on ov.province_id=p.id and ov.layer='states'
+    left join fauxlore.map_categories target_name on target_name.layer='states' and target_name.id=target_state
+    cross join cfg
+    where p.kind='land'
+  ),
+  lines as (
+    select g.estate,g.gross,c.id province_id,
+      floor((fauxlore.state_tax_breakdown(g.gross,p.crime,p.corruption,cfg.config)->>'net')::numeric
+        *fauxlore.effective_province_tax_efficiency(target_state,c.id)
+        *greatest(0,least(100,fauxlore.effective_province_control(c.id,target_state)))::numeric/100) net
+    from controlled c
+    cross join cfg cross join profile p
+    cross join lateral fauxlore.province_estate_gross_tax(c.id,target_state,c.share,cfg.config) g
+    where c.share>0
+  ),
+  split as (
+    select 'Корона'::text estate,
+      floor(l.net*(1-coalesce((cfg.config->'estateTaxGreed'->>(fauxlore.estate_status_for(target_state,l.estate)||'|'||l.estate))::numeric,0))) amount
+    from lines l cross join cfg
+    union all
+    select l.estate,
+      l.net-floor(l.net*(1-coalesce((cfg.config->'estateTaxGreed'->>(fauxlore.estate_status_for(target_state,l.estate)||'|'||l.estate))::numeric,0)))
+    from lines l cross join cfg
+  )
+  select estate,sum(amount)::numeric amount from split group by estate
+$$;
+
+
+--
+-- Name: state_tax_forecast_api(text, text, jsonb, uuid); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.state_tax_forecast_api(path text, method text, body jsonb, request_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $_$
+declare actor fauxlore.accounts; target_state integer;
+begin
+  if path !~ '^(my|admin)/states/[0-9]+/tax-forecast$' or method<>'GET' or body<>'{}'::jsonb then
+    raise sqlstate 'P0002' using message='Метод API не найден'; end if;
+  actor:=fauxlore.current_account();
+  target_state:=split_part(path,'/',3)::integer;
+  if split_part(path,'/',1)='admin' and actor.role<>'admin' then raise sqlstate '42501' using message='Доступ запрещён'; end if;
+  if actor.role<>'admin' and not exists(select 1 from fauxlore.account_states
+    where account_id=actor.id and layer='states' and state_id=target_state) then
+    raise sqlstate '42501' using message='Доступ запрещён'; end if;
+  return jsonb_build_object('state_id',target_state,'estates',coalesce((
+    select jsonb_agg(jsonb_build_object('estate',t.estate,'amount',t.amount) order by t.estate)
+    from fauxlore.state_tax_forecast(target_state) t),'[]'::jsonb));
+end $_$;
+
+
+--
 -- Name: state_tax_rates_api(text, text, jsonb, uuid); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
@@ -11783,6 +11858,7 @@ if path ~ '^(my|admin)/states/[0-9]+/loans(/(borrow|[0-9]+/repay))?$' then retur
   elsif path ~ '^my/trade-availability/[0-9]+$' then return fauxlore.trade_availability_api(path,method,body,request_id);
   elsif path ~ '^(my|admin)/states/[0-9]+/indicators$' then return fauxlore.state_indicators_api(path,method,body,request_id);
   elsif path ~ '^(my|admin)/states/[0-9]+/trade-overview$' then return fauxlore.trade_overview_api(path,method,body,request_id);
+  elsif path ~ '^(my|admin)/states/[0-9]+/tax-forecast$' then return fauxlore.state_tax_forecast_api(path,method,body,request_id);
   elsif path ~ '^(my|admin)/states/[0-9]+/resource-forecast$' then return fauxlore.state_resource_forecast_api(path,method,body,request_id);
   elsif path ~ '^(my|admin)/states/[0-9]+/trade-zone-share$' then return fauxlore.trade_zone_share_api(path,method,body,request_id);
   elsif path ~ '^(my|admin)/states/[0-9]+/transit-tolls$' then return fauxlore.trade_route_transit_api(path,method,body,request_id);
@@ -23109,6 +23185,21 @@ REVOKE ALL ON FUNCTION fauxlore.state_tax_efficiency(target_state integer) FROM 
 
 
 --
+-- Name: FUNCTION state_tax_forecast(target_state integer); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.state_tax_forecast(target_state integer) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION state_tax_forecast_api(path text, method text, body jsonb, request_id uuid); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.state_tax_forecast_api(path text, method text, body jsonb, request_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION fauxlore.state_tax_forecast_api(path text, method text, body jsonb, request_id uuid) TO authenticated;
+
+
+--
 -- Name: FUNCTION state_tax_rates_api(path text, method text, body jsonb, request_id uuid); Type: ACL; Schema: fauxlore; Owner: -
 --
 
@@ -23789,5 +23880,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict aE8sHucfmpXouFMTagXB3bAfolHr9qYZc3cdQga9JWh57LI80exN1sc8YSFCQYB
+\unrestrict LW5CSNQewM2UBVpFTBrmsnsLsA3E9WE2kC6DzT1wf7t1cgT8JhkKxuLYtnQzV3k
 

@@ -1043,7 +1043,9 @@ async function renderStateEconomy(host,stateId,isAdmin,onRefresh=()=>{},cachedIn
     if(!finance)throw new Error('Сервер не вернул финансовый прогноз');
     const buckets=['Корона','Знать','Духовенство','Горожане','Крестьяне'];
     const roundMoney=value=>Math.floor(Number(value)||0);
-    const taxForecast=tradeProjection.tax_forecast;
+    const taxData=await api(`${isAdmin?'admin':'my'}/states/${stateId}/tax-forecast`);
+    const taxForecast={total:0,buckets:Object.fromEntries(buckets.map(name=>[name,0]))};
+    for(const row of taxData.estates||[]){const name=row.estate;if(!(name in taxForecast.buckets))continue;const amount=Number(row.amount)||0;taxForecast.buckets[name]+=amount;taxForecast.total+=amount;}
     const tradeGoldIn=finance.trade_gold_in,tradeGoldOut=finance.trade_gold_out;
     const upkeep=finance.upkeep,colonyUpkeep=finance.colony_upkeep;
     const zoneIncomeByEstate=tradeProjection.zone_income_by_estate||{},estateBudget=finance.estate_budget;

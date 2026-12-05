@@ -24,6 +24,11 @@ begin
     raise exception 'Zone settlement ignores keep_percent';
   end if;
 
+  def:=pg_get_functiondef('fauxlore.report_food_security_after_turn()'::regprocedure);
+  if position('trade_state_resource_turns' in def)=0 or position('province_slot_output' in def)>0 then
+    raise exception 'Food report still recomputes production';
+  end if;
+
   raise notice 'Single-source resource contract passed';
 end $check$;
 rollback;

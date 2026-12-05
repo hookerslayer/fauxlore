@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict LW5CSNQewM2UBVpFTBrmsnsLsA3E9WE2kC6DzT1wf7t1cgT8JhkKxuLYtnQzV3k
+\restrict A1mQi8gSPxeWPqYxKe5FYwCM7d0R1curaFmIHP6XekWulQoe4cPtxwi447ZJy3H
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -7913,56 +7913,15 @@ begin
       where r->>'name' in ('Зерно','Морепродукты','Животноводство','Фрукты')
         and coalesce((r->>'consumption')::numeric,0)>0
     ),
-    owner_population as (
-      select ov.category_id state_id,sum(greatest(p.population,0))::numeric population
-      from fauxlore.provinces p
-      join fauxlore.province_values ov on ov.province_id=p.id and ov.layer='states'
-      where p.kind='land'
-      group by ov.category_id
-    ),
-    consumption as (
-      select op.state_id,f.name,floor(op.population/10*f.consumption*greatest(0,1+fauxlore.state_permanent_modifier_total(op.state_id,array['consumption','other_consumption','precious_consumption'],null,f.name)))::numeric(14,2) amount
-      from owner_population op cross join foods f
-    ),
-    province_output as (
-      select case when p.occupation is not null and lower(p.occupation)<>lower(coalesce(owner.name,'')) then occupier.id else owner.id end state_id,
-        o.resource_name,o.amount
-      from fauxlore.provinces p
-      cross join lateral fauxlore.province_slot_output(p.id) o
-      left join fauxlore.province_values ov on ov.province_id=p.id and ov.layer='states'
-      left join fauxlore.map_categories owner on owner.layer='states' and owner.id=ov.category_id
-      left join fauxlore.map_categories occupier on occupier.layer='states' and lower(occupier.name)=lower(p.occupation)
-      where p.kind='land' and o.resource_name in ('Зерно','Морепродукты','Животноводство','Фрукты')
-        and (case when p.occupation is not null and lower(p.occupation)<>lower(coalesce(owner.name,'')) then occupier.id else owner.id end) is not null
-    ),
-    production as (
-      select state_id,resource_name,sum(amount)::numeric(14,2) amount
-      from province_output group by state_id,resource_name
-    ),
-    trade_delta as (
-      select case when ts.direction='forward' then ta.from_state_id else ta.to_state_id end state_id,
-        ts.item_name resource_name,-ts.sent amount
-      from fauxlore.trade_settlements ts join fauxlore.trade_agreements ta on ta.id=ts.agreement_id
-      where ts.year=new.year and ts.turn=new.turn and ts.item_kind='resource'
-      union all
-      select case when ts.direction='forward' then ta.to_state_id else ta.from_state_id end,
-        ts.item_name,ts.received
-      from fauxlore.trade_settlements ts join fauxlore.trade_agreements ta on ta.id=ts.agreement_id
-      where ts.year=new.year and ts.turn=new.turn and ts.item_kind='resource'
-      union all
-      select buyer_state_id,resource_name,quantity from fauxlore.trade_market_settlements where year=new.year and turn=new.turn
-      union all
-      select seller_state_id,resource_name,-quantity from fauxlore.trade_market_settlements where year=new.year and turn=new.turn
-    ),
     food_balances as (
       select sr.state_id,f.name,
-        coalesce(prod.amount,0)-coalesce(cons.amount,0)+coalesce(delta.amount,0) balance,
-        coalesce(cons.amount,0) required
+        coalesce(r.production,0)-coalesce(r.consumption,0)
+          +coalesce(r.contract_import,0)-coalesce(r.contract_export,0)
+          +coalesce(r.zone_import,0)-coalesce(r.zone_export,0) balance,
+        coalesce(r.consumption,0) required
       from (select state_row.state_id) sr cross join foods f
-      left join production prod on prod.state_id=sr.state_id and prod.resource_name=f.name
-      left join consumption cons on cons.state_id=sr.state_id and cons.name=f.name
-      left join (select state_id,resource_name,sum(amount)::numeric(14,2) amount from trade_delta group by state_id,resource_name) delta
-        on delta.state_id=sr.state_id and delta.resource_name=f.name
+      left join fauxlore.trade_state_resource_turns r
+        on r.year=new.year and r.turn=new.turn and r.state_id=sr.state_id and r.resource_name=f.name
     )
     select coalesce(sum(required),0),coalesce(sum(greatest(0,-balance)),0)
       into required_units,deficit_units from food_balances;
@@ -23880,5 +23839,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict LW5CSNQewM2UBVpFTBrmsnsLsA3E9WE2kC6DzT1wf7t1cgT8JhkKxuLYtnQzV3k
+\unrestrict A1mQi8gSPxeWPqYxKe5FYwCM7d0R1curaFmIHP6XekWulQoe4cPtxwi447ZJy3H
 

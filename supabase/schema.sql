@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict bevXnkoNNWRJbhtTbY66kPRI3T07gG1mCPdPawIBhWjOfF0RD5OEJOr4vfd2T1c
+\restrict KMNcAiV9pz0th1OEMi6d2rexMEgLvD7mob0KwMldzGDb7UpfJtI6mFSvgiw0bj7
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8763,6 +8763,7 @@ begin
           values(siege_id_value,approved_month,actor.role,'undermine','Подкоп завершён: брешь');
       end if;
     end if;
+    perform fauxlore.siege_apply_supply_penalty(siege_id_value);
     insert into fauxlore.siege_months(siege_id,siege_year,month_index,event_roll,morale_roll,attack_loss,defense_loss,judge_approved,details)
       values(siege_id_value,approved_year,approved_month,event_roll,morale_roll,attack_loss,defense_loss,true,
         jsonb_build_object('attack_delta',attack_delta,'defense_delta',defense_delta,'attack_supply_delta',attack_supply_delta,'defense_supply_delta',defense_supply_delta))
@@ -8776,6 +8777,41 @@ begin
 
   raise sqlstate 'P0002' using message='Метод API не найден';
 end $_$;
+
+
+--
+-- Name: siege_apply_supply_penalty(bigint); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.siege_apply_supply_penalty(target_siege bigint) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare c fauxlore.siege_campaigns; penalty numeric; next_stage smallint;
+begin
+  select * into c from fauxlore.siege_campaigns where id=target_siege for update;
+  if not found then return; end if;
+  if c.defense_supply<=0 and c.defense_supply_stage<4 then penalty:=30; next_stage:=4;
+  elsif c.defense_supply<=15 and c.defense_supply_stage<3 then penalty:=15; next_stage:=3;
+  elsif c.defense_supply<=30 and c.defense_supply_stage<2 then penalty:=10; next_stage:=2;
+  elsif c.defense_supply<=50 and c.defense_supply_stage<1 then penalty:=10; next_stage:=1;
+  else penalty:=0; next_stage:=null; end if;
+  if next_stage is not null then
+    update fauxlore.siege_campaigns set defense_morale=greatest(0,defense_morale-penalty),defense_supply_stage=next_stage,updated_at=now() where id=target_siege;
+    insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message)
+      values(target_siege,c.month_index,'system','supply','Снабжение защиты ниже порога: БД −'||penalty);
+  end if;
+  if c.attack_supply<=0 and c.attack_supply_stage<4 then penalty:=30; next_stage:=4;
+  elsif c.attack_supply<=15 and c.attack_supply_stage<3 then penalty:=15; next_stage:=3;
+  elsif c.attack_supply<=30 and c.attack_supply_stage<2 then penalty:=10; next_stage:=2;
+  elsif c.attack_supply<=50 and c.attack_supply_stage<1 then penalty:=10; next_stage:=1;
+  else penalty:=0; next_stage:=null; end if;
+  if next_stage is not null then
+    update fauxlore.siege_campaigns set attack_morale=greatest(0,attack_morale-penalty),attack_supply_stage=next_stage,updated_at=now() where id=target_siege;
+    insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message)
+      values(target_siege,c.month_index,'system','supply','Снабжение атаки ниже порога: БД −'||penalty);
+  end if;
+end $$;
 
 
 --
@@ -16205,6 +16241,8 @@ CREATE TABLE fauxlore.siege_campaigns (
     start_month smallint DEFAULT 1 NOT NULL,
     climate text DEFAULT 'Умеренный'::text NOT NULL,
     assault_stage smallint DEFAULT 0 NOT NULL,
+    attack_supply_stage smallint DEFAULT 0 NOT NULL,
+    defense_supply_stage smallint DEFAULT 0 NOT NULL,
     CONSTRAINT siege_campaigns_assault_stage_check CHECK (((assault_stage >= 0) AND (assault_stage <= 3))),
     CONSTRAINT siege_campaigns_breaches_check CHECK (((breaches >= 0) AND (breaches <= 3))),
     CONSTRAINT siege_campaigns_fort_level_check CHECK (((fort_level >= 0) AND (fort_level <= 4))),
@@ -23833,6 +23871,13 @@ GRANT ALL ON FUNCTION fauxlore.siege_api(path text, method text, body jsonb, req
 
 
 --
+-- Name: FUNCTION siege_apply_supply_penalty(target_siege bigint); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.siege_apply_supply_penalty(target_siege bigint) FROM PUBLIC;
+
+
+--
 -- Name: FUNCTION siege_assault_api(path text, method text, body jsonb, request_id uuid); Type: ACL; Schema: fauxlore; Owner: -
 --
 
@@ -24783,5 +24828,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict bevXnkoNNWRJbhtTbY66kPRI3T07gG1mCPdPawIBhWjOfF0RD5OEJOr4vfd2T1c
+\unrestrict KMNcAiV9pz0th1OEMi6d2rexMEgLvD7mob0KwMldzGDb7UpfJtI6mFSvgiw0bj7
 

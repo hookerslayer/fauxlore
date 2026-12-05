@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict cnvTN6ILzfZBjaibZ7oFMzJ9O112nvj9XGS7VewiOuzl4MTxhbU2I9LGZ5qjK1M
+\restrict 1KrfkyrNV8woQMIpcmb7uKPwMpYLXdW92bU2Naoi8ObKtvRHLesA4oYUs9KpKzg
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8686,10 +8686,18 @@ begin
     if event_roll=10 then defense_delta:=defense_delta+5; end if;
     if event_roll=12 then attack_delta:=attack_delta-10; end if;
     if event_roll=14 then attack_delta:=attack_delta+10; end if;
-    if event_roll in (16,18,20,25) then
+    if event_roll=16 then
+      action_roll:=1+floor(random()*4)::integer;
+      if action_roll=1 then update fauxlore.siege_campaigns set attack_morale=greatest(0,attack_morale-5) where id=siege_id_value;
+      elsif action_roll=2 then update fauxlore.siege_campaigns set attack_supply=greatest(0,attack_supply-3) where id=siege_id_value;
+      elsif action_roll=3 then update fauxlore.siege_campaigns set undermine_target=0,undermine_progress=0 where id=siege_id_value;
+      else update fauxlore.siege_campaigns set defense_morale=least(100,defense_morale+5) where id=siege_id_value; end if;
+      insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message)
+        values(siege_id_value,approved_month,'system','event','Страшный сон коменданта: случайное действие '||action_roll);
+    elsif event_roll in (18,20,25) then
       insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message)
         values(siege_id_value,approved_month,'system','event',
-          case event_roll when 16 then 'Страшный сон коменданта' when 18 then 'Защитники могут совершить 2 действия' when 20 then 'Атакующие могут совершить 2 действия' else 'Ничего не произошло' end);
+          case event_roll when 18 then 'Защитники могут совершить 2 действия' when 20 then 'Атакующие могут совершить 2 действия' else 'Ничего не произошло' end);
     end if;
     update fauxlore.siege_campaigns set
       attack_morale=greatest(0,least(100,attack_morale+attack_delta-attack_loss)),
@@ -24488,5 +24496,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict cnvTN6ILzfZBjaibZ7oFMzJ9O112nvj9XGS7VewiOuzl4MTxhbU2I9LGZ5qjK1M
+\unrestrict 1KrfkyrNV8woQMIpcmb7uKPwMpYLXdW92bU2Naoi8ObKtvRHLesA4oYUs9KpKzg
 

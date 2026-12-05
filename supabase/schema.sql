@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict KMNcAiV9pz0th1OEMi6d2rexMEgLvD7mob0KwMldzGDb7UpfJtI6mFSvgiw0bj7
+\restrict BGql5I115tiW6JUSiV8I7CfAMnEt7kjylfpXKBtsoTP5WXKGaDUuescrxuTetVD
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8721,6 +8721,8 @@ begin
       where w.climate=campaign.climate and w.month_number=((campaign.start_month+approved_month-2)%12)+1;
     attack_delta:=attack_delta+coalesce(weather_attack,0); defense_delta:=defense_delta+coalesce(weather_defense,0);
     attack_loss:=attack_loss+coalesce(weather_attack_loss,0); defense_loss:=defense_loss+coalesce(weather_defense_loss,0);
+    attack_loss:=attack_loss+case campaign.attack_supply_stage when 1 then 1 when 2 then 1 when 3 then 2 when 4 then 3 else 0 end;
+    defense_loss:=defense_loss+case campaign.defense_supply_stage when 1 then 1 when 2 then 1 when 3 then 2 when 4 then 3 else 0 end;
     if event_roll=2 then attack_delta:=attack_delta-8; defense_delta:=defense_delta-4; end if;
     if event_roll=4 then defense_supply_delta:=defense_supply_delta+5; end if;
     if event_roll=6 then attack_supply_delta:=attack_supply_delta+5; end if;
@@ -24828,5 +24830,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict KMNcAiV9pz0th1OEMi6d2rexMEgLvD7mob0KwMldzGDb7UpfJtI6mFSvgiw0bj7
+\unrestrict BGql5I115tiW6JUSiV8I7CfAMnEt7kjylfpXKBtsoTP5WXKGaDUuescrxuTetVD
 

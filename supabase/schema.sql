@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict iBkQIQcPvC85q0CbaHWTkrcrCpJd9GY2sxfjbwk1ueNzZeUZt10LfqEQThG2NsA
+\restrict 7w3ZqeJgJygF4a0L1YTzN4fbe3bzjq7mUvr82Oh1DOv3ztb4bmZhCKJUjf4v1J3
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8563,10 +8563,12 @@ CREATE FUNCTION fauxlore.siege_action_cost(action_name text, fort_level integer)
     when action_name in ('Отравить источники воды') then 3::numeric
     when action_name in ('Ограбить местных') then 6::numeric
     when action_name='Децимация' then 6::numeric
+    when action_name='Заразить крепость' then 2::numeric when action_name='Санитарные меры' then 5::numeric
     when action_name in ('Выжигание окрестностей') then 8::numeric
     else 0::numeric end,
   case
     when action_name='Укрепить лагерь' then 5000::numeric
+    when action_name='Санитарные меры' then 1500::numeric
     when action_name='Начать подкоп' and coalesce(fort_level,0)>=3 then 6000::numeric
     when action_name='Начать подкоп' then 2000::numeric
     else 0::numeric end
@@ -8634,7 +8636,7 @@ begin
     if not found then raise sqlstate 'P0002' using message='Осада не найдена'; end if;
     if campaign.status<>'active' then raise sqlstate '22023' using message='Осада уже завершена'; end if;
     if body->>'side' not in ('attacker','defender') then raise sqlstate '22023' using message='Укажите сторону'; end if;
-    if body->>'side'='attacker' and coalesce(body->>'action','') not in ('Укрепить лагерь','Закопать ров','Пробить брешь','Выбить ворота','Начать подкоп','Зажечь стены','Отравить источники воды','Ограбить местных','Выжигание окрестностей','Децимация') then
+    if body->>'side'='attacker' and coalesce(body->>'action','') not in ('Укрепить лагерь','Закопать ров','Пробить брешь','Выбить ворота','Начать подкоп','Зажечь стены','Отравить источники воды','Ограбить местных','Выжигание окрестностей','Децимация','Заразить крепость','Санитарные меры') then
       raise sqlstate '22023' using message='Недопустимое действие атакующего'; end if;
     if body->>'side'='defender' and coalesce(body->>'action','') not in ('Совершить вылазку','Ночная вылазка','Контрподкоп','Усилить оборону') then
       raise sqlstate '22023' using message='Недопустимое действие защитника'; end if;
@@ -8748,6 +8750,22 @@ begin
       if campaign.attack_morale>=40 then raise sqlstate '22023' using message='Децимация доступна только при БД атаки ниже 40%'; end if;
       update fauxlore.siege_campaigns set attack_morale=least(100,attack_morale+15),updated_at=now() where id=siege_id_value;
       insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'decimation','Децимация: БД атаки +15');
+    elsif body->>'side'='attacker' and body->>'action'='Заразить крепость' then
+      if not exists(select 1 from fauxlore.siege_equipment where siege_id=siege_id_value and kind='trebuchet' and quantity>0) then
+        raise sqlstate '22023' using message='Для заражения нужен требушет'; end if;
+      action_roll:=1+floor(random()*100)::integer;
+      if action_roll>50 then
+        update fauxlore.siege_campaigns set defense_infected=true,defense_supply=greatest(0,defense_supply-10),updated_at=now() where id=siege_id_value;
+        insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'disease','Крепость заражена');
+      elsif action_roll<10 then
+        update fauxlore.siege_campaigns set attack_infected=true,attack_supply=greatest(0,attack_supply-10),updated_at=now() where id=siege_id_value;
+        insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'disease','Лагерь заражён');
+      else
+        insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'disease','Заражение не удалось: '||action_roll);
+      end if;
+    elsif body->>'side'='attacker' and body->>'action'='Санитарные меры' then
+      update fauxlore.siege_campaigns set attack_infected=false,attack_morale=greatest(0,attack_morale-3),updated_at=now() where id=siege_id_value;
+      insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'disease','Санитарные меры: заражение снято');
     end if;
     return fauxlore.siege_snapshot(siege_id_value);
   end if;
@@ -8777,6 +8795,8 @@ begin
     attack_loss:=attack_loss+coalesce(weather_attack_loss,0); defense_loss:=defense_loss+coalesce(weather_defense_loss,0);
     attack_loss:=attack_loss+case campaign.attack_supply_stage when 1 then 1 when 2 then 1 when 3 then 2 when 4 then 3 else 0 end;
     defense_loss:=defense_loss+case campaign.defense_supply_stage when 1 then 1 when 2 then 1 when 3 then 2 when 4 then 3 else 0 end;
+    if campaign.attack_infected then attack_loss:=attack_loss+1; end if;
+    if campaign.defense_infected then defense_loss:=defense_loss+1; end if;
     if event_roll=2 then attack_delta:=attack_delta-8; defense_delta:=defense_delta-4; end if;
     if event_roll=4 then defense_supply_delta:=defense_supply_delta+5; end if;
     if event_roll=6 then attack_supply_delta:=attack_supply_delta+5; end if;
@@ -16353,6 +16373,8 @@ CREATE TABLE fauxlore.siege_campaigns (
     defense_supply_stage smallint DEFAULT 0 NOT NULL,
     sortie_bonus smallint DEFAULT 0 NOT NULL,
     assault_bonus smallint DEFAULT 0 NOT NULL,
+    attack_infected boolean DEFAULT false NOT NULL,
+    defense_infected boolean DEFAULT false NOT NULL,
     CONSTRAINT siege_campaigns_assault_stage_check CHECK (((assault_stage >= 0) AND (assault_stage <= 3))),
     CONSTRAINT siege_campaigns_breaches_check CHECK (((breaches >= 0) AND (breaches <= 3))),
     CONSTRAINT siege_campaigns_fort_level_check CHECK (((fort_level >= 0) AND (fort_level <= 4))),
@@ -24938,5 +24960,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict iBkQIQcPvC85q0CbaHWTkrcrCpJd9GY2sxfjbwk1ueNzZeUZt10LfqEQThG2NsA
+\unrestrict 7w3ZqeJgJygF4a0L1YTzN4fbe3bzjq7mUvr82Oh1DOv3ztb4bmZhCKJUjf4v1J3
 

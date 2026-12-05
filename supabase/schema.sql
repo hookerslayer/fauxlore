@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict SqwfLquJuCmklVSEMH1U6D1cDMhqWFQfrfsdR3QCJfOG4iZ8usNmqIFcIaQmPUb
+\restrict bevXnkoNNWRJbhtTbY66kPRI3T07gG1mCPdPawIBhWjOfF0RD5OEJOr4vfd2T1c
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8895,6 +8895,11 @@ begin
     select siege_id_value,stage_value,'defender',c.name,(x->>'quantity')::integer,floor((x->>'quantity')::numeric*loss_pct/100)
     from jsonb_array_elements(campaign.defender_units) x
     left join fauxlore.military_unit_catalog c on c.id=coalesce((x->>'unit_id')::bigint,0);
+  if not success and stage_value>=2 then
+    update fauxlore.siege_equipment set quantity=greatest(0,quantity-1) where siege_id=siege_id_value and kind='ladders' and quantity>0;
+    insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message)
+      values(siege_id_value,campaign.month_index,actor.role,'equipment','Потеряны лестницы при провале штурма');
+  end if;
   insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message,payload)
     values(siege_id_value,campaign.month_index,actor.role,'assault_step',
       case when success and stage_value=3 then 'Штурм завершён: крепость взята'
@@ -24778,5 +24783,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict SqwfLquJuCmklVSEMH1U6D1cDMhqWFQfrfsdR3QCJfOG4iZ8usNmqIFcIaQmPUb
+\unrestrict bevXnkoNNWRJbhtTbY66kPRI3T07gG1mCPdPawIBhWjOfF0RD5OEJOr4vfd2T1c
 

@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict zkZEVEe2X3wCWonrKRmbgC8eXoOC5pfXedRoTe6PeSr7ZTYswQ1LPgk1VrTXkLp
+\restrict gdLzsnRznmkucL9iiodzuP0FqGL3aWDGYLkRBYhM5zHq0o54Jn3etq3SeLTOJG0
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8662,6 +8662,8 @@ begin
       on conflict(siege_id,siege_year,month_index) do update set
         attacker_action=coalesce(excluded.attacker_action,fauxlore.siege_months.attacker_action),
         defender_action=coalesce(excluded.defender_action,fauxlore.siege_months.defender_action);
+    insert into fauxlore.siege_actions(siege_id,siege_year,month_index,side,action,payload)
+      values(siege_id_value,campaign.siege_year,campaign.month_index,body->>'side',body->>'action',body);
     insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message,payload)
       values(siege_id_value,campaign.month_index,actor.role,body->>'side','Действие: '||coalesce(body->>'action','—'),body);
     if body->>'side'='attacker' and body->>'action'='Пробить брешь' then
@@ -8775,6 +8777,7 @@ begin
         where ctid=(select ctid from fauxlore.siege_equipment where siege_id=siege_id_value and damaged>0 limit 1);
       insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'equipment','Осадное орудие починено');
     elsif body->>'side'='attacker' and body->>'action'='Расплавить стену фаерболами' then
+      if campaign.mage_disabled then raise sqlstate '22023' using message='Маги уже поражены магической болезнью'; end if;
       select coalesce(sum(u.quantity*case when c.name='Чистокровный маг' then 5 when c.name='Чаромаг' then 1 else 0 end),0)::integer
         into engine_bonus
         from fauxlore.military_formations f join fauxlore.military_formation_units u on u.formation_id=f.id
@@ -8786,6 +8789,7 @@ begin
         update fauxlore.siege_campaigns set breaches=least(3,breaches+1),updated_at=now() where id=siege_id_value;
         insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'fireball','Стена расплавлена: брешь');
       elsif action_roll<=10 then
+        update fauxlore.siege_campaigns set mage_disabled=true where id=siege_id_value;
         insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'fireball','Маги пострадали от магической болезни');
       else
         insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'fireball','Фаерболы не расплавили стену: '||action_roll);
@@ -8881,6 +8885,30 @@ end $_$;
 
 
 --
+-- Name: siege_apply_step_losses(bigint, integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.siege_apply_step_losses(target_siege bigint, target_stage integer) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare c fauxlore.siege_campaigns; r record;
+begin
+  select * into c from fauxlore.siege_campaigns where id=target_siege;
+  if not found then return; end if;
+  for r in select side,unit_id,lost from fauxlore.siege_casualties where siege_id=target_siege and stage=target_stage and unit_id is not null loop
+    if r.side='defender' then
+      update fauxlore.garrison_units set quantity=greatest(0,quantity-r.lost) where province_id=c.province_id and unit_id=r.unit_id;
+    else
+      update fauxlore.military_formation_units u set quantity=greatest(0,u.quantity-r.lost)
+        from fauxlore.military_formations f
+        where u.formation_id=f.id and f.id=any(c.attacker_formation_ids) and u.unit_id=r.unit_id;
+    end if;
+  end loop;
+end $$;
+
+
+--
 -- Name: siege_apply_supply_penalty(bigint); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
@@ -8939,7 +8967,7 @@ begin
       and not exists(select 1 from fauxlore.siege_equipment e where e.siege_id=siege_id_value and e.kind='ladders' and e.quantity>0) then
     raise sqlstate '22023' using message='Для штурма через стены нужны лестницы';
   end if;
-  select coalesce(sum(u.quantity*fauxlore.unit_siege_power(c.name)),0) into attack_power
+  select coalesce(sum(u.quantity*case when c.domain='siege' or c.category in ('Артиллерия','Осада') then 0 else fauxlore.unit_siege_power(c.name) end),0) into attack_power
     from fauxlore.military_formations f
     join fauxlore.military_formation_units u on u.formation_id=f.id
     join fauxlore.military_unit_catalog c on c.id=u.unit_id
@@ -9023,13 +9051,13 @@ begin
     updated_at=now()
     where id=siege_id_value returning * into campaign;
   loss_pct:=case when stage_value=1 then 3 when stage_value=2 then 8 when success then 12 else 18 end;
-  insert into fauxlore.siege_casualties(siege_id,stage,side,unit_name,quantity,lost)
-    select siege_id_value,stage_value,'attacker',c.name,u.quantity,floor(u.quantity*loss_pct/100)
+  insert into fauxlore.siege_casualties(siege_id,stage,side,unit_id,unit_name,quantity,lost)
+    select siege_id_value,stage_value,'attacker',u.unit_id,c.name,u.quantity,floor(u.quantity*loss_pct/100)
     from fauxlore.military_formations f join fauxlore.military_formation_units u on u.formation_id=f.id
     join fauxlore.military_unit_catalog c on c.id=u.unit_id
     where f.id=any(campaign.attacker_formation_ids) and f.active;
-  insert into fauxlore.siege_casualties(siege_id,stage,side,unit_name,quantity,lost)
-    select siege_id_value,stage_value,'defender',c.name,(x->>'quantity')::integer,floor((x->>'quantity')::numeric*loss_pct/100)
+  insert into fauxlore.siege_casualties(siege_id,stage,side,unit_id,unit_name,quantity,lost)
+    select siege_id_value,stage_value,'defender',(x->>'unit_id')::bigint,c.name,(x->>'quantity')::integer,floor((x->>'quantity')::numeric*loss_pct/100)
     from jsonb_array_elements(campaign.defender_units) x
     left join fauxlore.military_unit_catalog c on c.id=coalesce((x->>'unit_id')::bigint,0);
   if not success and stage_value>=2 then
@@ -9038,6 +9066,7 @@ begin
     insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message)
       values(siege_id_value,campaign.month_index,actor.role,'equipment','Потеряны лестницы при провале штурма');
   end if;
+  perform fauxlore.siege_apply_step_losses(siege_id_value,stage_value);
   insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message,payload)
     values(siege_id_value,campaign.month_index,actor.role,'assault_step',
       case when success and stage_value=3 then 'Штурм завершён: крепость взята'
@@ -16356,6 +16385,37 @@ CREATE TABLE fauxlore.retired_state_tax_rates (
 
 
 --
+-- Name: siege_actions; Type: TABLE; Schema: fauxlore; Owner: -
+--
+
+CREATE TABLE fauxlore.siege_actions (
+    id bigint NOT NULL,
+    siege_id bigint NOT NULL,
+    siege_year smallint NOT NULL,
+    month_index smallint NOT NULL,
+    side text NOT NULL,
+    action text NOT NULL,
+    payload jsonb DEFAULT '{}'::jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT siege_actions_side_check CHECK ((side = ANY (ARRAY['attacker'::text, 'defender'::text])))
+);
+
+
+--
+-- Name: siege_actions_id_seq; Type: SEQUENCE; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE fauxlore.siege_actions ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME fauxlore.siege_actions_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
 -- Name: siege_campaigns; Type: TABLE; Schema: fauxlore; Owner: -
 --
 
@@ -16399,6 +16459,7 @@ CREATE TABLE fauxlore.siege_campaigns (
     assault_bonus smallint DEFAULT 0 NOT NULL,
     attack_infected boolean DEFAULT false NOT NULL,
     defense_infected boolean DEFAULT false NOT NULL,
+    mage_disabled boolean DEFAULT false NOT NULL,
     CONSTRAINT siege_campaigns_assault_stage_check CHECK (((assault_stage >= 0) AND (assault_stage <= 3))),
     CONSTRAINT siege_campaigns_breaches_check CHECK (((breaches >= 0) AND (breaches <= 3))),
     CONSTRAINT siege_campaigns_fort_level_check CHECK (((fort_level >= 0) AND (fort_level <= 4))),
@@ -16435,6 +16496,7 @@ CREATE TABLE fauxlore.siege_casualties (
     lost integer NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     stage smallint DEFAULT 0 NOT NULL,
+    unit_id bigint,
     CONSTRAINT siege_casualties_side_check CHECK ((side = ANY (ARRAY['attacker'::text, 'defender'::text])))
 );
 
@@ -18384,6 +18446,14 @@ ALTER TABLE ONLY fauxlore.retired_ephemeral_principles
 
 ALTER TABLE ONLY fauxlore.retired_province_belonging
     ADD CONSTRAINT retired_province_belonging_pkey PRIMARY KEY (province_id);
+
+
+--
+-- Name: siege_actions siege_actions_pkey; Type: CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.siege_actions
+    ADD CONSTRAINT siege_actions_pkey PRIMARY KEY (id);
 
 
 --
@@ -21374,6 +21444,14 @@ ALTER TABLE ONLY fauxlore.province_weather
 
 
 --
+-- Name: siege_actions siege_actions_siege_id_fkey; Type: FK CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.siege_actions
+    ADD CONSTRAINT siege_actions_siege_id_fkey FOREIGN KEY (siege_id) REFERENCES fauxlore.siege_campaigns(id) ON DELETE CASCADE;
+
+
+--
 -- Name: siege_campaigns siege_campaigns_province_id_fkey; Type: FK CONSTRAINT; Schema: fauxlore; Owner: -
 --
 
@@ -22426,6 +22504,12 @@ ALTER TABLE fauxlore.retired_province_belonging ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE fauxlore.retired_state_tax_rates ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: siege_actions; Type: ROW SECURITY; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE fauxlore.siege_actions ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: siege_campaigns; Type: ROW SECURITY; Schema: fauxlore; Owner: -
@@ -24028,6 +24112,13 @@ GRANT ALL ON FUNCTION fauxlore.siege_api(path text, method text, body jsonb, req
 
 
 --
+-- Name: FUNCTION siege_apply_step_losses(target_siege bigint, target_stage integer); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.siege_apply_step_losses(target_siege bigint, target_stage integer) FROM PUBLIC;
+
+
+--
 -- Name: FUNCTION siege_apply_supply_penalty(target_siege bigint); Type: ACL; Schema: fauxlore; Owner: -
 --
 
@@ -24985,5 +25076,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict zkZEVEe2X3wCWonrKRmbgC8eXoOC5pfXedRoTe6PeSr7ZTYswQ1LPgk1VrTXkLp
+\unrestrict gdLzsnRznmkucL9iiodzuP0FqGL3aWDGYLkRBYhM5zHq0o54Jn3etq3SeLTOJG0
 

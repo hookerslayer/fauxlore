@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict IaU8DcYfvCxJ08bmGYqvNlyAssE2tYKQhKNfG9jp53T2ISgqrg75QDDyB1q44iW
+\restrict AeyPFtaTwba5WmRMxDg9q0wiG5yrsrcm5dY6jGhMZh0ZrOlHrZ8KYpZRgKi3f25
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8605,6 +8605,10 @@ begin
     if not found then raise sqlstate 'P0002' using message='Осада не найдена'; end if;
     if campaign.status<>'active' then raise sqlstate '22023' using message='Осада уже завершена'; end if;
     if body->>'side' not in ('attacker','defender') then raise sqlstate '22023' using message='Укажите сторону'; end if;
+    if body->>'side'='attacker' and coalesce(body->>'action','') not in ('Укрепить лагерь','Закопать ров','Пробить брешь','Выбить ворота','Начать подкоп','Зажечь стены','Отравить источники воды','Ограбить местных','Выжигание окрестностей') then
+      raise sqlstate '22023' using message='Недопустимое действие атакующего'; end if;
+    if body->>'side'='defender' and coalesce(body->>'action','') not in ('Совершить вылазку','Ночная вылазка','Контрподкоп','Усилить оборону') then
+      raise sqlstate '22023' using message='Недопустимое действие защитника'; end if;
     insert into fauxlore.siege_months(siege_id,month_index,attacker_action,defender_action)
       values(siege_id_value,campaign.month_index,case when body->>'side'='attacker' then body->>'action' end,
         case when body->>'side'='defender' then body->>'action' end)
@@ -24329,5 +24333,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict IaU8DcYfvCxJ08bmGYqvNlyAssE2tYKQhKNfG9jp53T2ISgqrg75QDDyB1q44iW
+\unrestrict AeyPFtaTwba5WmRMxDg9q0wiG5yrsrcm5dY6jGhMZh0ZrOlHrZ8KYpZRgKi3f25
 

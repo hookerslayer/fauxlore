@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict FoVfoYXvcVXEFa6m9QKneqc2IOWC4M6hk2EE3Btx2cXs4y412GKI6r25Pm40j7Z
+\restrict IaU8DcYfvCxJ08bmGYqvNlyAssE2tYKQhKNfG9jp53T2ISgqrg75QDDyB1q44iW
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8663,6 +8663,52 @@ end $_$;
 
 
 --
+-- Name: siege_assault_api(text, text, jsonb, uuid); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.siege_assault_api(path text, method text, body jsonb, request_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $_$
+declare actor fauxlore.accounts; state_ids integer[]; siege_id_value bigint; campaign fauxlore.siege_campaigns;
+  attack_power numeric; defense_power numeric; roll_value integer; bonus integer; success boolean; loss numeric;
+begin
+  if path !~ '^(my|admin)/sieges/[0-9]+/assault$' or method<>'POST' then raise sqlstate 'P0002' using message='Метод API не найден'; end if;
+  actor:=fauxlore.current_account();
+  if actor.id is null then raise sqlstate '42501' using message='Войдите'; end if;
+  select coalesce(array_agg(state_id),'{}'::integer[]) into state_ids from fauxlore.account_states where account_id=actor.id and layer='states';
+  siege_id_value:=split_part(path,'/',3)::bigint;
+  select * into campaign from fauxlore.siege_campaigns where id=siege_id_value for update;
+  if not found then raise sqlstate 'P0002' using message='Осада не найдена'; end if;
+  if campaign.status<>'active' then raise sqlstate '22023' using message='Осада уже завершена'; end if;
+  if actor.role<>'admin' and not campaign.attacker_state_id=any(state_ids) then raise sqlstate '42501' using message='Штурм доступен атакующей стороне'; end if;
+  select coalesce(sum(u.quantity),0) into attack_power from fauxlore.military_formations f
+    join fauxlore.military_formation_units u on u.formation_id=f.id
+    where f.id=any(campaign.attacker_formation_ids) and f.active;
+  select coalesce(sum((x->>'quantity')::numeric),0) into defense_power
+    from jsonb_array_elements(campaign.defender_units) x;
+  if defense_power=0 then select coalesce(sum(quantity),0) into defense_power from fauxlore.garrison_units where province_id=campaign.province_id; end if;
+  roll_value:=1+floor(random()*100)::integer;
+  bonus:=campaign.breaches*10+case when campaign.gates_broken then 15 else 0 end
+    +case when attack_power>=defense_power*3 then 15 when attack_power>=defense_power*2 then 10 else 0 end
+    -case when attack_power<defense_power then 10 else 0 end;
+  success:=defense_power=0 or (roll_value+bonus)>=70;
+  loss:=greatest(5,least(30,round((case when success then 8 else 18 end)::numeric,2)));
+  update fauxlore.siege_campaigns set
+    status=case when success then 'captured' else 'active' end,
+    attack_morale=case when success then attack_morale else greatest(0,attack_morale-loss) end,
+    defense_morale=case when success then greatest(0,defense_morale-30) else greatest(0,defense_morale-10) end,
+    updated_at=now()
+  where id=siege_id_value returning * into campaign;
+  insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message,payload)
+    values(siege_id_value,campaign.month_index,actor.role,'assault',
+      case when success then 'Штурм успешен: крепость взята' else 'Штурм отбит' end,
+      jsonb_build_object('roll',roll_value,'bonus',bonus,'attack_power',attack_power,'defense_power',defense_power,'loss',loss,'success',success));
+  return fauxlore.siege_snapshot(siege_id_value);
+end $_$;
+
+
+--
 -- Name: siege_snapshot(bigint); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
@@ -12014,6 +12060,7 @@ if path ~ '^(my|admin)/states/[0-9]+/loans(/(borrow|[0-9]+/repay))?$' then retur
   elsif path ~ '^(my|admin)/states/[0-9]+/trade-overview$' then return fauxlore.trade_overview_api(path,method,body,request_id);
   elsif path ~ '^admin/provinces/[0-9]+/neutral-fortress$' then return fauxlore.neutral_fortress_api(path,method,body,request_id);
   elsif path='my/sieges' or path ~ '^(my|admin)/sieges/[0-9]+(/action|/approve)?$' then return fauxlore.siege_api(path,method,body,request_id);
+  elsif path ~ '^(my|admin)/sieges/[0-9]+/assault$' then return fauxlore.siege_assault_api(path,method,body,request_id);
   elsif path ~ '^(my|admin)/states/[0-9]+/tax-forecast$' then return fauxlore.state_tax_forecast_api(path,method,body,request_id);
   elsif path ~ '^(my|admin)/states/[0-9]+/resource-forecast$' then return fauxlore.state_resource_forecast_api(path,method,body,request_id);
   elsif path ~ '^(my|admin)/states/[0-9]+/trade-zone-share$' then return fauxlore.trade_zone_share_api(path,method,body,request_id);
@@ -23356,6 +23403,14 @@ GRANT ALL ON FUNCTION fauxlore.siege_api(path text, method text, body jsonb, req
 
 
 --
+-- Name: FUNCTION siege_assault_api(path text, method text, body jsonb, request_id uuid); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.siege_assault_api(path text, method text, body jsonb, request_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION fauxlore.siege_assault_api(path text, method text, body jsonb, request_id uuid) TO authenticated;
+
+
+--
 -- Name: FUNCTION siege_snapshot(target_siege bigint); Type: ACL; Schema: fauxlore; Owner: -
 --
 
@@ -24274,5 +24329,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict FoVfoYXvcVXEFa6m9QKneqc2IOWC4M6hk2EE3Btx2cXs4y412GKI6r25Pm40j7Z
+\unrestrict IaU8DcYfvCxJ08bmGYqvNlyAssE2tYKQhKNfG9jp53T2ISgqrg75QDDyB1q44iW
 

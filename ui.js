@@ -2502,6 +2502,7 @@ async function mountSiegePanel(content,marker){
       section.append(select,send);
     }
     if(isAdmin()&&siege.status==='active'){const approve=document.createElement('button');approve.type='button';approve.textContent='Утвердить месяц';approve.onclick=async()=>{approve.disabled=true;try{const updated=await api(`admin/sieges/${Number(siege.id)}/approve`,{method:'POST',body:'{}'});showStatus(`Ход утверждён: ${updated.status||''}`,4000);closeMarkerPopover();}catch(error){showStatus(error.message,6000);approve.disabled=false;}};section.append(approve);}
+    if(siege.status==='active'&&(isAdmin()||side==='attacker')){const assault=document.createElement('button');assault.type='button';assault.textContent='Штурм';assault.onclick=async()=>{if(!confirm('Начать штурм? Потери и исход будут рассчитаны сразу.'))return;assault.disabled=true;try{const updated=await api(`my/sieges/${Number(siege.id)}/assault`,{method:'POST',body:'{}'});showStatus(updated.status==='captured'?'Крепость взята штурмом':'Штурм отбит',5000);closeMarkerPopover();}catch(error){showStatus(error.message,6000);assault.disabled=false;}};section.append(assault);}
     const log=document.createElement('div');log.className='siege-log';for(const entry of (siege.log||[]).slice(-8)){const row=document.createElement('p');row.textContent=`М${entry.month_index}: ${entry.message}`;log.append(row);}section.append(log);content.append(section);
   }catch{}
 }

@@ -170,7 +170,7 @@ def build_state_snapshot(connection, state_id: int, view: str):
                                               (state_id,)).fetchone()[0]
         if view in ('trade', 'finance'):
             phase_started = time.perf_counter()
-            for suffix in ('trade-overview', 'trade-duty', 'estate-tax-rates'):
+            for suffix in ('trade-overview', 'trade-duty', 'estate-tax-rates', 'resource-forecast', 'tax-forecast'):
                 path = f'{prefix}/states/{state_id}/{suffix}'
                 routes[path] = _read(connection, path)
             timings['trade_details_ms'] = round((time.perf_counter() - phase_started) * 1000)

@@ -88,10 +88,18 @@ export async function handleProvinceProjection(request, {
         if (!sourceResponse.ok) throw new Error(`Private projection source: ${sourceResponse.status}`);
         const source = await sourceResponse.json();
         setEconomyConfig(source.economy_config);
+        const [serverResources, serverTax] = await Promise.all([
+          read(`${prefix}/states/${stateId}/resource-forecast`).catch(() => null),
+          read(`${prefix}/states/${stateId}/tax-forecast`).catch(() => null),
+        ]);
         const allProvinces = source.provinces || [];
         const owned = allProvinces.filter(province => province.kind === 'land' &&
           (Number(province.layers?.states?.id) === stateId || province.occupation === state.name));
-        const production = calculateStateProduction(owned, state.name, context);
+        const production = serverResources?.rows?.length
+          ? serverResources.rows.map(row => ({resource: row.resource, category: row.category,
+              production: Number(row.production) || 0, consumption: Number(row.consumption) || 0,
+              balance: Number(row.balance) || 0, available: Number(row.available) || 0}))
+          : calculateStateProduction(owned, state.name, context);
         const previousStatePrices = new Map((overview.resources || []).map(row => [row.resource_name, Number(row.dynamic_price)]));
         const previousZonePrices = new Map((overview.zones || []).map(zone =>
           [Number(zone.id), new Map((zone.resources || []).map(row => [row.resource_name, Number(row.dynamic_price)]))]));
@@ -106,25 +114,35 @@ export async function handleProvinceProjection(request, {
         const rates = Object.fromEntries((estateRates.groups || []).map(group => [group.estate, Number(group.rate)]));
         const buckets = ['Корона','Знать','Духовенство','Горожане','Крестьяне'];
         const taxForecast = {total: 0, buckets: Object.fromEntries(buckets.map(name => [name, 0]))};
-        const estateOrder = ['Знать','Духовенство','Горожане','Крестьяне'];
-        const authorityStatus = {Династия:['Ключевое','Значимое','Бесправное','Бесправное'],Магистрат:['Значимое','Ключевое','Ключевое','Бесправное'],Клир:['Бесправное','Ключевое','Бесправное','Бесправное'],Диктат:['Бесправное','Значимое','Бесправное','Бесправное'],Вече:['Бесправное','Значимое','Значимое','Ключевое']};
-        const economyStatus = {Крепостничество:['Ключевое','—','—','Бесправное'],Гильдии:['—','—','Ключевое','—'],Адмиралтейство:['—','—','Ключевое','—'],Корсарство:['—','—','Значимое','—'],Работорговля:['—','—','—','Бесправное']};
-        for (const province of owned) {
-          const ownerMatch = Number(province.layers?.states?.id) === stateId;
-          const layers = {...province.layers};
-          if (ownerMatch) layers.states = {...layers.states, estate_tax_rates: rates};
-          const adjusted = {...province, layers, ...(!ownerMatch ? {occupation_estate_tax_rates: rates} : {})};
-          const lines = calculateProvinceEstateTaxes(adjusted, state.name, context);
-          if (!lines) continue;
-          for (const [estate, line] of Object.entries(lines)) {
-            taxForecast.total += line.net;
-            const index = estateOrder.indexOf(estate);
-            const economic = economyStatus[context.principles?.economy]?.[index];
-            const status = economic && economic !== '—' ? economic : (authorityStatus[context.principles?.authority]?.[index] || '—');
-            const greed = Number(getEconomyConfig().estateTaxGreed?.[`${status}|${estate}`] ?? 0);
-            const center = Math.floor(line.net * (1 - greed));
-            taxForecast.buckets['Корона'] += center;
-            taxForecast.buckets[estate] += line.net - center;
+        if (serverTax?.estates?.length) {
+          for (const row of serverTax.estates) {
+            const name = row.estate;
+            if (!(name in taxForecast.buckets)) continue;
+            const amount = Number(row.amount) || 0;
+            taxForecast.buckets[name] += amount;
+            taxForecast.total += amount;
+          }
+        } else {
+          const estateOrder = ['Знать','Духовенство','Горожане','Крестьяне'];
+          const authorityStatus = {Династия:['Ключевое','Значимое','Бесправное','Бесправное'],Магистрат:['Значимое','Ключевое','Ключевое','Бесправное'],Клир:['Бесправное','Ключевое','Бесправное','Бесправное'],Диктат:['Бесправное','Значимое','Бесправное','Бесправное'],Вече:['Бесправное','Значимое','Значимое','Ключевое']};
+          const economyStatus = {Крепостничество:['Ключевое','—','—','Бесправное'],Гильдии:['—','—','Ключевое','—'],Адмиралтейство:['—','—','Ключевое','—'],Корсарство:['—','—','Значимое','—'],Работорговля:['—','—','—','Бесправное']};
+          for (const province of owned) {
+            const ownerMatch = Number(province.layers?.states?.id) === stateId;
+            const layers = {...province.layers};
+            if (ownerMatch) layers.states = {...layers.states, estate_tax_rates: rates};
+            const adjusted = {...province, layers, ...(!ownerMatch ? {occupation_estate_tax_rates: rates} : {})};
+            const lines = calculateProvinceEstateTaxes(adjusted, state.name, context);
+            if (!lines) continue;
+            for (const [estate, line] of Object.entries(lines)) {
+              taxForecast.total += line.net;
+              const index = estateOrder.indexOf(estate);
+              const economic = economyStatus[context.principles?.economy]?.[index];
+              const status = economic && economic !== '—' ? economic : (authorityStatus[context.principles?.authority]?.[index] || '—');
+              const greed = Number(getEconomyConfig().estateTaxGreed?.[`${status}|${estate}`] ?? 0);
+              const center = Math.floor(line.net * (1 - greed));
+              taxForecast.buckets['Корона'] += center;
+              taxForecast.buckets[estate] += line.net - center;
+            }
           }
         }
         taxForecast.total = Math.floor(taxForecast.total);

@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict hbDQo5wi3bPGlBln3esgphHlMA1PEmmWgrUc77QQJqTsObTl7XMDMQm6NftdiUP
+\restrict lKCGdHb6PE3Xxa8oA63tXe2hOoPTwOetI0d9CpePQ7g5zQdCypxiAW7fmAYNUXH
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8674,7 +8674,12 @@ begin
       action_roll:=1+floor(random()*100)::integer;
       if action_roll>50 then update fauxlore.siege_campaigns set gates_broken=true,updated_at=now() where id=siege_id_value;
         insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'gates','Ворота выбиты: '||action_roll);
-      else insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'gates','Ворота устояли: '||action_roll); end if;
+      else insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'gates','Ворота устояли: '||action_roll);
+        if action_roll<=10 then
+          update fauxlore.siege_equipment set quantity=greatest(0,quantity-1) where siege_id=siege_id_value and kind='ram' and quantity>0;
+          insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'equipment','Таран сломан при выбивании ворот');
+        end if;
+      end if;
     elsif body->>'side'='defender' and body->>'action'='Совершить вылазку' then
       action_roll:=1+floor(random()*100)::integer;
       if action_roll+campaign.sortie_bonus>=50 then update fauxlore.siege_campaigns set attack_morale=greatest(0,attack_morale-5),updated_at=now() where id=siege_id_value;
@@ -8959,6 +8964,7 @@ begin
     left join fauxlore.military_unit_catalog c on c.id=coalesce((x->>'unit_id')::bigint,0);
   if not success and stage_value>=2 then
     update fauxlore.siege_equipment set quantity=greatest(0,quantity-1) where siege_id=siege_id_value and kind='ladders' and quantity>0;
+    update fauxlore.siege_equipment set quantity=greatest(0,quantity-1) where siege_id=siege_id_value and kind='mantlets' and quantity>0;
     insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message)
       values(siege_id_value,campaign.month_index,actor.role,'equipment','Потеряны лестницы при провале штурма');
   end if;
@@ -24879,5 +24885,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict hbDQo5wi3bPGlBln3esgphHlMA1PEmmWgrUc77QQJqTsObTl7XMDMQm6NftdiUP
+\unrestrict lKCGdHb6PE3Xxa8oA63tXe2hOoPTwOetI0d9CpePQ7g5zQdCypxiAW7fmAYNUXH
 

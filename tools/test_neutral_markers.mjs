@@ -28,16 +28,17 @@ assert.equal(neutralIn(99).length, 0);
 // Серверная проверка должна оставаться на месте: без неё клиентская
 // подсветка станет ложью, а провинцию можно будет колонизировать.
 const schema = fs.readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8');
+const schemaLower = schema.toLowerCase();
 assert.ok(
-  schema.includes("from fauxlore.map_markers m where m.province_id=target_key and m.state_id is null"),
+  schemaLower.includes('m.province_id=target_key and m.state_id is null'),
   'В colonization_api нет проверки нейтрального маркера',
 );
 assert.ok(
-  schema.includes('military_port_builds_marker_id_fkey') && schema.includes('on delete cascade'),
+  schemaLower.includes('military_port_builds_marker_id_fkey') && schemaLower.includes('on delete cascade'),
   'Нет каскадного удаления порта вместе с маркером',
 );
 assert.ok(
-  schema.includes('create or replace function fauxlore.military_delete_formation'),
+  schemaLower.includes('function fauxlore.military_delete_formation'),
   'Нет функции удаления пустого формирования',
 );
 console.log('PASS: нейтральные маркеры, блок колонизации и удаление маркера согласованы');

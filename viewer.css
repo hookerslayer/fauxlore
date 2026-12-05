@@ -960,3 +960,7 @@ dialog.military-formation-dialog .modal-shell{height:auto;max-height:calc(100dvh
 @keyframes wall-cat-paw-fade{to{transform:translate(var(--x),-40px);opacity:0}}
 .wall-cat{transition:right 1.1s ease}
 .wall-cat.walk-left{right:96px}
+.trade-share-cell{min-width:158px;vertical-align:middle}
+.trade-share-cell input[type=range]{width:100px;max-width:42vw;vertical-align:middle;accent-color:#d6bf72}
+.trade-share-cell output{display:inline-block;min-width:38px;margin-left:6px;color:#d6bf72;font-variant-numeric:tabular-nums}
+@media(max-width:760px){.trade-share-cell{min-width:180px}.trade-share-cell input[type=range]{width:120px;max-width:46vw}}

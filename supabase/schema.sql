@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict jd8B7mMTV3mFPCjRBTciICAOMYdHzZ46lkFcczlt3jWQ2glbfi1aBiz3AaItPV3
+\restrict XDiAAjpNILz7KjXeA1HObO1Znn0gFYR1PMKAxdSqVIGJjdIkEDu9ShAXpMGpo5W
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -4253,13 +4253,13 @@ begin
       select s.id state_id,f.resource_name,f.production amount
       from fauxlore.map_categories s
       cross join lateral fauxlore.state_resource_forecast(s.id) f
-      where s.layer='states'
+      where s.layer='states' and f.production<>0
     ),
     consumed as (
       select s.id state_id,f.resource_name,f.consumption amount
       from fauxlore.map_categories s
       cross join lateral fauxlore.state_resource_forecast(s.id) f
-      where s.layer='states'
+      where s.layer='states' and f.consumption<>0
     ),
 contracts as (
     select party.state_id,ts.item_name resource_name,
@@ -23832,5 +23832,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict jd8B7mMTV3mFPCjRBTciICAOMYdHzZ46lkFcczlt3jWQ2glbfi1aBiz3AaItPV3
+\unrestrict XDiAAjpNILz7KjXeA1HObO1Znn0gFYR1PMKAxdSqVIGJjdIkEDu9ShAXpMGpo5W
 

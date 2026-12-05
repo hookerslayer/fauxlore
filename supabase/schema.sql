@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict I9RVb7cRLwDfMHKuc6IVl4XMXxtDVznKe7m0wROKwat9YhF6vdgJsyxbwb116sR
+\restrict ideyXAeGBF5PCZJBE0JCAh4m9bpj1sSAdcQIMNIGOTcegOv6ibU4QqJ3CaczvAL
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8852,6 +8852,50 @@ end $_$;
 
 
 --
+-- Name: siege_assault_step_api(text, text, jsonb, uuid); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.siege_assault_step_api(path text, method text, body jsonb, request_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $_$
+declare actor fauxlore.accounts; state_ids integer[]; campaign fauxlore.siege_campaigns; siege_id_value bigint;
+  stage_value integer; roll_value integer; bonus integer; success boolean;
+begin
+  if path !~ '^my/sieges/[0-9]+/assault-step$' or method<>'POST' then raise sqlstate 'P0002' using message='Метод API не найден'; end if;
+  actor:=fauxlore.current_account();
+  if actor.id is null then raise sqlstate '42501' using message='Войдите'; end if;
+  select coalesce(array_agg(state_id),'{}'::integer[]) into state_ids from fauxlore.account_states where account_id=actor.id and layer='states';
+  siege_id_value:=split_part(path,'/',3)::bigint;
+  select * into campaign from fauxlore.siege_campaigns where id=siege_id_value for update;
+  if not found then raise sqlstate 'P0002' using message='Осада не найдена'; end if;
+  if actor.role<>'admin' and not campaign.attacker_state_id=any(state_ids) then raise sqlstate '42501' using message='Нет доступа'; end if;
+  if campaign.status<>'active' then raise sqlstate '22023' using message='Осада уже завершена'; end if;
+  stage_value:=coalesce((body->>'stage')::integer,0);
+  if stage_value not between 1 and 3 then raise sqlstate '22023' using message='Этап штурма: 1–3'; end if;
+  if stage_value>campaign.assault_stage+1 then raise sqlstate '22023' using message='Этапы штурма проходятся по порядку'; end if;
+  roll_value:=1+floor(random()*100)::integer;
+  bonus:=case when stage_value=2 then campaign.breaches*10+case when campaign.gates_broken then 10 else 0 end
+    +case when exists(select 1 from fauxlore.siege_equipment e where e.siege_id=siege_id_value and e.kind='ladders' and e.quantity>0) then 5 else 0 end
+    when stage_value=3 then campaign.breaches*5+case when campaign.gates_broken then 10 else 0 end else 0 end;
+  success:=roll_value+bonus >= case stage_value when 1 then 40 when 2 then 55 else 60 end;
+  update fauxlore.siege_campaigns set
+    assault_stage=case when success then stage_value else greatest(0,stage_value-1) end,
+    attack_morale=case when success then attack_morale else greatest(0,attack_morale-5) end,
+    status=case when success and stage_value=3 then 'captured' else status end,
+    updated_at=now()
+    where id=siege_id_value returning * into campaign;
+  insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message,payload)
+    values(siege_id_value,campaign.month_index,actor.role,'assault_step',
+      case when success and stage_value=3 then 'Штурм завершён: крепость взята'
+        when success then 'Этап штурма '||stage_value||' пройден'
+        else 'Этап штурма '||stage_value||' провален' end,
+      jsonb_build_object('stage',stage_value,'roll',roll_value,'bonus',bonus,'success',success));
+  return fauxlore.siege_snapshot(siege_id_value);
+end $_$;
+
+
+--
 -- Name: siege_equipment_api(text, text, jsonb, uuid); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
@@ -8940,7 +8984,7 @@ CREATE FUNCTION fauxlore.siege_snapshot(target_siege bigint) RETURNS jsonb
     'fort_level',c.fort_level,'month_index',c.month_index,'siege_year',c.siege_year,'start_month',c.start_month,'climate',c.climate,
     'attack_morale',c.attack_morale,'defense_morale',c.defense_morale,
     'attack_supply',c.attack_supply,'defense_supply',c.defense_supply,
-    'breaches',c.breaches,'gates_broken',c.gates_broken,'status',c.status,
+    'breaches',c.breaches,'gates_broken',c.gates_broken,'status',c.status,'assault_stage',c.assault_stage,
     'reserved_prestige',c.reserved_prestige,'reserved_gold',c.reserved_gold,
     'spent_prestige',c.spent_prestige,'spent_gold',c.spent_gold,
     'attacker_actions_left',c.attacker_actions_left,'defender_actions_left',c.defender_actions_left,
@@ -12306,6 +12350,7 @@ if path ~ '^(my|admin)/states/[0-9]+/loans(/(borrow|[0-9]+/repay))?$' then retur
   elsif path ~ '^(my|admin)/sieges/[0-9]+/assault$' then return fauxlore.siege_assault_api(path,method,body,request_id);
   elsif path ~ '^my/sieges/[0-9]+/fund$' then return fauxlore.siege_fund_api(path,method,body,request_id);
   elsif path ~ '^my/sieges/[0-9]+/equipment$' then return fauxlore.siege_equipment_api(path,method,body,request_id);
+  elsif path ~ '^my/sieges/[0-9]+/assault-step$' then return fauxlore.siege_assault_step_api(path,method,body,request_id);
   elsif path ~ '^(my|admin)/states/[0-9]+/tax-forecast$' then return fauxlore.state_tax_forecast_api(path,method,body,request_id);
   elsif path ~ '^(my|admin)/states/[0-9]+/resource-forecast$' then return fauxlore.state_resource_forecast_api(path,method,body,request_id);
   elsif path ~ '^(my|admin)/states/[0-9]+/trade-zone-share$' then return fauxlore.trade_zone_share_api(path,method,body,request_id);
@@ -16144,6 +16189,8 @@ CREATE TABLE fauxlore.siege_campaigns (
     spent_gold numeric(14,2) DEFAULT 0 NOT NULL,
     start_month smallint DEFAULT 1 NOT NULL,
     climate text DEFAULT 'Умеренный'::text NOT NULL,
+    assault_stage smallint DEFAULT 0 NOT NULL,
+    CONSTRAINT siege_campaigns_assault_stage_check CHECK (((assault_stage >= 0) AND (assault_stage <= 3))),
     CONSTRAINT siege_campaigns_breaches_check CHECK (((breaches >= 0) AND (breaches <= 3))),
     CONSTRAINT siege_campaigns_fort_level_check CHECK (((fort_level >= 0) AND (fort_level <= 4))),
     CONSTRAINT siege_campaigns_month_index_check CHECK (((month_index >= 1) AND (month_index <= 12))),
@@ -23778,6 +23825,14 @@ GRANT ALL ON FUNCTION fauxlore.siege_assault_api(path text, method text, body js
 
 
 --
+-- Name: FUNCTION siege_assault_step_api(path text, method text, body jsonb, request_id uuid); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.siege_assault_step_api(path text, method text, body jsonb, request_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION fauxlore.siege_assault_step_api(path text, method text, body jsonb, request_id uuid) TO authenticated;
+
+
+--
 -- Name: FUNCTION siege_equipment_api(path text, method text, body jsonb, request_id uuid); Type: ACL; Schema: fauxlore; Owner: -
 --
 
@@ -24712,5 +24767,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict I9RVb7cRLwDfMHKuc6IVl4XMXxtDVznKe7m0wROKwat9YhF6vdgJsyxbwb116sR
+\unrestrict ideyXAeGBF5PCZJBE0JCAh4m9bpj1sSAdcQIMNIGOTcegOv6ibU4QqJ3CaczvAL
 

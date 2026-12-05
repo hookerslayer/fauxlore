@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict GhPwd8PbcXIbmM8TyqPJ7xKJ7VkrliknLzXZVzVhKCKapy9vehWZmMm3tmafdCv
+\restrict iBkQIQcPvC85q0CbaHWTkrcrCpJd9GY2sxfjbwk1ueNzZeUZt10LfqEQThG2NsA
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8562,6 +8562,7 @@ CREATE FUNCTION fauxlore.siege_action_cost(action_name text, fort_level integer)
     when action_name in ('Зажечь стены') then 2::numeric
     when action_name in ('Отравить источники воды') then 3::numeric
     when action_name in ('Ограбить местных') then 6::numeric
+    when action_name='Децимация' then 6::numeric
     when action_name in ('Выжигание окрестностей') then 8::numeric
     else 0::numeric end,
   case
@@ -8633,7 +8634,7 @@ begin
     if not found then raise sqlstate 'P0002' using message='Осада не найдена'; end if;
     if campaign.status<>'active' then raise sqlstate '22023' using message='Осада уже завершена'; end if;
     if body->>'side' not in ('attacker','defender') then raise sqlstate '22023' using message='Укажите сторону'; end if;
-    if body->>'side'='attacker' and coalesce(body->>'action','') not in ('Укрепить лагерь','Закопать ров','Пробить брешь','Выбить ворота','Начать подкоп','Зажечь стены','Отравить источники воды','Ограбить местных','Выжигание окрестностей') then
+    if body->>'side'='attacker' and coalesce(body->>'action','') not in ('Укрепить лагерь','Закопать ров','Пробить брешь','Выбить ворота','Начать подкоп','Зажечь стены','Отравить источники воды','Ограбить местных','Выжигание окрестностей','Децимация') then
       raise sqlstate '22023' using message='Недопустимое действие атакующего'; end if;
     if body->>'side'='defender' and coalesce(body->>'action','') not in ('Совершить вылазку','Ночная вылазка','Контрподкоп','Усилить оборону') then
       raise sqlstate '22023' using message='Недопустимое действие защитника'; end if;
@@ -8743,6 +8744,10 @@ begin
       update fauxlore.siege_campaigns set defense_supply=greatest(0,defense_supply-3),attack_supply=greatest(0,attack_supply-1),
         attack_morale=greatest(0,attack_morale-(1+floor(random()*10)::integer)),updated_at=now() where id=siege_id_value;
       insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'burn','Окрестности выжжены: снабжение защиты −3');
+    elsif body->>'side'='attacker' and body->>'action'='Децимация' then
+      if campaign.attack_morale>=40 then raise sqlstate '22023' using message='Децимация доступна только при БД атаки ниже 40%'; end if;
+      update fauxlore.siege_campaigns set attack_morale=least(100,attack_morale+15),updated_at=now() where id=siege_id_value;
+      insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'decimation','Децимация: БД атаки +15');
     end if;
     return fauxlore.siege_snapshot(siege_id_value);
   end if;
@@ -24933,5 +24938,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict GhPwd8PbcXIbmM8TyqPJ7xKJ7VkrliknLzXZVzVhKCKapy9vehWZmMm3tmafdCv
+\unrestrict iBkQIQcPvC85q0CbaHWTkrcrCpJd9GY2sxfjbwk1ueNzZeUZt10LfqEQThG2NsA
 

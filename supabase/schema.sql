@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict rrZizjzvGBmSdB6te7DrT1nYPqK4RFey8wa5RWpdNdZqJqwThvnB4B4XQrM2BTX
+\restrict E1VCj5fpagbrTKeX0DRQ72dnXtuNbkzdz2t93wTorC8xwbe8C7ITuvWahlBKjGk
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8610,6 +8610,10 @@ begin
       (select (value_json->>'year')::integer from fauxlore._settings where key='calendar'),
       (select (value_json->>'turn')::integer from fauxlore._settings where key='calendar'))
     returning id into siege_id_value;
+    update fauxlore.siege_campaigns c set start_month=coalesce(nullif((body->>'start_month')::smallint,0),1),
+      climate=coalesce((select mc.name from fauxlore.province_values pv join fauxlore.map_categories mc on mc.layer='climate' and mc.id=pv.category_id
+        where pv.province_id=province_key and pv.layer='climate'),'Умеренный')
+      where c.id=siege_id_value;
     insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,1,'system','create','Осада началась');
     return fauxlore.siege_snapshot(siege_id_value);
   end if;
@@ -8707,6 +8711,12 @@ begin
     defense_delta:=case when morale_roll<=10 then 10 when morale_roll<=20 then 5 when morale_roll<=30 then 3
       when morale_roll<=60 then 0 when morale_roll<=70 then -3 when morale_roll<=90 then -10 else -10 end;
     attack_loss:=0; defense_loss:=0; attack_supply_delta:=1; defense_supply_delta:=3;
+    if (select climate from fauxlore.siege_campaigns where id=siege_id_value)='Холодный'
+        and ((((select start_month from fauxlore.siege_campaigns where id=siege_id_value)+approved_month-2)%12)+1) in (11,12,1,2,3) then
+      attack_delta:=attack_delta-10; end if;
+    if (select climate from fauxlore.siege_campaigns where id=siege_id_value)='Тропический'
+        and ((((select start_month from fauxlore.siege_campaigns where id=siege_id_value)+approved_month-2)%12)+1) in (6,7,8,9) then
+      attack_delta:=attack_delta-10; end if;
     if event_roll=2 then attack_delta:=attack_delta-8; defense_delta:=defense_delta-4; end if;
     if event_roll=4 then defense_supply_delta:=defense_supply_delta+5; end if;
     if event_roll=6 then attack_supply_delta:=attack_supply_delta+5; end if;
@@ -8884,7 +8894,7 @@ CREATE FUNCTION fauxlore.siege_snapshot(target_siege bigint) RETURNS jsonb
   select jsonb_build_object(
     'id',c.id,'province_id',c.province_id,'marker_id',c.marker_id,
     'attacker_state_id',c.attacker_state_id,'defender_state_id',c.defender_state_id,
-    'fort_level',c.fort_level,'month_index',c.month_index,'siege_year',c.siege_year,
+    'fort_level',c.fort_level,'month_index',c.month_index,'siege_year',c.siege_year,'start_month',c.start_month,'climate',c.climate,
     'attack_morale',c.attack_morale,'defense_morale',c.defense_morale,
     'attack_supply',c.attack_supply,'defense_supply',c.defense_supply,
     'breaches',c.breaches,'gates_broken',c.gates_broken,'status',c.status,
@@ -16087,9 +16097,12 @@ CREATE TABLE fauxlore.siege_campaigns (
     reserved_gold numeric(14,2) DEFAULT 0 NOT NULL,
     spent_prestige numeric(14,2) DEFAULT 0 NOT NULL,
     spent_gold numeric(14,2) DEFAULT 0 NOT NULL,
+    start_month smallint DEFAULT 1 NOT NULL,
+    climate text DEFAULT 'Умеренный'::text NOT NULL,
     CONSTRAINT siege_campaigns_breaches_check CHECK (((breaches >= 0) AND (breaches <= 3))),
     CONSTRAINT siege_campaigns_fort_level_check CHECK (((fort_level >= 0) AND (fort_level <= 4))),
     CONSTRAINT siege_campaigns_month_index_check CHECK (((month_index >= 1) AND (month_index <= 12))),
+    CONSTRAINT siege_campaigns_start_month_check CHECK (((start_month >= 1) AND (start_month <= 12))),
     CONSTRAINT siege_campaigns_status_check CHECK ((status = ANY (ARRAY['active'::text, 'assault'::text, 'captured'::text, 'repelled'::text])))
 );
 
@@ -24588,5 +24601,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict rrZizjzvGBmSdB6te7DrT1nYPqK4RFey8wa5RWpdNdZqJqwThvnB4B4XQrM2BTX
+\unrestrict E1VCj5fpagbrTKeX0DRQ72dnXtuNbkzdz2t93wTorC8xwbe8C7ITuvWahlBKjGk
 

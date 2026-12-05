@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict bhGAMn9Qn5T5hLcqqDqql12IKknV9qD6xB8SQegQbkXLzoDLcBO0AR0CWqs8p9W
+\restrict zkZEVEe2X3wCWonrKRmbgC8eXoOC5pfXedRoTe6PeSr7ZTYswQ1LPgk1VrTXkLp
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8563,7 +8563,8 @@ CREATE FUNCTION fauxlore.siege_action_cost(action_name text, fort_level integer)
     when action_name in ('Отравить источники воды') then 3::numeric
     when action_name in ('Ограбить местных') then 6::numeric
     when action_name='Децимация' then 6::numeric
-    when action_name='Заразить крепость' then 2::numeric when action_name='Санитарные меры' then 5::numeric
+    when action_name='Заразить крепость' then 2::numeric
+    when action_name='Расплавить стену фаерболами' then 1::numeric when action_name='Санитарные меры' then 5::numeric
     when action_name in ('Выжигание окрестностей') then 8::numeric
     else 0::numeric end,
   case
@@ -8585,7 +8586,7 @@ CREATE FUNCTION fauxlore.siege_api(path text, method text, body jsonb, request_i
     SET search_path TO ''
     AS $_$
 declare actor fauxlore.accounts; state_ids integer[]; target_state integer; siege_id_value bigint; campaign fauxlore.siege_campaigns;
-  month_row fauxlore.siege_months; approved_year smallint; approved_month smallint; cost_prestige numeric; weather_attack numeric; weather_defense numeric; weather_attack_loss numeric; weather_defense_loss numeric; cost_gold numeric; action_roll integer; event_roll integer; morale_roll integer; attack_delta numeric; defense_delta numeric;
+  month_row fauxlore.siege_months; approved_year smallint; approved_month smallint; cost_prestige numeric; engine_bonus integer; weather_attack numeric; weather_defense numeric; weather_attack_loss numeric; weather_defense_loss numeric; cost_gold numeric; action_roll integer; event_roll integer; morale_roll integer; attack_delta numeric; defense_delta numeric;
   attack_loss numeric; defense_loss numeric; attack_supply_delta numeric; defense_supply_delta numeric; province_key integer;
 begin
   actor:=fauxlore.current_account();
@@ -8637,7 +8638,7 @@ begin
     if not found then raise sqlstate 'P0002' using message='Осада не найдена'; end if;
     if campaign.status<>'active' then raise sqlstate '22023' using message='Осада уже завершена'; end if;
     if body->>'side' not in ('attacker','defender') then raise sqlstate '22023' using message='Укажите сторону'; end if;
-    if body->>'side'='attacker' and coalesce(body->>'action','') not in ('Укрепить лагерь','Закопать ров','Пробить брешь','Выбить ворота','Начать подкоп','Зажечь стены','Отравить источники воды','Ограбить местных','Выжигание окрестностей','Децимация','Заразить крепость','Санитарные меры','Починить осадные орудия') then
+    if body->>'side'='attacker' and coalesce(body->>'action','') not in ('Укрепить лагерь','Закопать ров','Пробить брешь','Выбить ворота','Начать подкоп','Зажечь стены','Отравить источники воды','Ограбить местных','Выжигание окрестностей','Децимация','Заразить крепость','Санитарные меры','Починить осадные орудия','Расплавить стену фаерболами') then
       raise sqlstate '22023' using message='Недопустимое действие атакующего'; end if;
     if body->>'side'='defender' and coalesce(body->>'action','') not in ('Совершить вылазку','Ночная вылазка','Контрподкоп','Усилить оборону') then
       raise sqlstate '22023' using message='Недопустимое действие защитника'; end if;
@@ -8773,6 +8774,22 @@ begin
       update fauxlore.siege_equipment set quantity=quantity+1,damaged=damaged-1
         where ctid=(select ctid from fauxlore.siege_equipment where siege_id=siege_id_value and damaged>0 limit 1);
       insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'equipment','Осадное орудие починено');
+    elsif body->>'side'='attacker' and body->>'action'='Расплавить стену фаерболами' then
+      select coalesce(sum(u.quantity*case when c.name='Чистокровный маг' then 5 when c.name='Чаромаг' then 1 else 0 end),0)::integer
+        into engine_bonus
+        from fauxlore.military_formations f join fauxlore.military_formation_units u on u.formation_id=f.id
+        join fauxlore.military_unit_catalog c on c.id=u.unit_id
+        where f.id=any(campaign.attacker_formation_ids) and f.active;
+      if engine_bonus=0 then raise sqlstate '22023' using message='Нужны чистокровные маги или чаромаги'; end if;
+      action_roll:=1+floor(random()*100)::integer;
+      if action_roll+engine_bonus>=90 then
+        update fauxlore.siege_campaigns set breaches=least(3,breaches+1),updated_at=now() where id=siege_id_value;
+        insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'fireball','Стена расплавлена: брешь');
+      elsif action_roll<=10 then
+        insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'fireball','Маги пострадали от магической болезни');
+      else
+        insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'fireball','Фаерболы не расплавили стену: '||action_roll);
+      end if;
     end if;
     return fauxlore.siege_snapshot(siege_id_value);
   end if;
@@ -24968,5 +24985,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict bhGAMn9Qn5T5hLcqqDqql12IKknV9qD6xB8SQegQbkXLzoDLcBO0AR0CWqs8p9W
+\unrestrict zkZEVEe2X3wCWonrKRmbgC8eXoOC5pfXedRoTe6PeSr7ZTYswQ1LPgk1VrTXkLp
 

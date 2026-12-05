@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict lKCGdHb6PE3Xxa8oA63tXe2hOoPTwOetI0d9CpePQ7g5zQdCypxiAW7fmAYNUXH
+\restrict WzY1nwelxRmgbe8GyOMfzkxMMlZvDuCm947GYNgFTooJKWv0a99QSFjwcFeTPeB
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -9040,8 +9040,8 @@ begin
     if balance is null then raise sqlstate '22023' using message='Недостаточно ОП'; end if;
   end if;
   if gold_value>0 then
-    update fauxlore.state_treasuries set balance=balance-gold_value,updated_at=now()
-      where state_id=campaign.attacker_state_id and estate='Корона' and balance>=gold_value returning balance into balance;
+    update fauxlore.state_treasuries t set balance=t.balance-gold_value,updated_at=now()
+      where t.state_id=campaign.attacker_state_id and t.estate='Корона' and t.balance>=gold_value returning t.balance into balance;
     if balance is null then raise sqlstate '22023' using message='Недостаточно золота в Казне'; end if;
   end if;
   update fauxlore.siege_campaigns set reserved_prestige=reserved_prestige+prestige_value,reserved_gold=reserved_gold+gold_value,updated_at=now()
@@ -24885,5 +24885,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict lKCGdHb6PE3Xxa8oA63tXe2hOoPTwOetI0d9CpePQ7g5zQdCypxiAW7fmAYNUXH
+\unrestrict WzY1nwelxRmgbe8GyOMfzkxMMlZvDuCm947GYNgFTooJKWv0a99QSFjwcFeTPeB
 

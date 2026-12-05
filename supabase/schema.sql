@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict tVfgOKQMMCWAqAeRqg5qMPIYoH0wpzFiPM0QItfQd2g6B6KyFPghTFGrWBivX0U
+\restrict he1mBxuFQEvG8sNLESJH6R0c5aCPfWGHethMT5CdfoTqzWdNRRJ7UZkoxGrrspO
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8684,6 +8684,10 @@ begin
       action_roll:=1+floor(random()*100)::integer;
       if action_roll+campaign.sortie_bonus>=90 then
         update fauxlore.siege_campaigns set attack_morale=greatest(0,attack_morale-(1+floor(random()*15)::integer)),updated_at=now() where id=siege_id_value;
+        update fauxlore.siege_equipment set quantity=greatest(0,quantity-1)
+          where ctid=(select ctid from fauxlore.siege_equipment where siege_id=siege_id_value and kind in ('trebuchet','culverin','bombard') and quantity>0 limit 1);
+        insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message)
+          values(siege_id_value,campaign.month_index,actor.role,'equipment','Вылазка повредила осадное орудие');
         insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message) values(siege_id_value,campaign.month_index,actor.role,'sortie','Вылазка крайне успешна: '||action_roll);
       elsif action_roll+campaign.sortie_bonus>=80 then
         update fauxlore.siege_campaigns set attack_morale=greatest(0,attack_morale-(1+floor(random()*10)::integer)),updated_at=now() where id=siege_id_value;
@@ -24902,5 +24906,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict tVfgOKQMMCWAqAeRqg5qMPIYoH0wpzFiPM0QItfQd2g6B6KyFPghTFGrWBivX0U
+\unrestrict he1mBxuFQEvG8sNLESJH6R0c5aCPfWGHethMT5CdfoTqzWdNRRJ7UZkoxGrrspO
 

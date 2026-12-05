@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict EoS5LpTovs72iodmkfJyaOUyMPdgj6Snme5dUmZmWM7T6l0hlavmNzcuilM0waX
+\restrict 633BCjEV7TSDomIYk0Ww4E9O6h3BwFuQsXHJCe7ewFgcLLlXzzEPciuECvCE7yf
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8638,6 +8638,12 @@ begin
     if not found then raise sqlstate 'P0002' using message='Осада не найдена'; end if;
     if campaign.status<>'active' then raise sqlstate '22023' using message='Осада уже завершена'; end if;
     if body->>'side' not in ('attacker','defender') then raise sqlstate '22023' using message='Укажите сторону'; end if;
+    if actor.role<>'admin' and body->>'side'='attacker' and not campaign.attacker_state_id=any(state_ids) then
+      raise sqlstate '42501' using message='Нет доступа к стороне атакующего'; end if;
+    if actor.role<>'admin' and body->>'side'='defender' then
+      if campaign.defender_state_id is null or not campaign.defender_state_id=any(state_ids) then
+        raise sqlstate '42501' using message='Нет доступа к стороне защитника'; end if;
+    end if;
     if body->>'side'='attacker' and coalesce(body->>'action','') not in ('Укрепить лагерь','Закопать ров','Пробить брешь','Выбить ворота','Начать подкоп','Зажечь стены','Отравить источники воды','Ограбить местных','Выжигание окрестностей','Децимация','Заразить крепость','Санитарные меры','Починить осадные орудия','Расплавить стену фаерболами') then
       raise sqlstate '22023' using message='Недопустимое действие атакующего'; end if;
     if body->>'side'='defender' and coalesce(body->>'action','') not in ('Совершить вылазку','Ночная вылазка','Контрподкоп','Усилить оборону') then
@@ -9024,6 +9030,7 @@ begin
     defense_morale=case when success then greatest(0,defense_morale-30) else greatest(0,defense_morale-10) end,
     updated_at=now()
   where id=siege_id_value returning * into campaign;
+  if success then perform fauxlore.siege_capture(siege_id_value); end if;
   if success and campaign.reserved_prestige>0 then
     update fauxlore.state_profiles set prestige=prestige+floor(campaign.reserved_prestige*.5)
       where state_id=campaign.attacker_state_id;
@@ -9089,6 +9096,7 @@ begin
       values(siege_id_value,campaign.month_index,actor.role,'equipment','Потеряны лестницы при провале штурма');
   end if;
   perform fauxlore.siege_apply_step_losses(siege_id_value,stage_value);
+  if success and stage_value=3 then perform fauxlore.siege_capture(siege_id_value); end if;
   insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message,payload)
     values(siege_id_value,campaign.month_index,actor.role,'assault_step',
       case when success and stage_value=3 then 'Штурм завершён: крепость взята'
@@ -9124,6 +9132,30 @@ CREATE FUNCTION fauxlore.siege_breach_threshold(target_siege bigint) RETURNS num
     when exists(select 1 from fauxlore.siege_equipment where siege_id=target_siege and kind='culverin' and quantity>0) then 50
     else 70 end
 $$;
+
+
+--
+-- Name: siege_capture(bigint); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.siege_capture(target_siege bigint) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare c fauxlore.siege_campaigns;
+begin
+  select * into c from fauxlore.siege_campaigns where id=target_siege;
+  if not found then return; end if;
+  update fauxlore.map_markers set state_id=c.attacker_state_id where province_id=c.province_id;
+  delete from fauxlore.province_values pv using fauxlore.map_categories mc
+    where pv.category_id=mc.id and pv.province_id=c.province_id and mc.layer='states';
+  insert into fauxlore.province_values(province_id,layer,category_id)
+    select c.province_id,'states',mc.id from fauxlore.map_categories mc where mc.layer='states' and mc.id=c.attacker_state_id
+    on conflict do nothing;
+  update fauxlore.garrison_sites set state_id=c.attacker_state_id where province_id=c.province_id;
+  insert into fauxlore.siege_log(siege_id,month_index,actor,kind,message)
+    values(c.id,c.month_index,'system','capture','Крепость перешла атакующему');
+end $$;
 
 
 --
@@ -24198,6 +24230,13 @@ GRANT ALL ON FUNCTION fauxlore.siege_assault_step_api(path text, method text, bo
 
 
 --
+-- Name: FUNCTION siege_capture(target_siege bigint); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.siege_capture(target_siege bigint) FROM PUBLIC;
+
+
+--
 -- Name: FUNCTION siege_defender_engines_api(path text, method text, body jsonb, request_id uuid); Type: ACL; Schema: fauxlore; Owner: -
 --
 
@@ -25140,5 +25179,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict EoS5LpTovs72iodmkfJyaOUyMPdgj6Snme5dUmZmWM7T6l0hlavmNzcuilM0waX
+\unrestrict 633BCjEV7TSDomIYk0Ww4E9O6h3BwFuQsXHJCe7ewFgcLLlXzzEPciuECvCE7yf
 

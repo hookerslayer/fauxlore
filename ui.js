@@ -2201,20 +2201,6 @@ function addFortBuildButton(province,stateId,details,owned){
     }catch(error){showStatus(error.message,4000);}finally{button.disabled=false;}};
   const colonyButton=details.querySelector('[data-colonize-land]')||details.querySelector('[data-colonize-sea]');if(colonyButton)colonyButton.after(button);else details.prepend(button);
 }
-function seaColonizationReachable(provinceId,stateId){
-  const byId=new Map(allProvinces.map(province=>[Number(province.id),province]));
-  const targetSeas=new Set((provinceAdjacency?.[provinceId]||[]).map(Number).filter(id=>byId.get(id)?.kind==='sea'));
-  if(!targetSeas.size)return false;
-  const queue=[],visited=new Set();
-  for(const province of allProvinces){if(province.kind!=='land'||Number(province.layers?.states?.id)!==stateId)continue;
-    for(const next of provinceAdjacency?.[province.id]||[]){const id=Number(next);if(byId.get(id)?.kind==='sea'&&!visited.has(id)){visited.add(id);queue.push([id,1]);}}
-  }
-  for(let index=0;index<queue.length;index++){
-    const [id,depth]=queue[index];if(targetSeas.has(id))return true;if(depth>=40)continue;
-    for(const next of provinceAdjacency?.[id]||[]){const nextId=Number(next);if(byId.get(nextId)?.kind==='sea'&&!visited.has(nextId)){visited.add(nextId);queue.push([nextId,depth+1]);}}
-  }
-  return false;
-}
 window.addEventListener('map:fort-placement-cancelled',()=>{fortPlacementUI=null;});
 window.addEventListener('map:fort-location-selected',async event=>{const placement=fortPlacementUI;fortPlacementUI=null;if(!placement)return;
   try{await garrisonApi('build',placement.stateId,placement.provinceId,{kind:'fort',level:placement.level,x:Number(event.detail.x),y:Number(event.detail.y)});showStatus('Строительство крепости началось',3500);emit('map:refresh');window.dispatchEvent(new Event('state:resources-changed'));}
@@ -2240,7 +2226,6 @@ async function renderSelectedColonization(province,revision){
     if(revision!==selectionActionRevision||Number(selectedProvince?.id)!==Number(province.id)||!$('selection')||$('selection').hidden)return;
     const fleets=(military.formations||[]).filter(f=>f.domain==='naval'&&f.active&&f.leader_id&&(f.units||[]).reduce((sum,u)=>sum+Number(u.capacity||0)*Number(u.quantity||0),0)>=50&&!(f.units||[]).some(u=>Number(u.capacity)>0&&Number(u.quantity)>0&&u.locked));
     if(!fleets.length){const hint=document.createElement('p');hint.className='hint';hint.textContent='Для морской колонизации нужна активная свободная флотилия с адмиралом и вместимостью не менее 50 человек.';details.append(hint);return;}
-    if(!seaColonizationReachable(province.id,stateId)){const hint=document.createElement('p');hint.className='hint';hint.textContent='Не найден морской маршрут от вашего берега к этой провинции.';details.append(hint);return;}
     {const button=document.createElement('button');button.type='button';button.className='selection-open-data';button.dataset.colonizeSea='';button.textContent='Морская колонизация';button.onclick=()=>openColonizationDialog(province,stateId,military,true);details.insertBefore(button,details.querySelector('[data-colonize-land]')||details.querySelector('[data-build-fort]')||details.firstChild);
       if(!adjacent&&!mapMarkers.some(marker=>Number(marker.province_id)===Number(province.id)&&marker.type==='fortress'))addFortBuildButton(province,stateId,details,false);}
   }catch(error){showStatus(error.message,4000);}

@@ -211,7 +211,6 @@
 |---|---|
 | `docs/fauxlore.md` | **Действующие правила игры.** Публикуется на сайте |
 | `docs/ui_new.md` | **Действующие правила интерфейса** |
-| `docs/server-boundary.md` | Граница клиент/сервер; часть формулировок историческая (Supabase Edge Function) |
 | `docs/single_source_boundary.md` | Решение о едином источнике расчётов |
 | `docs/deployment_checklist.md` | Чек-лист миграции и выкладки |
 | `docs/resource_slots_and_province_types_plan.md`, `docs/phase2_execution_plan.md` | Планы выполненных этапов (история) |

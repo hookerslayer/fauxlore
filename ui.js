@@ -2251,35 +2251,57 @@ function openColonizationDialog(province,stateId,military,sea){
   const base=sea?2400:1200;
   const fleetOptions=(military.formations||[]).filter(f=>f.domain==='naval'&&f.active&&f.leader_id).map(f=>`<option value="${Number(f.id)}">${escape(f.name)} · ${escape((military.leaders||[]).find(l=>Number(l.id)===Number(f.leader_id))?.name||'Адмирал')} · вместимость ${(f.units||[]).reduce((sum,u)=>sum+Number(u.capacity||0)*Number(u.quantity||0),0).toLocaleString('ru-RU')}</option>`).join('');
   const selection=$('selection');selection.classList.add('colonization-open');$('colonization-inline')?.remove();
-  const inline=document.createElement('aside');inline.id='colonization-inline';inline.className='colonization-inline';inline.innerHTML=`<div class="colonization-inline-heading"><strong>${sea?'Морская колонизация':'Колонизация'}</strong><button type="button" class="colonization-inline-close" aria-label="Закрыть">×</button></div><form id="colonization-form" class="stack"><p>Цель: <strong>${escape(province.name)}</strong>. Минимум ${base.toLocaleString('ru-RU')} G и 50 рекрутов. Дополнительные 1 000 G и 100 рекрутов дают по +5 к броску, максимум +15 за каждый источник.</p>${sea?`<label class="field"><span>Флотилия с адмиралом</span><select name="fleet_id" required>${fleetOptions}</select></label><p class="hint" data-colony-route>Маршрут пока не выбран. Нажмите «Выбрать маршрут», затем кликайте морские провинции от собственного берега к цели.</p><button type="button" data-colony-route-start>Выбрать маршрут</button>`:''}<label class="field"><span>Золото</span><input name="gold" type="number" min="${base}" step="1" value="${base}" required></label><label class="field"><span>Рекруты</span><input name="recruits" type="number" min="50" max="${Math.max(50,Number(military.recruits||0))}" step="1" value="50" required></label><p class="hint" data-colony-preview></p><p class="hint">Базовый срок миссии — 4 хода с учётом текущего; модификаторы могут его изменить — фактический срок показан в расчёте ниже и в списке колоний. Базовое содержание — 1 000 G за последующий ход; итоговая сумма зависит от коррупции и преступности. Если в казне не хватает средств, миссия срывается, провинция снова становится нейтральной.</p><button type="submit" class="primary">Отправить миссию</button></form>`;
+  const inline=document.createElement('aside');inline.id='colonization-inline';inline.className='colonization-inline';inline.innerHTML=`<div class="colonization-inline-heading"><strong>${sea?'Морская колонизация':'Колонизация'}</strong><button type="button" class="colonization-inline-close" aria-label="Закрыть">×</button></div><form id="colonization-form" class="stack"><p>Цель: <strong>${escape(province.name)}</strong>. <span data-colony-min>Минимум ${base.toLocaleString('ru-RU')} G и 50 рекрутов</span>. Дополнительные 1 000 G и 100 рекрутов дают по +5 к броску, максимум +15 за каждый источник.</p>${sea?`<label class="field"><span>Флотилия с адмиралом</span><select name="fleet_id" required>${fleetOptions}</select></label><p class="hint" data-colony-route>Маршрут пока не выбран. Нажмите «Выбрать маршрут», затем кликайте морские провинции от собственного берега к цели.</p><button type="button" data-colony-route-start>Выбрать маршрут</button>`:''}<label class="field"><span>Золото</span><input name="gold" type="number" min="${base}" step="1" value="${base}" required></label><label class="field"><span>Рекруты</span><input name="recruits" type="number" min="50" max="${Math.max(50,Number(military.recruits||0))}" step="1" value="50" required></label><p class="hint" data-colony-preview></p><p class="hint">Базовый срок миссии — 4 хода с учётом текущего; модификаторы могут его изменить — фактический срок показан в расчёте ниже и в списке колоний. Базовое содержание — 1 000 G за последующий ход; итоговая сумма зависит от коррупции и преступности. Если в казне не хватает средств, миссия срывается, провинция снова становится нейтральной.</p><button type="submit" class="primary">Отправить миссию</button></form>`;
   selection.append(inline);
   const modifiersLabel=document.createElement('p');modifiersLabel.className='hint';modifiersLabel.setAttribute('aria-live','polite');
   inline.querySelector('[data-colony-preview]').before(modifiersLabel);
   inline.querySelector('.colonization-inline-close').onclick=()=>{colonizationDraft=null;selection.classList.remove('colonization-open');inline.remove();window.dispatchEvent(new CustomEvent('colonization:route-pick',{detail:{active:false}}));};
   const form=inline.querySelector('#colonization-form');
+  const goldInput=form.elements.gold;
+  let goldBase=base,goldTouched=false;
+  // Минимальную ставку считает сервер: модификаторы вроде «Металлы» (+20%) меняют базу.
+  const applyGoldBase=value=>{
+    const next=Math.floor(Number(value));
+    if(!Number.isFinite(next)||next<=0||next===goldBase)return;
+    goldBase=next;goldInput.min=String(next);
+    const hint=inline.querySelector('[data-colony-min]');
+    if(hint)hint.textContent=`Минимум ${next.toLocaleString('ru-RU')} G и 50 рекрутов`;
+    if(!goldTouched||Number(goldInput.value)<next)goldInput.value=String(next);
+  };
+  goldInput.addEventListener('input',()=>{goldTouched=true;});
   let previewTimer,previewRevision=0;
   const preview=()=>{
     clearTimeout(previewTimer);const revision=++previewRevision,draft=colonizationDraft,label=form.querySelector('[data-colony-preview]');
     if(!draft||draft.provinceId!==Number(province.id)||!form.isConnected)return;
     let fullPreviewReady=false;
-    const values={province_id:province.id,sea,gold:Number(form.elements.gold.value),recruits:Number(form.elements.recruits.value)};
+    const values={province_id:province.id,sea,gold:Number(goldInput.value),recruits:Number(form.elements.recruits.value)};
+    const runPreview=()=>{
+      if(sea&&!(draft.route.length&&(provinceAdjacency[draft.route.at(-1)]||[]).some(id=>Number(id)===Number(province.id)))){label.textContent='Завершите морской маршрут у цели, чтобы получить расчёт.';return;}
+      label.textContent='Проверяю условия миссии…';
+      previewTimer=setTimeout(async()=>{
+        try{
+          const result=await colonizationApi('preview',stateId,{province_id:province.id,sea,gold:Number(goldInput.value),recruits:Number(form.elements.recruits.value),fleet_id:Number(form.elements.fleet_id?.value)||null,route:[...draft.route]});
+          if(revision!==previewRevision||colonizationDraft!==draft||!form.isConnected)return;
+          fullPreviewReady=true;
+          const modifiers=result.modifiers||[];
+          modifiersLabel.textContent=`Модификаторы куба: ${modifiers.length?modifiers.map(item=>`${item.source}: ${Number(item.value)>0?'+':''}${Number(item.value)}`).join(' · '):'нет'}.`;
+          label.textContent=`Стоимость: ${Number(result.gold_cost??result.gold).toLocaleString('ru-RU')} G · рекруты: ${Number(result.recruits).toLocaleString('ru-RU')}${Number(result.duration)?` · срок: ${Number(result.duration)} ход.`:''}.`;
+        }catch(error){if(revision===previewRevision&&colonizationDraft===draft&&form.isConnected)label.textContent=error.message;}
+      },250);
+    };
+    // Сначала берём у сервера минимальную ставку, затем считаем полный предпросмотр.
     void colonizationApi('modifiers',stateId,values).then(result=>{
       if(fullPreviewReady||revision!==previewRevision||colonizationDraft!==draft||!form.isConnected)return;
+      result=result||{};
+      applyGoldBase(result.gold_base);
       const items=result.modifiers||[];
       modifiersLabel.textContent=`Модификаторы куба: ${items.length?items.map(item=>`${item.source}: ${Number(item.value)>0?'+':''}${Number(item.value)}`).join(' · '):'нет'}${sea?' · штраф маршрута определяется после выбора маршрута':''}.`;
-    }).catch(error=>{if(!fullPreviewReady&&revision===previewRevision&&colonizationDraft===draft&&form.isConnected)modifiersLabel.textContent=error.message;});
-    if(sea&&!(draft.route.length&&(provinceAdjacency[draft.route.at(-1)]||[]).some(id=>Number(id)===Number(province.id)))){label.textContent='Завершите морской маршрут у цели, чтобы получить расчёт.';return;}
-    label.textContent='Проверяю условия миссии…';
-    previewTimer=setTimeout(async()=>{
-      try{
-        const result=await colonizationApi('preview',stateId,{province_id:province.id,sea,gold:Number(form.elements.gold.value),recruits:Number(form.elements.recruits.value),fleet_id:Number(form.elements.fleet_id?.value)||null,route:[...draft.route]});
-        if(revision!==previewRevision||colonizationDraft!==draft||!form.isConnected)return;
-        fullPreviewReady=true;
-        const modifiers=result.modifiers||[];
-        modifiersLabel.textContent=`Модификаторы куба: ${modifiers.length?modifiers.map(item=>`${item.source}: ${Number(item.value)>0?'+':''}${Number(item.value)}`).join(' · '):'нет'}.`;
-        label.textContent=`Стоимость: ${Number(result.gold_cost??result.gold).toLocaleString('ru-RU')} G · рекруты: ${Number(result.recruits).toLocaleString('ru-RU')}${Number(result.duration)?` · срок: ${Number(result.duration)} ход.`:''}.`;
-      }catch(error){if(revision===previewRevision&&colonizationDraft===draft&&form.isConnected)label.textContent=error.message;}
-    },250);
+      runPreview();
+    }).catch(error=>{
+      if(fullPreviewReady||revision!==previewRevision||colonizationDraft!==draft||!form.isConnected)return;
+      modifiersLabel.textContent=error.message;
+      runPreview();
+    });
   };
   colonizationDraft.refreshPreview=preview;
   form.elements.fleet_id?.addEventListener('change',()=>{colonizationDraft.fleetId=Number(form.elements.fleet_id.value);preview();});

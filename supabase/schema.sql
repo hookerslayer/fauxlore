@@ -438,7 +438,13 @@ declare actor fauxlore.accounts; state_key integer; province_key integer; defini
 begin
   actor:=fauxlore.current_account();
   if coalesce(actor.role,'')<>'admin' then
-    if not exists(select 1 from fauxlore.judge_assignments where judge_id=actor.id) then raise sqlstate '42501' using message='Нет прав судьи'; end if;
+    if not exists(select 1 from fauxlore.judge_assignments where judge_id=actor.id) then
+      if action='snapshot' then
+        return jsonb_build_object('states','[]'::jsonb,'ports','[]'::jsonb,'groups','[]'::jsonb,
+          'provinces','[]'::jsonb,'definitions','[]'::jsonb,'assigned','[]'::jsonb);
+      end if;
+      raise sqlstate '42501' using message='Нет прав судьи';
+    end if;
     if action in ('assign','resource_assign') and not fauxlore.judge_can_review(actor.id,nullif(payload->>'state_id','')::integer) then raise sqlstate '42501' using message='Нет доступа к государству'; end if;
     if action='delete' and not exists(select 1 from fauxlore.admin_modifier_assignments a where a.id=(payload->>'modifier_id')::bigint and fauxlore.judge_can_review(actor.id,a.state_id)) then raise sqlstate '42501' using message='Нет доступа к модификатору'; end if;
   end if;
@@ -2684,7 +2690,9 @@ begin
       raise sqlstate '22023' using message='Проверьте сумму и число рекрутов'; end if;
     gold_bonus:=least(15,greatest(0,((gold_value-gold_base)/1000)*5));
     recruit_bonus:=least(15,greatest(0,((recruits_value-50)/100)*5));
-    return jsonb_build_object('modifiers',fauxlore.colonization_dice_modifiers(state_key,target_key,gold_bonus,recruit_bonus,0));
+    return jsonb_build_object('modifiers',fauxlore.colonization_dice_modifiers(state_key,target_key,gold_bonus,recruit_bonus,0),
+      'gold_base',gold_base,'gold_cost',floor(gold_base*fauxlore.state_cost_multiplier(state_key)),
+      'recruits_min',50,'sea',sea_value);
   end if;
   if action='snapshot' then
     return jsonb_build_object(

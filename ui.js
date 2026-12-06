@@ -257,7 +257,9 @@ function layoutPanels(){
   // Anchor to the corner. Only lift the card on narrow screens if it would
   // physically intersect the scale bar; desktop always uses 12px at both edges.
   card.style.bottom='12px';card.style.width='';
-  if(!card.hidden){
+  // Открытая форма колонизации/завоевания занимает широкую панель и сама
+  // перекрывает шкалу; сжимать её под шкалу нельзя — форма обрежется.
+  if(!card.hidden&&!card.classList.contains('colonization-open')){
     const c=card.getBoundingClientRect(),s=scale.getBoundingClientRect();
     if(c.right+8>s.left&&c.left<s.right){
       const room=s.left-24;

@@ -545,6 +545,7 @@ body{background:var(--ui-canvas)}
 .colonization-inline .field{gap:3px}
 .colonization-inline .field input,.colonization-inline .field select{min-height:32px;padding:6px 8px}
 .colonization-inline button{width:fit-content;max-width:100%}
+.selection.colonization-open~#map-scale{visibility:hidden}
 @media(max-width:760px){.selection.colonization-open{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto;max-width:460px;max-height:calc(100dvh - 24px)}.selection.colonization-open>header{grid-column:1}.selection.colonization-open>#selection-title{grid-column:1;grid-row:2}.selection.colonization-open>#selection-details{grid-column:1;grid-row:3;max-height:22dvh}.colonization-inline{grid-column:1;grid-row:4;border-left:0;border-top:1px solid var(--ui-border);max-height:32dvh;padding:10px 12px}}
 .page-content .state-subtabs{flex-wrap:nowrap;overflow-x:auto;border-bottom:1px solid var(--ui-border)}
 .page-content .state-subtabs button{min-height:40px;padding:8px 12px;font-size:13px;white-space:nowrap}

@@ -499,7 +499,7 @@ begin
           'id',c.id,'name',c.name,'form',sp.government_name,
           'race',(select rc.name from fauxlore.map_categories rc where rc.layer='races' and rc.id=sp.official_race_id),
           'religion',(select rel.name from fauxlore.map_categories rel where rel.layer='religions' and rel.id=sp.official_religion_id),
-          'treasury',(select coalesce(sum(t.balance),0) from fauxlore.state_treasuries t where t.state_id=c.id and t.estate='Корона'))
+          'treasury',(select coalesce(sum(t.balance),0) from fauxlore.state_treasuries t where t.state_id=c.id and t.estate='Корона'),'prestige',(select coalesce(sp.prestige,0) from fauxlore.state_profiles sp where sp.state_id=c.id))
         order by c.name)
         from fauxlore.map_categories c left join fauxlore.state_profiles sp on sp.state_id=c.id
         where c.layer='states' and (actor.role='admin' or fauxlore.judge_can_review(actor.id,c.id))),'[]'::jsonb),
@@ -4553,22 +4553,32 @@ CREATE FUNCTION fauxlore.garrison_site_upkeep(province_key integer) RETURNS nume
     SET search_path TO ''
     AS $$
 with site as (
-  select g.*,coalesce(g.state_id,owner.category_id) as modifier_state
+  select g.*,
+    p.province_type,
+    coalesce(g.state_id,owner.category_id) as modifier_state,
+    (select coalesce(sum(u.quantity),0) from fauxlore.garrison_units u where u.province_id=g.province_id) as garrison_units,
+    fauxlore.garrison_capacity(g.province_id) as capacity
   from fauxlore.garrison_sites g
+  join fauxlore.provinces p on p.id=g.province_id
   left join fauxlore.province_values owner on owner.province_id=g.province_id and owner.layer='states'
   where g.province_id=province_key
 ), base as (
   select coalesce((select sum(round(u.quantity*c.upkeep*.4,2)) from fauxlore.garrison_units u
       join fauxlore.military_unit_catalog c on c.id=u.unit_id where u.province_id=s.province_id),0) as troop_cost,
-    greatest(0,(case s.fort_level when 1 then 100 when 2 then 200 when 3 then 300 when 4 then 400 else 0 end)
-      -case when s.free_fort then 300 else 0 end)
-    +greatest(0,(case s.wall_level when 1 then 300 when 2 then 500 when 3 then 700 else 0 end)
-      -case when s.free_wall then 300 else 0 end) as fort_cost,
+    greatest(0,(case s.fort_level when 1 then 200 when 2 then 400 when 3 then 600 when 4 then 800 else 0 end)
+      -case when s.free_fort then 600 else 0 end)
+    +greatest(0,(case s.wall_level when 1 then 600 when 2 then 1000 when 3 then 1400 else 0 end)
+      -case when s.free_wall then 600 else 0 end) as fort_cost,
+    case
+      when s.province_type in ('Городская','Столичная') then 1
+      when s.capacity>0 and s.garrison_units>=s.capacity*0.3 then 1
+      else 1.5
+    end as garrison_factor,
     s.modifier_state,s.province_id from site s
 )
 select floor(greatest(0,base.troop_cost)*(1+fauxlore.state_permanent_modifier_total(
     base.modifier_state,array['garrison_upkeep'],base.province_id,null))*fauxlore.state_cost_multiplier(base.modifier_state))
-  +floor(greatest(0,base.fort_cost)*(1+fauxlore.state_permanent_modifier_total(
+  +floor(greatest(0,base.fort_cost)*base.garrison_factor*(1+fauxlore.state_permanent_modifier_total(
     base.modifier_state,array['fortification_upkeep'],base.province_id,null))*fauxlore.state_cost_multiplier(base.modifier_state))
 from base
 $$;
@@ -7042,7 +7052,7 @@ CREATE FUNCTION fauxlore.port_upkeep(target_state integer) RETURNS numeric
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO ''
     AS $$
- select coalesce(sum(floor(200*fauxlore.state_cost_multiplier(target_state)*greatest(0,1+fauxlore.state_permanent_modifier_total(target_state,array['port_upkeep'],null,null)+coalesce((select sum(a.value) from fauxlore.admin_modifier_assignments a cross join fauxlore.game_calendar g where a.state_id=target_state and a.modifier_key='port_upkeep' and a.target_scope='marker' and a.target_marker_id=m.id and (a.expires_year is null or (g.year*10000+g.turn)<(a.expires_year*10000+a.expires_turn))),0)))),0)
+ select coalesce(sum(floor(400*fauxlore.state_cost_multiplier(target_state)*greatest(0,1+fauxlore.state_permanent_modifier_total(target_state,array['port_upkeep'],null,null)+coalesce((select sum(a.value) from fauxlore.admin_modifier_assignments a cross join fauxlore.game_calendar g where a.state_id=target_state and a.modifier_key='port_upkeep' and a.target_scope='marker' and a.target_marker_id=m.id and (a.expires_year is null or (g.year*10000+g.turn)<(a.expires_year*10000+a.expires_turn))),0)))),0)
  from fauxlore.map_markers m left join fauxlore.military_port_builds b on b.marker_id=m.id
  where m.type='port' and coalesce(m.state_id,b.state_id)=target_state
 $$;
@@ -12031,7 +12041,7 @@ begin
   if action='list' then
     return coalesce((select jsonb_agg(jsonb_build_object('id',p.id,'can_edit',coalesce(actor.role='admin' and p.account_id=actor.id,false),'can_verdict',case when actor.role='admin' then true else exists(select 1 from fauxlore.judge_assignments j where j.judge_id=actor.id and j.player_id=p.account_id and j.judge_id<>j.player_id and exists(select 1 from fauxlore.account_states current_state where current_state.account_id=p.account_id and fauxlore.judge_can_review(actor.id,current_state.state_id))) end,'body',p.body,'rich_body',p.rich_body,'images',case when payload->>'defer_media'='true' then '[]'::jsonb else p.images end,'needs_verdict',p.needs_verdict,'created_at',p.created_at,
       'author',a.nickname,'avatar',case when payload->>'defer_media'='true' and action='list' then null else case when a.avatar_base64 is not null and a.avatar_type is not null then 'data:'||a.avatar_type||';base64,'||a.avatar_base64 else null end end,
-      'role',a.role,'state',coalesce(s.name,p.state_name),'likes',(select count(*) from fauxlore.wall_reactions r where r.post_id=p.id and r.reaction='like'),
+      'role',a.role,'state',coalesce(s.name,p.state_name),'judge',coalesce((select string_agg(j.nickname,', ' order by j.nickname) from fauxlore.judge_assignments ja join fauxlore.accounts j on j.id=ja.judge_id where ja.player_id=p.account_id),(select ad.nickname from fauxlore.accounts ad where ad.role='admin' order by ad.id limit 1)),'judge_is_admin',not exists(select 1 from fauxlore.judge_assignments ja where ja.player_id=p.account_id),'likes',(select count(*) from fauxlore.wall_reactions r where r.post_id=p.id and r.reaction='like'),
       'dislikes',(select count(*) from fauxlore.wall_reactions r where r.post_id=p.id and r.reaction='dislike'),
       'my_reaction',(select r.reaction from fauxlore.wall_reactions r where r.post_id=p.id and r.account_id=actor.id),
       'comments',coalesce((select jsonb_agg(jsonb_build_object('id',c.id,'can_edit',coalesce(actor.role='admin' and c.account_id=actor.id,false),'body',c.body,'created_at',c.created_at,'author',ca.nickname,'avatar',case when payload->>'defer_media'='true' and action='list' then null else case when ca.avatar_base64 is not null and ca.avatar_type is not null then 'data:'||ca.avatar_type||';base64,'||ca.avatar_base64 else null end end,'role',ca.role,'state',cs.name,
@@ -13103,7 +13113,7 @@ if action='snapshot' then
   control_modifier:=fauxlore.state_permanent_modifier_total(sid,array['control_modifier_pp'],NULL,NULL);
   local_control_modifiers:=EXISTS(SELECT 1 FROM jsonb_array_elements(fauxlore.state_permanent_modifiers(sid)) modifier WHERE modifier->>'key'='control_modifier_pp' AND (modifier->>'target_province_id' IS NOT NULL OR coalesce(modifier->>'scope','')<>'Государство'));
   return jsonb_build_object(
-   'state_id',sid,'is_admin',is_admin,'port_build_cost',floor(10000*fauxlore.state_cost_multiplier(sid)),'port_upkeep_per_turn',floor(200*fauxlore.state_cost_multiplier(sid)),
+   'state_id',sid,'is_admin',is_admin,'port_build_cost',floor(10000*fauxlore.state_cost_multiplier(sid)),'port_upkeep_per_turn',floor(400*fauxlore.state_cost_multiplier(sid)),
    'upkeep_breakdown',fauxlore.military_upkeep_summary(sid),'leader_prestige_cost',fauxlore.leader_prestige_cost(sid),'leader_hire_cost',floor(2500*greatest(1,
     (select count(*) from fauxlore.military_leaders where state_id=sid and status in ('active','wounded','captured'))
     -greatest(1,2+floor(coalesce((indicator_snapshot->>'population')::numeric,0)/1000000)::integer+

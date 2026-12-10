@@ -204,7 +204,7 @@
 `test_*.mjs` — проверки модулей и релиза, в том числе `test_modifier_groups.mjs`
 (группы и порядок модификаторов); `test_site_build.py`,
 `test_province_mask.py` — Python-проверки; `test_colonization_cost_base.sql` —
-минимальная ставка колонизации; `test_garrison_upkeep_wall_judge.sql` — содержание
+минимальная ставка колонизации; `test_assimilation_status_recalc.sql` — пересчёт ассимиляции при смене статуса; `test_garrison_upkeep_wall_judge.sql` — содержание
 укреплений и портов, надбавка за недозаполненный гарнизон, Судья в постах Стены и
 престиж в снимке модификаторов.
 

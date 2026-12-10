@@ -7226,13 +7226,16 @@ CREATE FUNCTION fauxlore.process_province_assimilation() RETURNS integer
     SET search_path TO ''
     AS $$
 declare province_row record; group_kind text; source_id integer; target_id integer;
-  status_value text; remaining integer; stored_target integer; changed integer:=0; touched boolean:=false; old_modifier integer; desired_modifier integer; adjusted_remaining integer;
+  status_value text; remaining integer; stored_target integer; changed integer:=0; touched boolean:=false;
+  old_modifier integer; desired_modifier integer; adjusted_remaining integer;
+  duration_applied integer; current_duration integer;
 begin
   for province_row in
     select p.id,p.occupation,owner.category_id state_id,sp.official_race_id,sp.official_religion_id,
       race.category_id race_id,religion.category_id religion_id,
-      p.race_assimilation_turns,p.race_assimilation_target_id,
-      p.religion_assimilation_turns,p.religion_assimilation_target_id,p.race_assimilation_modifier_applied,p.religion_assimilation_modifier_applied
+      p.race_assimilation_turns,p.race_assimilation_target_id,p.race_assimilation_duration_applied,
+      p.religion_assimilation_turns,p.religion_assimilation_target_id,p.religion_assimilation_duration_applied,
+      p.race_assimilation_modifier_applied,p.religion_assimilation_modifier_applied
     from fauxlore.provinces p
     join fauxlore.province_values owner on owner.province_id=p.id and owner.layer='states'
     join fauxlore.state_profiles sp on sp.state_id=owner.category_id
@@ -7245,18 +7248,20 @@ begin
     foreach group_kind in array array['race','religion'] loop
       if group_kind='race' then
         source_id:=province_row.race_id;target_id:=province_row.official_race_id;
-        remaining:=province_row.race_assimilation_turns;stored_target:=province_row.race_assimilation_target_id;old_modifier:=province_row.race_assimilation_modifier_applied;
+        remaining:=province_row.race_assimilation_turns;stored_target:=province_row.race_assimilation_target_id;
+        old_modifier:=province_row.race_assimilation_modifier_applied;duration_applied:=province_row.race_assimilation_duration_applied;
       else
         source_id:=province_row.religion_id;target_id:=province_row.official_religion_id;
-        remaining:=province_row.religion_assimilation_turns;stored_target:=province_row.religion_assimilation_target_id;old_modifier:=province_row.religion_assimilation_modifier_applied;
+        remaining:=province_row.religion_assimilation_turns;stored_target:=province_row.religion_assimilation_target_id;
+        old_modifier:=province_row.religion_assimilation_modifier_applied;duration_applied:=province_row.religion_assimilation_duration_applied;
       end if;
       if source_id is null or target_id is null then continue; end if;
       if source_id=target_id then
-        if remaining is not null or stored_target is not null then
+        if remaining is not null or stored_target is not null or duration_applied is not null then
           if group_kind='race' then
-            update fauxlore.provinces set race_assimilation_turns=null,race_assimilation_target_id=null where id=province_row.id;
+            update fauxlore.provinces set race_assimilation_turns=null,race_assimilation_target_id=null,race_assimilation_duration_applied=null where id=province_row.id;
           else
-            update fauxlore.provinces set religion_assimilation_turns=null,religion_assimilation_target_id=null where id=province_row.id;
+            update fauxlore.provinces set religion_assimilation_turns=null,religion_assimilation_target_id=null,religion_assimilation_duration_applied=null where id=province_row.id;
           end if;
           touched:=true;
         end if;
@@ -7264,34 +7269,45 @@ begin
       end if;
       -- Occupation suspends the owner's assimilation rather than advancing it.
       if province_row.occupation is not null then continue; end if;
+      select coalesce(gp.status,'Невмешательство') into status_value
+      from fauxlore.state_profiles sp
+      left join fauxlore.state_group_politics gp on gp.state_id=sp.state_id
+        and gp.group_type=group_kind and gp.group_key=source_id::text
+      where sp.state_id=province_row.state_id;
+      current_duration:=fauxlore.assimilation_duration(coalesce(status_value,'Невмешательство'));
       if remaining is null or stored_target is distinct from target_id then
-        select coalesce(gp.status,'Невмешательство') into status_value
-        from fauxlore.state_profiles sp
-        left join fauxlore.state_group_politics gp on gp.state_id=sp.state_id
-          and gp.group_type=group_kind and gp.group_key=source_id::text
-        where sp.state_id=province_row.state_id;
-        remaining:=fauxlore.assimilation_duration(coalesce(status_value,'Невмешательство'));old_modifier:=0;
+        remaining:=current_duration;duration_applied:=current_duration;old_modifier:=0;
+      elsif duration_applied is distinct from current_duration then
+        -- Смена статуса: засчитываем прошедшие ходы и сдвигаем остаток.
+        remaining:=greatest(1,least(300,remaining+current_duration-coalesce(duration_applied,current_duration)));
+        duration_applied:=current_duration;
       end if;
       desired_modifier:=round(fauxlore.state_permanent_modifier_total(province_row.state_id,array[case group_kind when 'race' then 'race_assimilation_turns' else 'religion_assimilation_turns' end],province_row.id,null))::integer;
       adjusted_remaining:=greatest(1,least(300,remaining+desired_modifier-old_modifier));
       old_modifier:=old_modifier+adjusted_remaining-remaining;remaining:=adjusted_remaining;
       if group_kind='race' and old_modifier is distinct from province_row.race_assimilation_modifier_applied then
-        update fauxlore.provinces set race_assimilation_modifier_applied=old_modifier where id=province_row.id;
+        update fauxlore.provinces set race_assimilation_modifier_applied=old_modifier,race_assimilation_duration_applied=duration_applied where id=province_row.id;
       elsif group_kind='religion' and old_modifier is distinct from province_row.religion_assimilation_modifier_applied then
-        update fauxlore.provinces set religion_assimilation_modifier_applied=old_modifier where id=province_row.id;
+        update fauxlore.provinces set religion_assimilation_modifier_applied=old_modifier,religion_assimilation_duration_applied=duration_applied where id=province_row.id;
       end if;
       if remaining<=1 then
         update fauxlore.province_values set category_id=target_id
         where province_id=province_row.id and layer=case group_kind when 'race' then 'races' else 'religions' end
           and category_id=source_id;
         if found then changed:=changed+1; end if;
+        if group_kind='race' then
+          update fauxlore.provinces set race_assimilation_turns=null,race_assimilation_target_id=null,race_assimilation_duration_applied=null where id=province_row.id;
+        else
+          update fauxlore.provinces set religion_assimilation_turns=null,religion_assimilation_target_id=null,religion_assimilation_duration_applied=null where id=province_row.id;
+        end if;
+        touched:=true;
       elsif group_kind='race' then
         update fauxlore.provinces set race_assimilation_turns=remaining-1,
-          race_assimilation_target_id=target_id where id=province_row.id;
+          race_assimilation_target_id=target_id,race_assimilation_duration_applied=duration_applied where id=province_row.id;
         touched:=true;
       else
         update fauxlore.provinces set religion_assimilation_turns=remaining-1,
-          religion_assimilation_target_id=target_id where id=province_row.id;
+          religion_assimilation_target_id=target_id,religion_assimilation_duration_applied=duration_applied where id=province_row.id;
         touched:=true;
       end if;
     end loop;
@@ -7367,6 +7383,8 @@ CREATE TABLE fauxlore.provinces (
     development_fraction numeric(8,2) DEFAULT 0 NOT NULL,
     race_assimilation_modifier_applied integer DEFAULT 0 NOT NULL,
     religion_assimilation_modifier_applied integer DEFAULT 0 NOT NULL,
+    race_assimilation_duration_applied integer,
+    religion_assimilation_duration_applied integer,
     relief text,
     landform text,
     soil text,
@@ -8439,8 +8457,10 @@ begin
   if race_turns>0 and (race_id is null or race_id=official_race) then raise sqlstate '22023' using message='В этой провинции нет расы для ассимиляции'; end if;
   if religion_turns>0 and (religion_id is null or religion_id=official_religion) then raise sqlstate '22023' using message='В этой провинции нет религии для ассимиляции'; end if;
   update fauxlore.provinces set
-    race_assimilation_turns=nullif(race_turns,0),race_assimilation_target_id=case when race_turns>0 then official_race else null end,race_assimilation_modifier_applied=0,
-    religion_assimilation_turns=nullif(religion_turns,0),religion_assimilation_target_id=case when religion_turns>0 then official_religion else null end,religion_assimilation_modifier_applied=0
+    race_assimilation_turns=nullif(race_turns,0),race_assimilation_target_id=case when race_turns>0 then official_race else null end,
+    race_assimilation_modifier_applied=0,race_assimilation_duration_applied=null,
+    religion_assimilation_turns=nullif(religion_turns,0),religion_assimilation_target_id=case when religion_turns>0 then official_religion else null end,
+    religion_assimilation_modifier_applied=0,religion_assimilation_duration_applied=null
   where id=province_id returning * into province_row;
   return to_jsonb(province_row);
 end

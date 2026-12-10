@@ -7897,17 +7897,44 @@ $$;
 -- Name: registration_api(text, text, jsonb, uuid); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.registration_api(path text, method text, body jsonb, request_id uuid) RETURNS jsonb
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO ''
-    AS $_$
+CREATE FUNCTION fauxlore.plural_provinces(n integer)
+ RETURNS text
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO ''
+AS $$
+  select case when n%10=1 and n%100<>11 then 'провинцию'
+              when n%10 in (2,3,4) and n%100 not in (12,13,14) then 'провинции'
+              else 'провинций' end
+$$;
+
+CREATE FUNCTION fauxlore.registration_settings()
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $$
+  select jsonb_build_object(
+    'province_limit',greatest(1,least(100,coalesce((select (value_json->>'province_limit')::integer from fauxlore._settings where key='registration'),15))),
+    'treasury',coalesce((select (value_json->>'treasury')::numeric from fauxlore._settings where key='registration'),15000),
+    'prestige',coalesce((select (value_json->>'prestige')::numeric from fauxlore._settings where key='registration'),10))
+$$;
+
+CREATE FUNCTION fauxlore.registration_api(path text, method text, body jsonb, request_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $$
 declare a fauxlore.accounts; result jsonb; app fauxlore.state_applications; app_id bigint;
   state_value integer; state_name text; race_value integer; religion_value integer;
   province_value integer; province_item fauxlore.provinces; image_data text; image_bytes bytea;
   form_value text; status_value text; reason_value text; notification_value bigint;
-  distinct_count integer; previous fauxlore.operations; fingerprint text;
+  distinct_count integer; previous fauxlore.operations; fingerprint text; settings jsonb; limit_value integer;
 begin
   a:=fauxlore.current_account();
+  settings:=fauxlore.registration_settings();
+  limit_value:=greatest(1,least(100,(settings->>'province_limit')::integer));
   if method='GET' and path='my/applications' then
     select coalesce(jsonb_agg(to_jsonb(x) order by x.created_at desc),'[]'::jsonb) into result
       from (select id,status,state_name,state_color,principles,ruler_name,ruler_gender,ruler_title,ruler_age,
@@ -7925,6 +7952,11 @@ begin
       select sa.*,ac.nickname as applicant_nickname,ac.email as applicant_email
       from fauxlore.state_applications sa join fauxlore.accounts ac on ac.id=sa.account_id
       where sa.status='На рассмотрении') x),'[]'::jsonb);
+  end if;
+  if method='GET' and path='registration/settings' then return settings; end if;
+  if method='GET' and path='admin/registration/settings' then
+    if a.role<>'admin' then raise sqlstate '42501' using message='Нужна роль администратора'; end if;
+    return settings;
   end if;
   if request_id is null then raise sqlstate '22023' using message='Нужен идентификатор команды'; end if;
   fingerprint:=md5(jsonb_build_array(method,path,body)::text);
@@ -7955,21 +7987,21 @@ begin
     if not exists(select 1 from fauxlore.map_categories where layer='races' and id=race_value) or
        not exists(select 1 from fauxlore.map_categories where layer='religions' and id=religion_value) then
       raise sqlstate '22023' using message='Официальная раса или религия не найдена'; end if;
-    if jsonb_typeof(body->'province_ids') is distinct from 'array' or jsonb_array_length(body->'province_ids')<>10 then
-      raise sqlstate '22023' using message='Выберите ровно десять провинций'; end if;
+    if jsonb_typeof(body->'province_ids') is distinct from 'array' or jsonb_array_length(body->'province_ids')<>limit_value then
+      raise sqlstate '22023' using message='Выберите '||limit_value||' '||fauxlore.plural_provinces(limit_value); end if;
     select count(distinct v::integer) into distinct_count from jsonb_array_elements_text(body->'province_ids') e(v);
-    if distinct_count<>10 then raise sqlstate '22023' using message='Провинции не должны повторяться'; end if;
+    if distinct_count<>limit_value then raise sqlstate '22023' using message='Провинции не должны повторяться'; end if;
     province_value:=(body->>'capital_province_id')::integer;
     if not province_value=any(array(select v::integer from jsonb_array_elements_text(body->'province_ids') e(v))) then
-      raise sqlstate '22023' using message='Столица должна находиться в одной из десяти выбранных провинций'; end if;
+      raise sqlstate '22023' using message='Столица должна находиться в одной из выбранных провинций'; end if;
     if jsonb_typeof(body->'capital_x') is distinct from 'number' or jsonb_typeof(body->'capital_y') is distinct from 'number' then
       raise sqlstate '22023' using message='Укажите точку столицы на карте'; end if;
     if fauxlore.military_province_mask_id((body->>'capital_x')::double precision,(body->>'capital_y')::double precision) is distinct from province_value then
       raise sqlstate '22023' using message='Точка столицы должна находиться внутри выбранной провинции'; end if;
     perform 1 from fauxlore.provinces where id=any(array(select v::integer from jsonb_array_elements_text(body->'province_ids') e(v))) order by id for update;
-    if (select count(*) from fauxlore.provinces p where p.id=any(array(select v::integer from jsonb_array_elements_text(body->'province_ids') e(v))) and p.kind='land')<>10 then
+    if (select count(*) from fauxlore.provinces p where p.id=any(array(select v::integer from jsonb_array_elements_text(body->'province_ids') e(v))) and p.kind='land')<>limit_value then
       raise sqlstate '22023' using message='Выбирать можно только сухопутные провинции'; end if;
-    if (select count(*) from fauxlore.province_values v where v.province_id=any(array(select x::integer from jsonb_array_elements_text(body->'province_ids') e(x))) and v.layer='trade')<>10 then
+    if (select count(*) from fauxlore.province_values v where v.province_id=any(array(select x::integer from jsonb_array_elements_text(body->'province_ids') e(x))) and v.layer='trade')<>limit_value then
       raise sqlstate '22023' using message='У каждой выбранной провинции должна быть назначена торговая зона'; end if;
     if exists(select 1 from fauxlore.province_values v where v.province_id=any(array(select x::integer from jsonb_array_elements_text(body->'province_ids') e(x))) and v.layer='states') or
        exists(select 1 from fauxlore.application_provinces ap where ap.province_id=any(array(select x::integer from jsonb_array_elements_text(body->'province_ids') e(x)))) then
@@ -8023,7 +8055,7 @@ begin
       insert into fauxlore.state_profiles(state_id,is_npc,principles,government_name,official_race_id,official_religion_id,
         created_by,emblem_base64,emblem_type,ruler_name,ruler_gender,ruler_title,ruler_age,state_history,capital_province_id,capital_name,treasury,prestige,recruits)
         values(state_value,false,app.principles,form_value,app.race_id,app.religion_id,a.id,app.emblem_base64,app.emblem_type,
-          app.ruler_name,app.ruler_gender,app.ruler_title,app.ruler_age,app.history,app.capital_province_id,app.capital_name,15000,10,0);
+          app.ruler_name,app.ruler_gender,app.ruler_title,app.ruler_age,app.history,app.capital_province_id,app.capital_name,(settings->>'treasury')::numeric,(settings->>'prestige')::numeric,0);
       insert into fauxlore.account_states(account_id,layer,state_id) values(app.account_id,'states',state_value);
       insert into fauxlore.province_values(province_id,layer,category_id) select unnest(app.province_ids),'states',state_value;
       insert into fauxlore.province_values(province_id,layer,category_id) values(app.capital_province_id,'races',app.race_id)
@@ -8039,42 +8071,33 @@ begin
       update fauxlore.state_applications set status=status_value,state_id=state_value,reviewed_by=a.id,reviewed_at=now() where id=app.id;
       delete from fauxlore.application_provinces where application_id=app.id;
       insert into fauxlore.notifications(account_id,kind,title,message,application_id)
-        values(app.account_id,'application_accepted','Анкета принята','Создано государство «'||app.state_name||'». Казна: 15 000 G, престиж: 10 ОП. Начальный резерв рекрутов заполнен до текущего лимита.',app.id);
+        values(app.account_id,'application_accepted','Анкета принята','Создано государство «'||app.state_name||'». Казна: '||(settings->>'treasury')||' G, престиж: '||(settings->>'prestige')||' ОП. Начальный резерв рекрутов заполнен до текущего лимита.',app.id);
       result:=jsonb_build_object('id',app.id,'status',status_value,'state_id',state_value,'state_name',state_name,'form_name',form_value,
-        'treasury',15000,'prestige',10,'recruits',(select recruits from fauxlore.state_profiles where state_id=state_value),'recruit_limit',(fauxlore.state_recruitment(state_value)->>'recruit_limit')::integer);
+        'treasury',(settings->>'treasury')::numeric,'prestige',(settings->>'prestige')::numeric,'recruits',(select recruits from fauxlore.state_profiles where state_id=state_value),'recruit_limit',(fauxlore.state_recruitment(state_value)->>'recruit_limit')::integer);
       update fauxlore._settings set value_json=to_jsonb((value_json#>>'{}')::bigint+1) where key='data_revision';
     end if;
-  else raise sqlstate 'P0002' using message='Метод API анкет не найден';
+  elsif method='PATCH' and path='admin/registration/settings' then
+    if a.role<>'admin' then raise sqlstate '42501' using message='Нужна роль администратора'; end if;
+    perform pg_advisory_xact_lock(hashtextextended('fauxlore:registration-settings',0));
+    if jsonb_typeof(body) is distinct from 'object' or body-array['province_limit','treasury','prestige']<>'{}'::jsonb then
+      raise sqlstate '22023' using message='Неизвестные поля настроек регистрации'; end if;
+    if jsonb_typeof(body->'province_limit') is distinct from 'number' or jsonb_typeof(body->'treasury') is distinct from 'number'
+       or jsonb_typeof(body->'prestige') is distinct from 'number' then
+      raise sqlstate '22023' using message='Все значения должны быть числами'; end if;
+    if (body->>'province_limit')::numeric<>trunc((body->>'province_limit')::numeric) or (body->>'province_limit')::numeric not between 1 and 100 then
+      raise sqlstate '22023' using message='Количество провинций — целое число от 1 до 100'; end if;
+    if (body->>'treasury')::numeric<0 or (body->>'treasury')::numeric>1000000000 then
+      raise sqlstate '22023' using message='Стартовая казна должна быть от 0 до 1 000 000 000'; end if;
+    if (body->>'prestige')::numeric<0 or (body->>'prestige')::numeric>1000000 then
+      raise sqlstate '22023' using message='Стартовый престиж должен быть от 0 до 1 000 000'; end if;
+    settings:=jsonb_build_object('province_limit',(body->>'province_limit')::integer,'treasury',(body->>'treasury')::numeric,'prestige',(body->>'prestige')::numeric);
+    update fauxlore._settings set value_json=settings where key='registration';
+    if not found then insert into fauxlore._settings(key,value_json) values('registration',settings); end if;
+    update fauxlore._settings set value_json=to_jsonb((value_json#>>'{}')::bigint+1) where key='data_revision';
+    result:=settings;  else raise sqlstate 'P0002' using message='Метод API анкет не найден';
   end if;
   insert into fauxlore.operations(account_id,request_id,fingerprint,result) values(a.id,registration_api.request_id,fingerprint,result);
   return result;
-end $_$;
-
-
---
--- Name: registration_api_with_surname(text, text, jsonb, uuid); Type: FUNCTION; Schema: fauxlore; Owner: -
---
-
-CREATE FUNCTION fauxlore.registration_api_with_surname(path text, method text, body jsonb, request_id uuid) RETURNS jsonb
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO ''
-    AS $_$ declare result jsonb; prior text; surname_value text; begin prior:=current_setting('fauxlore.ruler_surname',true); if path='my/applications' and method='POST' then surname_value:=coalesce(body->>'ruler_surname',''); elsif path ~ '^admin/applications/[0-9]+$' and method='PATCH' then select sa.ruler_surname into surname_value from fauxlore.state_applications sa where sa.id=split_part(path,'/',3)::bigint; else surname_value:=''; end if; perform set_config('fauxlore.ruler_surname',coalesce(surname_value,''),true); result:=fauxlore.registration_api(path,method,body-'ruler_surname',request_id); perform set_config('fauxlore.ruler_surname',coalesce(prior,''),true); return result; exception when others then perform set_config('fauxlore.ruler_surname',coalesce(prior,''),true); raise; end $_$;
-
-
---
--- Name: remember_wall_state_name(); Type: FUNCTION; Schema: fauxlore; Owner: -
---
-
-CREATE FUNCTION fauxlore.remember_wall_state_name() RETURNS trigger
-    LANGUAGE plpgsql
-    SET search_path TO ''
-    AS $$
-begin
-  if new.state_id is not null then
-    select c.name into new.state_name
-    from fauxlore.map_categories c where c.layer='states' and c.id=new.state_id;
-  end if;
-  return new;
 end $$;
 
 
@@ -12152,12 +12175,15 @@ end $$;
 -- Name: validate_state_application_connectivity(); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.validate_state_application_connectivity() RETURNS trigger
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
-declare adjacency_data jsonb; reached_count integer;
+CREATE FUNCTION fauxlore.validate_state_application_connectivity()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $$
+declare adjacency_data jsonb; reached_count integer; limit_value integer;
 begin
+  limit_value:=greatest(1,least(100,(fauxlore.registration_settings()->>'province_limit')::integer));
   select neighbors into adjacency_data from fauxlore.map_adjacency where singleton;
   if adjacency_data is null then raise sqlstate '55000' using message='Не загружена схема соседства провинций'; end if;
   with recursive selected(id) as (
@@ -12179,8 +12205,8 @@ begin
     select links.b from reachable join links on links.a=reachable.id
   )
   select count(distinct id) into reached_count from reachable;
-  if reached_count<>10 then
-    raise sqlstate '22023' using message='Десять провинций должны соседствовать напрямую или через одну морскую провинцию';
+  if reached_count<>limit_value then
+    raise sqlstate '22023' using message='Выбранные '||limit_value||' '||fauxlore.plural_provinces(limit_value)||' должны соседствовать напрямую или через одну морскую провинцию';
   end if;
   return new;
 end $$;
@@ -12839,10 +12865,18 @@ $$;
 -- Name: fauxlore_api(text, text, jsonb, uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.fauxlore_api(path text, method text DEFAULT 'GET'::text, body jsonb DEFAULT '{}'::jsonb, request_id uuid DEFAULT NULL::uuid) RETURNS jsonb
-    LANGUAGE plpgsql
-    SET search_path TO ''
-    AS $_$ begin
+
+
+
+--
+-- Name: garrison_api(text, integer, integer, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.fauxlore_api(path text, method text DEFAULT 'GET'::text, body jsonb DEFAULT '{}'::jsonb, request_id uuid DEFAULT NULL::uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $$ begin
  if path ~ '^admin/(markers/[0-9]+/position|characters/[0-9]+)$' then return fauxlore.admin_marker_character_edit_api(path,method,body,request_id); end if;
  if path ~ '^(my|admin)/states/[0-9]+/estate-tax-rates$' then return fauxlore.estate_tax_rates_api(path,method,body,request_id); end if; if path in ('economy/config','admin/economy/config') then return fauxlore.economy_config_api(path,method,body,request_id);
  elsif path ~ '^(my|admin)/states/[0-9]+/politics$' and method='PATCH' then return fauxlore.group_status_api(path,method,body,request_id); end if;
@@ -12877,6 +12911,7 @@ if path ~ '^(my|admin)/states/[0-9]+/loans(/(borrow|[0-9]+/repay))?$' then retur
  elsif path ~ '^(my|admin)/states/[0-9]+/(succession(/events/[0-9]+/choose)?|politics|designate)$' then return fauxlore.succession_api(path,method,body,request_id);
  elsif path='my/applications' and method='GET' then return fauxlore.my_applications(); elsif path='my/applications' and method='POST' then return fauxlore.registration_api_with_surname(path,method,body,request_id);
  elsif path ~ '^admin/applications/[0-9]+$' and method='PATCH' then return fauxlore.registration_api_with_surname(path,method,body,request_id);
+ elsif path in ('registration/settings','admin/registration/settings') then return fauxlore.registration_api(path,method,body,request_id);
  elsif path='my/applications' or path like 'admin/applications%' or path='notifications' or path like 'notifications/%' then return fauxlore.registration_api(path,method,body,request_id);
  elsif path ~ '^my/applications/[0-9]+$' then return fauxlore.application_details(path,method,body);
  elsif path ~ '^state-emblem/[0-9]+$' or path ~ '^admin/state-emblem/[0-9]+$' then return fauxlore.state_emblem_api(path,method,body,request_id);
@@ -12886,37 +12921,7 @@ if path ~ '^(my|admin)/states/[0-9]+/loans(/(borrow|[0-9]+/repay))?$' then retur
  elsif path='admin/states' then return fauxlore.state_api(path,method,body,request_id);
  elsif path='my/states' or path like 'admin/states/%' then return fauxlore.game_state_api(path,method,body,request_id);
  elsif path='my/diplomatic-proposals' or path ~ '^my/diplomatic-proposals/[0-9]+/(accept|reject|cancel|end)$' then return fauxlore.diplomatic_proposals_api(path,method,body,request_id); else return fauxlore.api(path,method,body,request_id); end if;
-end $_$;
-
-
---
--- Name: fauxlore_resource_slots(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.fauxlore_resource_slots() RETURNS jsonb
-    LANGUAGE sql STABLE SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
-  select coalesce(jsonb_object_agg(t.province_id::text,t.slots),'{}'::jsonb)
-  from (
-    select s.province_id,jsonb_build_array(
-      max(s.name) filter (where s.slot=1),
-      max(s.name) filter (where s.slot=2),
-      max(s.name) filter (where s.slot=3)
-    ) slots
-    from (
-      select s.province_id,s.slot,c.name
-      from fauxlore.province_resources_slot s
-      join fauxlore.map_categories c on c.layer='resources' and c.id=s.resource_id
-    ) s
-    group by s.province_id
-  ) t
-$$;
-
-
---
--- Name: garrison_api(text, integer, integer, jsonb); Type: FUNCTION; Schema: public; Owner: -
---
+end $$;
 
 CREATE FUNCTION public.garrison_api(action text, target_state integer DEFAULT NULL::integer, province_key integer DEFAULT NULL::integer, payload jsonb DEFAULT '{}'::jsonb) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
@@ -16937,7 +16942,7 @@ CREATE TABLE fauxlore.state_applications (
     CONSTRAINT state_applications_emblem_type_check CHECK ((emblem_type = ANY (ARRAY['image/jpeg'::text, 'image/png'::text, 'image/webp'::text]))),
     CONSTRAINT state_applications_history_check CHECK (((length(history) >= 1500) AND (length(history) <= 4000))),
     CONSTRAINT state_applications_principles_check CHECK ((jsonb_typeof(principles) = 'object'::text)),
-    CONSTRAINT state_applications_province_ids_check CHECK ((cardinality(province_ids) = ANY (ARRAY[5, 10]))),
+    CONSTRAINT state_applications_province_ids_check CHECK ((CHECK (((cardinality(province_ids) >= 1) AND (cardinality(province_ids) <= 100))))),
     CONSTRAINT state_applications_ruler_age_check CHECK ((ruler_age >= 30)),
     CONSTRAINT state_applications_ruler_gender_check CHECK ((ruler_gender = ANY (ARRAY['Мужской'::text, 'Женский'::text, 'Иной'::text]))),
     CONSTRAINT state_applications_state_color_check CHECK ((state_color ~ '^#[0-9a-fA-F]{6}$'::text)),

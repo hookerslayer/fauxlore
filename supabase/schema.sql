@@ -9961,19 +9961,42 @@ end $_$;
 -- Name: state_indicators_base_cached_loyalties(integer, jsonb); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.state_indicators_base_cached_loyalties(target_state integer, cached_loyalties jsonb) RETURNS jsonb
-    LANGUAGE sql STABLE SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
+CREATE FUNCTION fauxlore.state_land_totals(target_state integer)
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $$
+  with owned as (
+    select p.population,p.province_type,p.development
+    from fauxlore.provinces p
+    join fauxlore.province_values v on v.province_id=p.id and v.layer='states'
+    where p.kind='land' and v.category_id=target_state
+  )
+  select jsonb_build_object(
+    'province_count',count(*),
+    'population',coalesce(sum(population),0),
+    'urban',coalesce(sum(population*case province_type when 'Столичная' then .35 when 'Городская' then .2 else 0 end),0),
+    'development',sum(development),
+    'missing_development',count(*) filter (where development is null))
+  from owned
+$$;
+
+CREATE FUNCTION fauxlore.state_indicators_base_cached_loyalties(target_state integer, cached_loyalties jsonb)
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $$
 with cfg as (select config from fauxlore.economy_parameters where singleton),
 owned as (
   select p.* from fauxlore.provinces p join fauxlore.province_values v on v.province_id=p.id and v.layer='states'
   where p.kind='land' and v.category_id=target_state
 ), aggregates as (
-  select count(*) province_count,coalesce(sum(population),0) population,
-    coalesce(sum(population*case province_type when 'Столичная' then .35 when 'Городская' then .2 else 0 end),0) urban,
-    sum(development) development,count(*) filter(where development is null) missing_development
-  from owned
+  select (t->>'province_count')::integer province_count,(t->>'population')::numeric population,
+    (t->>'urban')::numeric urban,(t->>'development')::numeric development,
+    (t->>'missing_development')::integer missing_development
+  from (select fauxlore.state_land_totals(target_state) t) lt
 ), development_load as (
   select coalesce(sum(greatest(0,coalesce(p.development,0))*coalesce(r.dev_limit_weight,1)),0) as load
   from owned p
@@ -10453,10 +10476,12 @@ $$;
 -- Name: state_rankings(); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.state_rankings() RETURNS jsonb
-    LANGUAGE sql STABLE SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
+CREATE FUNCTION fauxlore.state_rankings()
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $$
 with cfg as (select config from fauxlore.economy_parameters where singleton=true),
 latest as (select year,turn from fauxlore.trade_state_resource_turns order by year desc,turn desc limit 1),
 metrics as (
@@ -10470,8 +10495,8 @@ metrics as (
       cross join lateral (select r from jsonb_array_elements(cfg.config->'resources') r where r->>'name'=o.resource_name limit 1) r),0) production,
     coalesce((select sum(duty_income) from fauxlore.trade_state_resource_turns t where t.state_id=s.state_id and (t.year,t.turn)=(l.year,l.turn)),0)
       +coalesce((select sum(local_income+export_income) from fauxlore.trade_zone_income_turns z where z.state_id=s.state_id and (z.year,z.turn)=(l.year,l.turn)),0) trade,
-    coalesce((fauxlore.state_indicators(s.state_id)->>'total_development')::numeric,0) development,
-    coalesce((fauxlore.state_indicators(s.state_id)->>'population')::numeric,0) population,
+    coalesce(case when (lt.t->>'province_count')::integer=0 then 0 else (lt.t->>'development')::numeric end,0) development,
+    coalesce((lt.t->>'population')::numeric,0) population,
     coalesce(s.prestige,0) prestige,
     coalesce(s.recruits,0) recruits,
     coalesce((select sum(u.quantity) from fauxlore.military_formations f
@@ -10482,6 +10507,7 @@ metrics as (
   left join lateral (select a.nickname from fauxlore.accounts a
     join fauxlore.account_states ast on ast.account_id=a.id and ast.layer='states' and ast.state_id=s.state_id
     order by a.id limit 1) a on true
+  cross join lateral (select fauxlore.state_land_totals(s.state_id) t) lt
   cross join cfg cross join latest l
 ),
 values_by_metric as (

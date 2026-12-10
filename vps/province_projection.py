@@ -20,6 +20,28 @@ _INDICATOR_LIMIT = 64
 _FINANCE_CACHE = {}
 _FINANCE_TTL = 120.0
 _FINANCE_LIMIT = 64
+_TRADE_CACHE = {}
+_TRADE_TTL = 120.0
+_TRADE_LIMIT = 64
+TRADE_DETAIL_SUFFIXES = ('trade-overview', 'trade-duty', 'estate-tax-rates',
+                         'resource-forecast', 'tax-forecast')
+
+
+def cached_trade_details(connection, prefix, state_id, rev_key):
+    """Cache the trade and finance detail routes per state and revision."""
+    key = (state_id, prefix, rev_key)
+    now = time.monotonic()
+    with _SOURCE_LOCK:
+        entry = _TRADE_CACHE.get(key)
+        if entry is not None and now - entry[0] < _TRADE_TTL:
+            return entry[1]
+    values = {suffix: _read(connection, f'{prefix}/states/{state_id}/{suffix}')
+              for suffix in TRADE_DETAIL_SUFFIXES}
+    with _SOURCE_LOCK:
+        _TRADE_CACHE[key] = (now, values)
+        if len(_TRADE_CACHE) > _TRADE_LIMIT:
+            _TRADE_CACHE.pop(next(iter(_TRADE_CACHE)))
+    return values
 
 
 def cached_finance_inputs(connection, state_id, prefix, rev_key):
@@ -170,9 +192,9 @@ def build_state_snapshot(connection, state_id: int, view: str):
                                               (state_id,)).fetchone()[0]
         if view in ('trade', 'finance'):
             phase_started = time.perf_counter()
-            for suffix in ('trade-overview', 'trade-duty', 'estate-tax-rates', 'resource-forecast', 'tax-forecast'):
-                path = f'{prefix}/states/{state_id}/{suffix}'
-                routes[path] = _read(connection, path)
+            details = cached_trade_details(connection, prefix, state_id, rev_key)
+            for suffix, value in details.items():
+                routes[f'{prefix}/states/{state_id}/{suffix}'] = value
             timings['trade_details_ms'] = round((time.perf_counter() - phase_started) * 1000)
             phase_started = time.perf_counter()
             source, source_cached = cached_projection_source(connection, rev_key)

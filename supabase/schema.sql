@@ -747,11 +747,14 @@ $$;
 -- Name: advance_colonization_missions(); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.advance_colonization_missions() RETURNS trigger
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
-declare m record; crown_balance numeric; current_year integer; current_turn integer; state_name text; duration_value integer;
+CREATE FUNCTION fauxlore.advance_colonization_missions()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $$
+declare m record; crown_balance numeric; current_year integer; current_turn integer; state_name text;
+  duration_value integer; cost_value numeric; costs jsonb:='{}'; durations jsonb:='{}';
 begin
   if (new.year,new.turn)=(old.year,old.turn) then return new; end if;
   update fauxlore.provinces
@@ -762,9 +765,18 @@ begin
   set province_class = 'Поселение', colony_turns_remaining = null
   where kind = 'land' and province_class = 'Колония' and colony_turns_remaining = 0;
 
+  -- Сначала считаем стоимость и срок без записи: иначе каждый UPDATE сбрасывает
+  -- кэш планов, и следующий вызов модификаторов пересобирает план.
+  for m in select cm.id,cm.state_id,cm.province_id from fauxlore.colonization_missions cm where cm.status='active' order by cm.id loop
+    costs:=costs||jsonb_build_object(m.id,floor(1000*fauxlore.state_cost_multiplier(m.state_id)));
+    durations:=durations||jsonb_build_object(m.id,greatest(1,4+floor(fauxlore.state_permanent_modifier_total(m.state_id,array['colonization_duration'],m.province_id,null))::integer));
+  end loop;
+
   for m in select cm.* from fauxlore.colonization_missions cm where cm.status='active' order by cm.id for update loop
+    cost_value:=(costs->>m.id::text)::numeric;
+    duration_value:=(durations->>m.id::text)::integer;
     select balance into crown_balance from fauxlore.state_treasuries where state_id=m.state_id and estate='Корона' for update;
-    if coalesce(crown_balance,0)<floor(1000*fauxlore.state_cost_multiplier(m.state_id)) then
+    if coalesce(crown_balance,0)<cost_value then
       update fauxlore.colonization_missions set status='failed',finished_year=new.year,finished_turn=new.turn where id=m.id;
       update fauxlore.state_profiles set recruits=recruits+m.recruits_reserved where state_id=m.state_id;
       update fauxlore.provinces
@@ -777,11 +789,10 @@ begin
       from (select distinct ast.account_id from fauxlore.account_states ast where ast.layer='states' and ast.state_id=m.state_id union select ac.id from fauxlore.accounts ac where ac.role='admin') recipients;
       continue;
     end if;
-    update fauxlore.state_treasuries set balance=balance-floor(1000*fauxlore.state_cost_multiplier(m.state_id)),updated_at=now() where state_id=m.state_id and estate='Корона';
+    update fauxlore.state_treasuries set balance=balance-cost_value,updated_at=now() where state_id=m.state_id and estate='Корона';
     update fauxlore.state_profiles sp set treasury=(select coalesce(sum(t.balance),0) from fauxlore.state_treasuries t where t.state_id=m.state_id) where sp.state_id=m.state_id;
-    duration_value:=greatest(1,4+floor(fauxlore.state_permanent_modifier_total(m.state_id,array['colonization_duration'],m.province_id,null))::integer);
     if m.elapsed_turns>=duration_value-1 then
-      update fauxlore.colonization_missions set status='completed',elapsed_turns=duration_value,upkeep_paid=upkeep_paid+floor(1000*fauxlore.state_cost_multiplier(m.state_id)),finished_year=new.year,finished_turn=new.turn where id=m.id;
+      update fauxlore.colonization_missions set status='completed',elapsed_turns=duration_value,upkeep_paid=upkeep_paid+cost_value,finished_year=new.year,finished_turn=new.turn where id=m.id;
       insert into fauxlore.province_values(province_id,layer,category_id)
         values(m.province_id,'states',m.state_id) on conflict(province_id,layer) do update set category_id=excluded.category_id;
       update fauxlore.provinces set province_class='Колония', colony_turns_remaining=4 where id=m.province_id;
@@ -791,7 +802,7 @@ begin
       select recipients.account_id,'colonization_completed','Колония основана','Провинция '||(select name from fauxlore.provinces where id=m.province_id)||' теперь принадлежит государству и стала колонией.',array[m.province_id],'states'
       from (select distinct ast.account_id from fauxlore.account_states ast where ast.layer='states' and ast.state_id=m.state_id union select ac.id from fauxlore.accounts ac where ac.role='admin') recipients;
     else
-      update fauxlore.colonization_missions set elapsed_turns=elapsed_turns+1,upkeep_paid=upkeep_paid+floor(1000*fauxlore.state_cost_multiplier(m.state_id)) where id=m.id;
+      update fauxlore.colonization_missions set elapsed_turns=elapsed_turns+1,upkeep_paid=upkeep_paid+cost_value where id=m.id;
     end if;
   end loop;
   return new;
@@ -1463,45 +1474,66 @@ end $$;
 -- Name: apply_permanent_development_on_turn(); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.apply_permanent_development_on_turn() RETURNS trigger
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
-declare p record; growth_value numeric; cap_value numeric; accumulated numeric; whole_gain integer;
+CREATE FUNCTION fauxlore.apply_permanent_development_on_turn()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $$
+declare st record; p record; growth_value numeric; cap_value numeric; cap_regional numeric; cap_development numeric;
+  accumulated numeric; whole_gain integer; nobles numeric; key_min numeric; key_count integer; needs boolean;
+  ids integer[]:='{}'; gains integer[]:='{}'; fractions numeric[]:='{}';
 begin
   if (new.year,new.turn)=(old.year,old.turn) then return new; end if;
-  for p in select province.id,owner.category_id state_id,province.province_class,
-      province.development,province.development_fraction,resource.name resource_name
-    from fauxlore.provinces province
-    join fauxlore.province_values owner on owner.province_id=province.id and owner.layer='states'
-    left join lateral (
-      select c.name
-      from fauxlore.province_resources_slot s
-      join fauxlore.map_categories c on c.layer='resources' and c.id=s.resource_id
-      where s.province_id=province.id
-      order by s.slot desc limit 1
-    ) resource on true
-    where province.kind='land' order by province.id
-  loop
-    growth_value:=fauxlore.state_permanent_modifier_total(p.state_id,
-      array['development','urban_development','regional_development','forest_development','livestock_development',
-        'metal_development','precious_development','ephemera_development'],p.id,p.resource_name);
-    if growth_value=0 or p.development is null then continue; end if;
-    cap_value:=null;
-    if p.province_class in ('Поселение','Городок') then
-      select min((m->>'value')::numeric) into cap_value
-      from jsonb_array_elements(fauxlore.state_permanent_modifiers(p.state_id)) m
-      where m->>'key'='regional_development_cap' and m->>'condition'='Максимум';
-    end if;
-    select least(coalesce(cap_value,1e12),min((m->>'value')::numeric)) into cap_value
-      from jsonb_array_elements(fauxlore.state_permanent_modifiers(p.state_id)) m
-      where m->>'key'='development_cap' and m->>'condition'='Максимум';
-    growth_value:=least(growth_value,coalesce(cap_value,growth_value));
-    accumulated:=greatest(-p.development,least(1000000-p.development,p.development_fraction+growth_value));
-    whole_gain:=floor(accumulated)::integer;
-    update fauxlore.provinces set development=development+whole_gain,
-      development_fraction=accumulated-whole_gain where id=p.id;
+  for st in select distinct owner.category_id state_id
+      from fauxlore.provinces province
+      join fauxlore.province_values owner on owner.province_id=province.id and owner.layer='states'
+      where province.kind='land' order by 1 loop
+    select exists(
+      select 1 from jsonb_array_elements(fauxlore.state_permanent_modifiers(st.state_id)) m
+      where m->>'key' in ('development','urban_development','regional_development','forest_development','livestock_development','metal_development','precious_development','ephemera_development')
+        and m->>'condition' in ('Лояльность Знати выше 60%','Лояльность ключевых сословий выше 60%')
+    ) into needs;
+    if needs then
+      select max(effective_loyalty) filter (where name='Знать'),
+             min(effective_loyalty) filter (where status='Ключевое'),
+             count(*) filter (where status='Ключевое')
+        into nobles,key_min,key_count from fauxlore.effective_estate_loyalties(st.state_id);
+    else nobles:=null;key_min:=null;key_count:=null; end if;
+    select min((m->>'value')::numeric) into cap_regional
+      from jsonb_array_elements(fauxlore.state_permanent_modifiers(st.state_id)) m
+     where m->>'key'='regional_development_cap' and m->>'condition'='Максимум';
+    select min((m->>'value')::numeric) into cap_development
+      from jsonb_array_elements(fauxlore.state_permanent_modifiers(st.state_id)) m
+     where m->>'key'='development_cap' and m->>'condition'='Максимум';
+    for p in select province.id,province.province_class,province.development,province.development_fraction,resource.name resource_name
+        from fauxlore.provinces province
+        join fauxlore.province_values owner on owner.province_id=province.id and owner.layer='states' and owner.category_id=st.state_id
+        left join lateral (
+          select c.name
+          from fauxlore.province_resources_slot s
+          join fauxlore.map_categories c on c.layer='resources' and c.id=s.resource_id
+          where s.province_id=province.id order by s.slot desc limit 1
+        ) resource on true
+        where province.kind='land' order by province.id loop
+      growth_value:=fauxlore.state_permanent_modifier_total_ctx(st.state_id,
+        array['development','urban_development','regional_development','forest_development','livestock_development',
+          'metal_development','precious_development','ephemera_development'],p.id,p.resource_name,nobles,key_min,key_count);
+      if growth_value=0 or p.development is null then continue; end if;
+      cap_value:=case when p.province_class in ('Поселение','Городок') then cap_regional else null end;
+      cap_value:=least(coalesce(cap_value,1e12),cap_development);
+      growth_value:=least(growth_value,coalesce(cap_value,growth_value));
+      accumulated:=greatest(-p.development,least(1000000-p.development,p.development_fraction+growth_value));
+      whole_gain:=floor(accumulated)::integer;
+      ids:=ids||p.id; gains:=gains||whole_gain; fractions:=fractions||(accumulated-whole_gain);
+    end loop;
   end loop;
+  if cardinality(ids)>0 then
+    update fauxlore.provinces pr
+       set development=pr.development+g.gain,development_fraction=g.fraction
+      from unnest(ids,gains,fractions) as g(id,gain,fraction)
+     where pr.id=g.id;
+  end if;
   perform fauxlore.advance_province_class_growth();
   return new;
 end
@@ -1512,19 +1544,28 @@ $$;
 -- Name: apply_permanent_prestige_on_turn(); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.apply_permanent_prestige_on_turn() RETURNS trigger
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
-declare state_row record; change_value numeric;
+CREATE FUNCTION fauxlore.apply_permanent_prestige_on_turn()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $$
+declare state_row record; change_value numeric; ids integer[]:='{}'; changes numeric[]:='{}';
 begin
   if (new.year,new.turn) is not distinct from (old.year,old.turn) then return new; end if;
   for state_row in select state_id from fauxlore.state_profiles order by state_id loop
     change_value:=fauxlore.state_permanent_modifier_total(state_row.state_id,array['prestige'],null,null);
-    if change_value<>0 then update fauxlore.state_profiles set prestige=greatest(0,coalesce(prestige,0)+change_value) where state_id=state_row.state_id; end if;
+    if change_value<>0 then ids:=ids||state_row.state_id; changes:=changes||change_value; end if;
   end loop;
+  if cardinality(ids)>0 then
+    update fauxlore.state_profiles sp
+       set prestige=greatest(0,coalesce(sp.prestige,0)+c.change)
+      from unnest(ids,changes) as c(id,change)
+     where sp.state_id=c.id;
+  end if;
   return new;
-end $$;
+end
+$$;
 
 
 --
@@ -7221,14 +7262,22 @@ end $$;
 -- Name: process_province_assimilation(); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.process_province_assimilation() RETURNS integer
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
+CREATE FUNCTION fauxlore.process_province_assimilation()
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $$
 declare province_row record; group_kind text; source_id integer; target_id integer;
-  status_value text; remaining integer; stored_target integer; changed integer:=0; touched boolean:=false;
+  status_value text; remaining integer; stored_target integer; changed integer:=0;
   old_modifier integer; desired_modifier integer; adjusted_remaining integer;
   duration_applied integer; current_duration integer;
+  race_ids integer[]:='{}'; race_turns integer[]:='{}'; race_targets integer[]:='{}';
+  race_mods integer[]:='{}'; race_durs integer[]:='{}';
+  rel_ids integer[]:='{}'; rel_turns integer[]:='{}'; rel_targets integer[]:='{}';
+  rel_mods integer[]:='{}'; rel_durs integer[]:='{}';
+  conv_provinces integer[]:='{}'; conv_layers text[]:='{}'; conv_sources integer[]:='{}'; conv_targets integer[]:='{}';
+  i integer;
 begin
   for province_row in
     select p.id,p.occupation,owner.category_id state_id,sp.official_race_id,sp.official_religion_id,
@@ -7259,15 +7308,15 @@ begin
       if source_id=target_id then
         if remaining is not null or stored_target is not null or duration_applied is not null then
           if group_kind='race' then
-            update fauxlore.provinces set race_assimilation_turns=null,race_assimilation_target_id=null,race_assimilation_duration_applied=null where id=province_row.id;
+            race_ids:=race_ids||province_row.id;race_turns:=race_turns||null::integer;
+            race_targets:=race_targets||null::integer;race_mods:=race_mods||0;race_durs:=race_durs||null::integer;
           else
-            update fauxlore.provinces set religion_assimilation_turns=null,religion_assimilation_target_id=null,religion_assimilation_duration_applied=null where id=province_row.id;
+            rel_ids:=rel_ids||province_row.id;rel_turns:=rel_turns||null::integer;
+            rel_targets:=rel_targets||null::integer;rel_mods:=rel_mods||0;rel_durs:=rel_durs||null::integer;
           end if;
-          touched:=true;
         end if;
         continue;
       end if;
-      -- Occupation suspends the owner's assimilation rather than advancing it.
       if province_row.occupation is not null then continue; end if;
       select coalesce(gp.status,'Невмешательство') into status_value
       from fauxlore.state_profiles sp
@@ -7278,41 +7327,55 @@ begin
       if remaining is null or stored_target is distinct from target_id then
         remaining:=current_duration;duration_applied:=current_duration;old_modifier:=0;
       elsif duration_applied is distinct from current_duration then
-        -- Смена статуса: засчитываем прошедшие ходы и сдвигаем остаток.
         remaining:=greatest(1,least(300,remaining+current_duration-coalesce(duration_applied,current_duration)));
         duration_applied:=current_duration;
       end if;
       desired_modifier:=round(fauxlore.state_permanent_modifier_total(province_row.state_id,array[case group_kind when 'race' then 'race_assimilation_turns' else 'religion_assimilation_turns' end],province_row.id,null))::integer;
       adjusted_remaining:=greatest(1,least(300,remaining+desired_modifier-old_modifier));
       old_modifier:=old_modifier+adjusted_remaining-remaining;remaining:=adjusted_remaining;
-      if group_kind='race' and old_modifier is distinct from province_row.race_assimilation_modifier_applied then
-        update fauxlore.provinces set race_assimilation_modifier_applied=old_modifier,race_assimilation_duration_applied=duration_applied where id=province_row.id;
-      elsif group_kind='religion' and old_modifier is distinct from province_row.religion_assimilation_modifier_applied then
-        update fauxlore.provinces set religion_assimilation_modifier_applied=old_modifier,religion_assimilation_duration_applied=duration_applied where id=province_row.id;
-      end if;
       if remaining<=1 then
-        update fauxlore.province_values set category_id=target_id
-        where province_id=province_row.id and layer=case group_kind when 'race' then 'races' else 'religions' end
-          and category_id=source_id;
-        if found then changed:=changed+1; end if;
+        conv_provinces:=conv_provinces||province_row.id;
+        conv_layers:=conv_layers||(case group_kind when 'race' then 'races' else 'religions' end);
+        conv_sources:=conv_sources||source_id;conv_targets:=conv_targets||target_id;
+        changed:=changed+1;
         if group_kind='race' then
-          update fauxlore.provinces set race_assimilation_turns=null,race_assimilation_target_id=null,race_assimilation_duration_applied=null where id=province_row.id;
+          race_ids:=race_ids||province_row.id;race_turns:=race_turns||null::integer;
+          race_targets:=race_targets||null::integer;race_mods:=race_mods||0;race_durs:=race_durs||null::integer;
         else
-          update fauxlore.provinces set religion_assimilation_turns=null,religion_assimilation_target_id=null,religion_assimilation_duration_applied=null where id=province_row.id;
+          rel_ids:=rel_ids||province_row.id;rel_turns:=rel_turns||null::integer;
+          rel_targets:=rel_targets||null::integer;rel_mods:=rel_mods||0;rel_durs:=rel_durs||null::integer;
         end if;
-        touched:=true;
       elsif group_kind='race' then
-        update fauxlore.provinces set race_assimilation_turns=remaining-1,
-          race_assimilation_target_id=target_id,race_assimilation_duration_applied=duration_applied where id=province_row.id;
-        touched:=true;
+        race_ids:=race_ids||province_row.id;race_turns:=race_turns||(remaining-1);
+        race_targets:=race_targets||target_id;race_mods:=race_mods||old_modifier;race_durs:=race_durs||duration_applied;
       else
-        update fauxlore.provinces set religion_assimilation_turns=remaining-1,
-          religion_assimilation_target_id=target_id,religion_assimilation_duration_applied=duration_applied where id=province_row.id;
-        touched:=true;
+        rel_ids:=rel_ids||province_row.id;rel_turns:=rel_turns||(remaining-1);
+        rel_targets:=rel_targets||target_id;rel_mods:=rel_mods||old_modifier;rel_durs:=rel_durs||duration_applied;
       end if;
     end loop;
   end loop;
-  if touched or changed>0 then
+
+  if cardinality(conv_provinces)>0 then
+    for i in 1..cardinality(conv_provinces) loop
+      update fauxlore.province_values set category_id=conv_targets[i]
+      where province_id=conv_provinces[i] and layer=conv_layers[i] and category_id=conv_sources[i];
+    end loop;
+  end if;
+  if cardinality(race_ids)>0 then
+    update fauxlore.provinces pr
+       set race_assimilation_turns=t.turns,race_assimilation_target_id=t.target,
+           race_assimilation_modifier_applied=t.mod,race_assimilation_duration_applied=t.dur
+      from unnest(race_ids,race_turns,race_targets,race_mods,race_durs) as t(id,turns,target,mod,dur)
+     where pr.id=t.id;
+  end if;
+  if cardinality(rel_ids)>0 then
+    update fauxlore.provinces pr
+       set religion_assimilation_turns=t.turns,religion_assimilation_target_id=t.target,
+           religion_assimilation_modifier_applied=t.mod,religion_assimilation_duration_applied=t.dur
+      from unnest(rel_ids,rel_turns,rel_targets,rel_mods,rel_durs) as t(id,turns,target,mod,dur)
+     where pr.id=t.id;
+  end if;
+  if cardinality(race_ids)>0 or cardinality(rel_ids)>0 then
     update fauxlore._settings set value_json=to_jsonb((value_json#>>'{}')::bigint+1) where key='data_revision';
   end if;
   return changed;
@@ -10032,10 +10095,13 @@ $$;
 -- Name: state_permanent_modifier_total(integer, text[], integer, text); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.state_permanent_modifier_total(target_state integer, modifier_keys text[], target_province integer DEFAULT NULL::integer, target_resource text DEFAULT NULL::text) RETURNS numeric
-    LANGUAGE plpgsql STABLE SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
+CREATE FUNCTION fauxlore.state_permanent_modifier_total_ctx(target_state integer, modifier_keys text[], target_province integer DEFAULT NULL::integer, target_resource text DEFAULT NULL::text, nobles_loyalty numeric DEFAULT NULL::numeric, key_loyalty_min numeric DEFAULT NULL::numeric, key_loyalty_count integer DEFAULT NULL::integer)
+ RETURNS numeric
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $$
+
 declare row_value jsonb; province_row record; local_race text; local_religion text; total numeric:=0;
   scope_value text; condition_value text;
 begin
@@ -10070,11 +10136,8 @@ begin
       if scope_value like 'Область:Религия:%' and not exists(select 1 from fauxlore.province_values v where v.province_id=target_province and v.layer='religions' and v.category_id=substring(scope_value from length('Область:Религия:')+1)::integer) then continue; end if;
     end if;
     if condition_value='Максимум' then continue; end if;
-    if condition_value='Лояльность Знати выше 60%' and coalesce((
-      select effective_loyalty from fauxlore.effective_estate_loyalties(target_state) where name='Знать'),0)<=.60 then continue; end if;
-    if condition_value='Лояльность ключевых сословий выше 60%' and (
-      not exists(select 1 from fauxlore.effective_estate_loyalties(target_state) where status='Ключевое')
-      or exists(select 1 from fauxlore.effective_estate_loyalties(target_state) where status='Ключевое' and effective_loyalty<=.60)) then continue; end if;
+    if condition_value='Лояльность Знати выше 60%' and coalesce(nobles_loyalty,0)<=.60 then continue; end if;
+    if condition_value='Лояльность ключевых сословий выше 60%' and (coalesce(key_loyalty_count,0)=0 or coalesce(key_loyalty_min,0)<=.60) then continue; end if;
     if target_province is not null then
       if scope_value='Регионы' and province_row.province_type<>'Регион' then continue; end if;
       if scope_value='Городские и Столичная' and province_row.province_type not in ('Городская','Столичная') then continue; end if;
@@ -10098,7 +10161,32 @@ begin
     total:=total+coalesce((row_value->>'value')::numeric,0);
   end loop;
   return total;
-end $$;
+end 
+$$;
+
+CREATE FUNCTION fauxlore.state_permanent_modifier_total(target_state integer, modifier_keys text[], target_province integer DEFAULT NULL::integer, target_resource text DEFAULT NULL::text)
+ RETURNS numeric
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $$
+declare nobles numeric; key_min numeric; key_count integer; needs boolean;
+begin
+  select exists(
+    select 1 from jsonb_array_elements(fauxlore.state_permanent_modifiers(target_state)) m
+    where m->>'key'=any(modifier_keys)
+      and m->>'condition' in ('Лояльность Знати выше 60%','Лояльность ключевых сословий выше 60%')
+  ) into needs;
+  if needs then
+    select max(effective_loyalty) filter (where name='Знать'),
+           min(effective_loyalty) filter (where status='Ключевое'),
+           count(*) filter (where status='Ключевое')
+      into nobles,key_min,key_count
+      from fauxlore.effective_estate_loyalties(target_state);
+  end if;
+  return fauxlore.state_permanent_modifier_total_ctx(target_state,modifier_keys,target_province,target_resource,nobles,key_min,key_count);
+end
+$$;
 
 
 --

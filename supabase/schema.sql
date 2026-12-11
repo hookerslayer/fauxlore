@@ -4938,10 +4938,12 @@ end $$;
 -- Name: install_succession_candidate(bigint); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.install_succession_candidate(event_id bigint) RETURNS void
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
+CREATE FUNCTION fauxlore.install_succession_candidate(event_id bigint)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $$
 declare event_row record; candidate jsonb; new_character fauxlore.state_characters;
   key_estate text; support_flag boolean; auto_chosen boolean:=false;
 begin
@@ -4970,6 +4972,7 @@ begin
   values(event_row.state_id,candidate->>'name',candidate->>'surname',candidate->>'gender',
     (candidate->>'age')::smallint,(candidate->>'race_id')::integer,(candidate->>'religion_id')::integer,true)
   returning * into new_character;
+  perform fauxlore.generate_character_traits(new_character.id,new_character.age);
 
   perform fauxlore.apply_ruler_change_effects(event_row.state_id,new_character.race_id,new_character.religion_id);
 

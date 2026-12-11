@@ -210,6 +210,16 @@ function updateDockState(){document.querySelectorAll('.dock-button').forEach(b=>
 function closeDrawer(){current=null;$('drawer').hidden=true;updateDockState();queueLayout();}
 function closeLegend(){legendOpen=false;$('legend-drawer').hidden=true;updateDockState();queueLayout();}
 function closeAllDrawers(){closeDrawer();closeLegend();}
+async function openChangelog(){
+  openModal('История изменений');
+  const content=$('modal-content');
+  content.innerHTML='<p class="hint">Загружаю…</p>';
+  try{
+    const entries=await api('changelog');
+    const list=(entries||[]).map(entry=>`<article class="changelog-entry"><header><strong>${escape(entry.title)}</strong><time>${escape(entry.published||'')}</time></header><p>${escape(entry.body||'')}</p></article>`).join('');
+    content.innerHTML=`<p class="hint">Что изменилось в механиках, правилах и балансе.</p><div class="changelog-list">${list||'<p class="hint">Пока изменений нет.</p>'}</div>`;
+  }catch(error){content.innerHTML=`<p class="form-message">${escape(error.message)}</p>`;}
+}
 function openModal(title,auth=false){closeDrawer();$('modal-title').textContent=title;$('modal').classList.toggle('auth-dialog',auth);if(!$('modal').open)$('modal').showModal();}
 const checks=(entries,values,group)=>Object.entries(entries).map(([key,label])=>`<label class="check-row"><span>${label}</span><input type="checkbox" data-group="${group}" data-key="${key}" ${values[key]?'checked':''}></label>`).join('');
 const group=(title,content)=>`<section class="panel-group" data-page-title="${title}">${content}</section>`;
@@ -2178,6 +2188,7 @@ export function initUI(notify){
   $('header-profile').onclick=()=>showUtilityPopover('profile');
   $('header-master')?.addEventListener('click',()=>{if(confirmLeaveEdits())renderMenu('Мастерская');});
   $('header-notifications').onclick=()=>showUtilityPopover('notifications');
+  $('header-changelog')?.addEventListener('click',()=>void openChangelog());
   $('calendar-toggle').onclick=()=>{closeUtilityPopover();const popover=$('calendar-popover');popover.hidden=!popover.hidden;$('calendar-toggle').setAttribute('aria-expanded',String(!popover.hidden));};
   document.addEventListener('click',event=>{if(!event.target.closest('.turn-badge')){$('calendar-popover').hidden=true;$('calendar-toggle').setAttribute('aria-expanded','false');}if(!event.target.closest('.app-utilities,.utility-popover'))closeUtilityPopover();});
   window.addEventListener('popstate',()=>{const section=sectionFromLocation();if(section==='map')showMap(true);else renderMenu(section,true);});

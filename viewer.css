@@ -988,3 +988,9 @@ dialog.military-formation-dialog .modal-shell{height:auto;max-height:calc(100dvh
 .trait-badge{display:inline-block;padding:1px 6px;margin:1px 2px;border:1px solid rgba(255,255,255,.25);border-radius:10px;font-size:11px;line-height:1.4;white-space:nowrap;color:inherit}
 .trait-badge.danger{border-color:#b45454;color:#e79a9a}
 
+
+.changelog-list{display:flex;flex-direction:column;gap:12px;max-height:60vh;overflow:auto}
+.changelog-entry{border:1px solid rgba(255,255,255,.12);border-radius:10px;padding:10px 12px}
+.changelog-entry header{display:flex;justify-content:space-between;gap:12px;align-items:baseline;margin-bottom:6px}
+.changelog-entry time{opacity:.6;font-size:12px;white-space:nowrap}
+.changelog-entry p{margin:0;white-space:pre-wrap;line-height:1.45}

@@ -12879,7 +12879,7 @@ CREATE FUNCTION public.fauxlore_api(path text, method text DEFAULT 'GET'::text, 
  RETURNS jsonb
  LANGUAGE plpgsql
  SET search_path TO ''
-AS $ begin
+AS $$ begin
  if path ~ '^admin/(markers/[0-9]+/position|characters/[0-9]+)$' then return fauxlore.admin_marker_character_edit_api(path,method,body,request_id); end if;
  if path ~ '^(my|admin)/states/[0-9]+/estate-tax-rates$' then return fauxlore.estate_tax_rates_api(path,method,body,request_id); end if; if path in ('economy/config','admin/economy/config') then return fauxlore.economy_config_api(path,method,body,request_id);
  elsif path ~ '^(my|admin)/states/[0-9]+/politics$' and method='PATCH' then return fauxlore.group_status_api(path,method,body,request_id); end if;
@@ -12913,6 +12913,8 @@ if path ~ '^(my|admin)/states/[0-9]+/loans(/(borrow|[0-9]+/repay))?$' then retur
  elsif path ~ '^(my|admin)/states/[0-9]+/abdicate$' then return fauxlore.abdicate_api(path,method,body,request_id);
  elsif path ~ '^(my|admin)/states/[0-9]+/(succession(/events/[0-9]+/choose)?|politics|designate)$' then return fauxlore.succession_api(path,method,body,request_id);
  elsif path='admin/traits' or path like 'admin/traits/%' or path ~ '^admin/characters/[0-9]+/traits$' then return fauxlore.admin_traits_api(path,method,body,request_id);
+ elsif path='changelog' and method='GET' then return fauxlore.changelog_api(path,method,body,request_id);
+ elsif path='admin/changelog' or path like 'admin/changelog/%' then return fauxlore.changelog_api(path,method,body,request_id);
  elsif path='my/applications' and method='GET' then return fauxlore.my_applications(); elsif path='my/applications' and method='POST' then return fauxlore.registration_api_with_surname(path,method,body,request_id);
  elsif path ~ '^admin/applications/[0-9]+$' and method='PATCH' then return fauxlore.registration_api_with_surname(path,method,body,request_id);
  elsif path in ('registration/settings','admin/registration/settings') then return fauxlore.registration_api(path,method,body,request_id);
@@ -12926,156 +12928,6 @@ if path ~ '^(my|admin)/states/[0-9]+/loans(/(borrow|[0-9]+/repay))?$' then retur
  elsif path='my/states' or path like 'admin/states/%' then return fauxlore.game_state_api(path,method,body,request_id);
  elsif path='my/diplomatic-proposals' or path ~ '^my/diplomatic-proposals/[0-9]+/(accept|reject|cancel|end)$' then return fauxlore.diplomatic_proposals_api(path,method,body,request_id); else return fauxlore.api(path,method,body,request_id); end if;
 end $;
-
-CREATE FUNCTION public.garrison_api(action text, target_state integer DEFAULT NULL::integer, province_key integer DEFAULT NULL::integer, payload jsonb DEFAULT '{}'::jsonb) RETURNS jsonb
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
-declare account_row fauxlore.accounts; sid integer; owner_id integer; site fauxlore.garrison_sites;
- province_row fauxlore.provinces; unit_row fauxlore.military_unit_catalog; quantity_value integer;
- used_value integer; cost_value numeric; balance_value numeric; current_level integer; target_level integer;
- project_kind text; duration integer; project_key bigint; is_owned boolean; marker_key bigint;
-begin
- if action='info' then
-  return (select jsonb_build_object('province_id',p.id,'fort_level',coalesce(g.fort_level,0),
-    'wall_level',coalesce(g.wall_level,0),'capacity',fauxlore.garrison_capacity(p.id),
-    'building',(select coalesce(jsonb_agg(jsonb_build_object('kind',pr.kind,'target_level',pr.target_level,
-       'turns_remaining',pr.turns_remaining)),'[]'::jsonb) from fauxlore.garrison_projects pr
-       where pr.province_id=p.id and pr.status='building'))
-    from fauxlore.provinces p left join fauxlore.garrison_sites g on g.province_id=p.id where p.id=province_key);
- end if;
- account_row:=fauxlore.current_account();sid:=target_state;
- if sid is null or not exists(select 1 from fauxlore.state_profiles where state_id=sid) then
-  raise sqlstate '22023' using message='Выберите государство'; end if;
- if account_row.role<>'admin' and not exists(select 1 from fauxlore.account_states where account_id=account_row.id and state_id=sid) then
-  raise sqlstate '42501' using message='Нет доступа к государству'; end if;
- if action='snapshot' then
-  return jsonb_build_object('state_id',sid,
-   'troop_upkeep',(select coalesce(sum(fauxlore.garrison_troop_upkeep(g.province_id)),0) from fauxlore.garrison_sites g where g.state_id=sid),
-   'fortification_upkeep',fauxlore.garrison_upkeep(sid)-(select coalesce(sum(fauxlore.garrison_troop_upkeep(g.province_id)),0) from fauxlore.garrison_sites g where g.state_id=sid),
-   'units',(select coalesce(jsonb_agg(to_jsonb(c) order by c.domain,c.id),'[]'::jsonb)
-     from fauxlore.military_unit_catalog c where c.active and c.hireable and c.domain in ('land','siege') and (c.state_id is null or c.state_id=sid)),
-   'provinces',(select coalesce(jsonb_agg(jsonb_build_object('id',p.id,'name',p.name,'type',p.province_type,
-     'development',p.development,'neutral',v.category_id is null,'owned',v.category_id=sid,'troop_upkeep',coalesce(fauxlore.garrison_troop_upkeep(p.id),0),
-     'fortification_upkeep',coalesce(fauxlore.garrison_site_upkeep(p.id),0)-coalesce(fauxlore.garrison_troop_upkeep(p.id),0),
-     'capacity',fauxlore.garrison_capacity(p.id),'used',coalesce((select sum(u.quantity*c.recruit_cost)
-       from fauxlore.garrison_units u join fauxlore.military_unit_catalog c on c.id=u.unit_id where u.province_id=p.id),0),
-     'fort_level',coalesce(g.fort_level,0),'wall_level',coalesce(g.wall_level,0),'sponsor',coalesce(g.sponsor_estate,'Корона'),'free_fort',coalesce(g.free_fort,false),
-     'free_wall',coalesce(g.free_wall,false),'units',(select coalesce(jsonb_agg(jsonb_build_object('unit_id',u.unit_id,
-       'name',c.name,'quantity',u.quantity,'recruits',c.recruit_cost,'upkeep',c.upkeep,
-    'total_upkeep',u.quantity*c.upkeep*.4*greatest(0,1+fauxlore.state_permanent_modifier_total(sid,array['garrison_upkeep'],p.id,null))*fauxlore.state_cost_multiplier(sid)) order by c.name),'[]'::jsonb)
-       from fauxlore.garrison_units u join fauxlore.military_unit_catalog c on c.id=u.unit_id where u.province_id=p.id),
-     'projects',(select coalesce(jsonb_agg(jsonb_build_object('kind',pr.kind,'target_level',pr.target_level,
-       'turns_remaining',pr.turns_remaining,'cost',pr.cost) order by pr.id),'[]'::jsonb)
-       from fauxlore.garrison_projects pr where pr.province_id=p.id and pr.status='building')) order by p.name),'[]'::jsonb)
-       from fauxlore.provinces p left join fauxlore.province_values v on v.province_id=p.id and v.layer='states'
-       left join fauxlore.garrison_sites g on g.province_id=p.id
-       where p.kind='land' and (v.category_id=sid or (v.category_id is null and (g.state_id is null or g.state_id=sid) and
-      ((g.state_id=sid and g.fort_level>0) or p.id in (select e.key::integer from fauxlore.map_adjacency a
-       cross join lateral jsonb_each(a.neighbors) e(key,value)
-       cross join lateral jsonb_array_elements_text(e.value) n(value)
-       join fauxlore.province_values ownv on ownv.province_id=n.value::integer and ownv.layer='states' and ownv.category_id=sid
-       where a.singleton)))))
-  );
- end if;
-
- if action='sponsor' then raise sqlstate '22023' using message='Финансирование гарнизонов сословиями удалено'; end if;
- if action not in ('hire','build','quote_hire','quote_build') then raise sqlstate '22023' using message='Неизвестное действие гарнизона'; end if;
- if action in ('quote_hire','quote_build') then
-  select * into province_row from fauxlore.provinces where id=province_key and kind='land';
- else
-  select * into province_row from fauxlore.provinces where id=province_key and kind='land' for update;
- end if;
- if not found then raise sqlstate '22023' using message='Выберите сухопутную провинцию'; end if;
- select category_id into owner_id from fauxlore.province_values where province_id=province_key and layer='states';
- is_owned:=coalesce(owner_id=sid,false);
- if action in ('quote_hire','quote_build') then
-  select * into site from fauxlore.garrison_sites where province_id=province_key;
- else
-  select * into site from fauxlore.garrison_sites where province_id=province_key for update;
- end if;
- if action in ('hire','quote_hire') then
-  if not is_owned and not (owner_id is null and site.state_id=sid and site.fort_level>0) then
-    raise sqlstate '42501' using message='Гарнизон можно нанять в своей провинции или своём нейтральном форте'; end if;
-  quantity_value:=coalesce((payload->>'quantity')::integer,0);
-  if quantity_value<1 or quantity_value>100000 then raise sqlstate '22023' using message='Укажите количество от 1 до 100 000'; end if;
-  select * into unit_row from fauxlore.military_unit_catalog where id=(payload->>'unit_id')::bigint
-    and active and hireable and domain in ('land','siege') and (state_id is null or state_id=sid);
-  if not found then raise sqlstate '22023' using message='Этот юнит нельзя нанять в гарнизон'; end if;
-  if unit_row.prerequisite='saltpeter' and not exists(select 1 from fauxlore.trade_state_resource_turns r
-    where r.state_id=sid and r.resource_name='Селитра'
-      and r.production+r.contract_import+r.zone_import>r.consumption+r.contract_export+r.zone_export
-      and (r.year,r.turn)=(select year,turn from fauxlore.trade_state_resource_turns order by year desc,turn desc limit 1)) then
-    raise sqlstate '22023' using message='Нужен избыток селитры'; end if;
-  select coalesce(sum(u.quantity*c.recruit_cost),0) into used_value from fauxlore.garrison_units u
-   join fauxlore.military_unit_catalog c on c.id=u.unit_id where u.province_id=province_key;
-  if used_value+quantity_value*unit_row.recruit_cost>fauxlore.garrison_capacity(province_key) then
-   raise sqlstate '22023' using message='Превышен лимит гарнизона провинции'; end if;
-  if action='quote_hire' then
-    perform 1 from fauxlore.state_profiles where state_id=sid and recruits>=quantity_value*unit_row.recruit_cost;
-  else
-    perform 1 from fauxlore.state_profiles where state_id=sid and recruits>=quantity_value*unit_row.recruit_cost for update;
-  end if;
-  if not found then raise sqlstate '22023' using message='Недостаточно рекрутов'; end if;
-  cost_value:=floor(quantity_value*unit_row.hire_cost*.7*greatest(0,1+fauxlore.state_permanent_modifier_total(sid,array['garrison_hire_cost'],province_key,null))*fauxlore.state_cost_multiplier(sid));
-  if action in ('quote_hire','quote_build') then return jsonb_build_object('cost',cost_value); end if;
-  select balance into balance_value from fauxlore.state_treasuries where state_id=sid and estate=coalesce(site.sponsor_estate,'Корона') for update;
-  if coalesce(balance_value,0)<cost_value then raise sqlstate '22023' using message='Недостаточно G в казне плательщика'; end if;
-  if site.province_id is null then
-   insert into fauxlore.garrison_sites(province_id,state_id) values(province_key,sid);
-  end if;
-  insert into fauxlore.garrison_units(province_id,unit_id,quantity) values(province_key,unit_row.id,quantity_value)
-    on conflict(province_id,unit_id) do update set quantity=fauxlore.garrison_units.quantity+excluded.quantity;
-  update fauxlore.state_profiles set recruits=recruits-quantity_value*unit_row.recruit_cost,treasury=treasury-cost_value where state_id=sid;
-  update fauxlore.state_treasuries set balance=balance-cost_value,updated_at=now() where state_id=sid and estate=coalesce(site.sponsor_estate,'Корона');
-  return jsonb_build_object('cost',cost_value,'recruits',quantity_value*unit_row.recruit_cost);
- end if;
- project_kind:=payload->>'kind';target_level:=coalesce((payload->>'level')::integer,0);
- if project_kind not in ('fort','wall') then raise sqlstate '22023' using message='Выберите тип укрепления'; end if;
- if project_kind='fort' and (target_level<1 or target_level>4) or project_kind='wall' and (target_level<1 or target_level>3) then
-   raise sqlstate '22023' using message='Недопустимый уровень укрепления'; end if;
- if owner_id is distinct from sid then
-  if project_kind<>'fort' or owner_id is not null then raise sqlstate '42501' using message='Городские стены и крепости строятся в своих провинциях'; end if;
-  if site.province_id is not null and site.state_id<>sid then raise sqlstate '42501' using message='Нейтральная провинция занята чужим фортом'; end if;
-  if exists(select 1 from fauxlore.colonization_missions m where m.province_id=province_key and m.status='active') then
-      raise sqlstate '22023' using message='Эта провинция уже колонизируется'; end if;
-    if not fauxlore.neutral_fort_colonizable(sid,province_key) then
-      raise sqlstate '22023' using message='Форт можно построить только там, где доступна колонизация'; end if;
-    if target_level<>1 then raise sqlstate '22023' using message='В нейтральной провинции можно построить только форт'; end if;
- else
-  if site.province_id is not null and site.state_id<>sid then raise sqlstate '42501' using message='Укрепление закреплено за другим государством'; end if;
- end if;
- if project_kind='wall' and province_row.province_type not in ('Столичная','Городская') then
-  raise sqlstate '22023' using message='Стены доступны только столице и городам'; end if;
- if exists(select 1 from fauxlore.garrison_projects where province_id=province_key and status='building') then
-  raise sqlstate '22023' using message='В провинции уже строится укрепление'; end if;
- current_level:=case when project_kind='fort' then coalesce(site.fort_level,0) else coalesce(site.wall_level,0) end;
- if target_level<=current_level then raise sqlstate '22023' using message='Укрепление этого уровня уже есть'; end if;
- cost_value:=(case when project_kind='fort' then (array[0,10000,30000,60000,120000])[target_level+1]
-   else (array[0,50000,150000,300000])[target_level+1] end)
-   -(case when project_kind='fort' then (array[0,10000,30000,60000,120000])[current_level+1]
-     else (array[0,50000,150000,300000])[current_level+1] end);
-  cost_value:=floor(cost_value*greatest(0,1+fauxlore.state_permanent_modifier_total(sid,array['construction_cost'],null,null)));
-  cost_value:=floor(cost_value*fauxlore.state_cost_multiplier(sid));
-  if action in ('quote_hire','quote_build') then return jsonb_build_object('cost',cost_value); end if;
-  select balance into balance_value from fauxlore.state_treasuries where state_id=sid and estate=coalesce(site.sponsor_estate,'Корона') for update;
-  if coalesce(balance_value,0)<cost_value then raise sqlstate '22023' using message='Недостаточно G в казне плательщика'; end if;
-  if project_kind='fort' and current_level=0 and
-    (jsonb_typeof(payload->'x') is distinct from 'number' or jsonb_typeof(payload->'y') is distinct from 'number' or
-     not ((payload->>'x')::numeric>=(province_row.bbox->>0)::numeric and (payload->>'x')::numeric<(province_row.bbox->>2)::numeric and
-      (payload->>'y')::numeric>=(province_row.bbox->>1)::numeric and (payload->>'y')::numeric<(province_row.bbox->>3)::numeric)) then
-      raise sqlstate '22023' using message='Укажите точку внутри выбранной провинции'; end if;
-   if site.province_id is null then insert into fauxlore.garrison_sites(province_id,state_id) values(province_key,sid); end if;
-  duration:=case when (project_kind='fort' and target_level=4) or (project_kind='wall' and target_level=3) then 2 else 1 end;
-  insert into fauxlore.garrison_projects(province_id,state_id,kind,target_level,turns_remaining,cost,started_year,started_turn,marker_x,marker_y)
-   select province_key,sid,project_kind,target_level,duration,cost_value,year,turn,
-    case when project_kind='fort' then (payload->>'x')::double precision end,
-    case when project_kind='fort' then (payload->>'y')::double precision end from fauxlore.game_calendar where singleton
-   returning id into project_key;
-  update fauxlore.state_treasuries set balance=balance-cost_value,updated_at=now() where state_id=sid and estate=coalesce(site.sponsor_estate,'Корона');
-  update fauxlore.state_profiles set treasury=treasury-cost_value where state_id=sid;
-  return jsonb_build_object('project_id',project_key,'cost',cost_value,'turns',duration);
-end $$;
 
 
 --
@@ -25651,3 +25503,50 @@ begin
   end if;
   raise sqlstate 'P0002' using message='Метод API трейтов не найден';
 end $;
+
+-- ---------------------------------------------------------------------------
+-- История изменений для игроков (2026.12.11)
+
+create table if not exists fauxlore.changelog_entries (
+  id bigint generated always as identity primary key,
+  published_at date not null default current_date,
+  version text not null default '',
+  title text not null,
+  body text not null default '',
+  category text not null default 'mechanics' check (category in ('mechanics','rules','balance','fix','content')),
+  is_published boolean not null default true
+);
+
+CREATE FUNCTION fauxlore.changelog_api(path text, method text, body jsonb, request_id uuid) returns jsonb
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO ''
+as $$
+declare a fauxlore.accounts; entry_id bigint;
+begin
+  if path='changelog' and method='GET' then
+    return coalesce((select jsonb_agg(jsonb_build_object('id',e.id,'published',to_char(e.published_at,'DD.MM.YYYY'),'title',e.title,'body',e.body,'category',e.category) order by e.published_at desc,e.id desc)
+      from (select * from fauxlore.changelog_entries where is_published order by published_at desc,id desc limit 50) e),'[]'::jsonb);
+  end if;
+  a:=fauxlore.current_account();
+  if a.role<>'admin' then raise sqlstate '42501' using message='Нужна роль администратора'; end if;
+  if path='admin/changelog' and method='POST' then
+    if length(btrim(coalesce(body->>'title',''))) not between 1 and 200 then raise sqlstate '22023' using message='Укажите заголовок записи'; end if;
+    if body->>'category' not in ('mechanics','rules','balance','fix','content') then raise sqlstate '22023' using message='Неверная категория'; end if;
+    entry_id:=nullif(body->>'id','')::bigint;
+    if entry_id is null then
+      insert into fauxlore.changelog_entries(published_at,version,title,body,category,is_published)
+      values(coalesce((body->>'published_at')::date,current_date),coalesce(body->>'version',''),btrim(body->>'title'),coalesce(body->>'body',''),body->>'category',coalesce((body->>'is_published')::boolean,true));
+    else
+      update fauxlore.changelog_entries set published_at=coalesce((body->>'published_at')::date,published_at),
+        version=coalesce(body->>'version',version),title=btrim(body->>'title'),body=coalesce(body->>'body',body),
+        category=body->>'category',is_published=coalesce((body->>'is_published')::boolean,is_published) where id=entry_id;
+    end if;
+    return jsonb_build_object('saved',true);
+  end if;
+  if path like 'admin/changelog/%' and method='DELETE' then
+    entry_id:=split_part(path,'/',3)::bigint;
+    delete from fauxlore.changelog_entries where id=entry_id;
+    if not found then raise sqlstate 'P0002' using message='Запись не найдена'; end if;
+    return jsonb_build_object('deleted',true);
+  end if;
+  raise sqlstate 'P0002' using message='Метод API истории не найден';
+end $$;

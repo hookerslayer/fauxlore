@@ -9524,10 +9524,12 @@ end $$;
 -- Name: start_ruler_succession(); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.start_ruler_succession() RETURNS trigger
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
+CREATE FUNCTION CREATE FUNCTION fauxlore.start_ruler_succession()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $$
 declare sp fauxlore.state_profiles; heir fauxlore.state_characters; cal fauxlore.game_calendar;
   authority_value text; gender_value text; race_value integer; religion_value integer;
   names_m text[]:=array['Алексей','Борис','Владимир','Глеб','Дамир','Илья','Мирослав','Ратибор','Святослав','Яромир'];
@@ -9581,7 +9583,9 @@ begin
     candidates_value:=candidates_value||jsonb_build_array(item);
   end loop;
   insert into fauxlore.state_succession_events(state_id,authority,event_type,reason,started_turn,resolves_turn,candidates)
-  values(old.state_id,authority_value,event_kind,reason_value,cal.turn,cal.turn+1,candidates_value);
+  values(old.state_id,authority_value,event_kind,reason_value,cal.turn,
+    cal.turn+1+case when coalesce(current_setting('fauxlore.turn_advance',true),'')='1' then 1 else 0 end,
+    candidates_value);
   insert into fauxlore.notifications(account_id,kind,title,message)
   select recipients.account_id,'succession','Требуется передача власти',reason_value||'. Выберите кандидата; он вступит в должность после следующей смены хода.'
   from (select distinct ast.account_id from fauxlore.account_states ast where ast.layer='states' and ast.state_id=old.state_id
@@ -11816,10 +11820,12 @@ end $_$;
 -- Name: turn_api(text, text, jsonb, uuid); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.turn_api(path text, method text, body jsonb, request_id uuid) RETURNS jsonb
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO ''
-    AS $_$
+CREATE FUNCTION CREATE FUNCTION fauxlore.turn_api(path text, method text, body jsonb, request_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $$
 declare a fauxlore.accounts; calendar_row fauxlore.game_calendar; previous fauxlore.operations;
   fingerprint text; result jsonb; cfg jsonb; tax_rows jsonb; state_rows jsonb; states_count integer:=0;
   province_row record; estate_line record; tax_gross numeric; tax_net numeric; tax_effects jsonb; crown_tax numeric; estate_tax numeric; status_value text;
@@ -11941,6 +11947,7 @@ begin
   insert into fauxlore.turn_economy_reports(year,turn,report,created_by)
     values(calendar_row.year,calendar_row.turn,report_value,a.id);
 
+  perform set_config('fauxlore.turn_advance','1',true);
   -- Keep the established annual character lifecycle within this same atomic turn.
   for province_row in
     select ch.id,ch.state_id,ch.age,ch.name,ch.surname,ch.is_current_ruler,coalesce(rc.name,'') race_name
@@ -11973,29 +11980,11 @@ begin
     end;
   end loop;
   update fauxlore.game_calendar set year=year+1,turn=turn+1,updated_at=now() where singleton=true returning * into calendar_row;
+  perform set_config('fauxlore.turn_advance','',true);
   result:=jsonb_build_object('year',calendar_row.year,'turn',calendar_row.turn,
     'calculated_year',calendar_row.year-1,'calculated_turn',calendar_row.turn-1,'states_calculated',states_count);
   insert into fauxlore.operations(account_id,request_id,fingerprint,result) values(a.id,turn_api.request_id,fingerprint,result);
   return result;
-end $_$;
-
-
---
--- Name: turn_budget_report_api(text, text); Type: FUNCTION; Schema: fauxlore; Owner: -
---
-
-CREATE FUNCTION fauxlore.turn_budget_report_api(path text, method text) RETURNS jsonb
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
-declare a fauxlore.accounts; result jsonb;
-begin
-  if path<>'admin/turn/latest-report' or method<>'GET' then raise sqlstate 'P0002' using message='Метод API не найден'; end if;
-  a:=fauxlore.current_account();
-  if a.role is distinct from 'admin' then raise sqlstate '42501' using message='Нужна роль администратора'; end if;
-  select jsonb_build_object('year',r.year,'turn',r.turn,'states',r.report) into result
-  from fauxlore.turn_economy_reports r order by r.year desc,r.turn desc limit 1;
-  return coalesce(result,jsonb_build_object('year',null,'turn',null,'states','[]'::jsonb));
 end $$;
 
 

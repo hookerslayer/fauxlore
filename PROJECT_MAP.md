@@ -204,7 +204,7 @@
 `test_*.mjs` — проверки модулей и релиза, в том числе `test_modifier_groups.mjs`
 (группы и порядок модификаторов); `test_site_build.py`,
 `test_province_mask.py` — Python-проверки; `test_colonization_cost_base.sql` —
-минимальная ставка колонизации; `test_assimilation_status_recalc.sql` — пересчёт ассимиляции при смене статуса; `test_ten_province_applications.sql` — настройки регистрации: лимит провинций, стартовая казна и престиж; `test_family_registry.sql` — родственники правителя и отдельный список связанных с государством персонажей; `test_garrison_upkeep_wall_judge.sql` — содержание
+минимальная ставка колонизации; `test_assimilation_status_recalc.sql` — пересчёт ассимиляции при смене статуса; `test_ten_province_applications.sql` — настройки регистрации: лимит провинций, стартовая казна и престиж; `test_family_registry.sql` — родственники правителя и отдельный список связанных с государством персонажей; `test_succession_window.sql` — окно выбора кандидата при смерти правителя; `test_garrison_upkeep_wall_judge.sql` — содержание
 укреплений и портов, надбавка за недозаполненный гарнизон, Судья в постах Стены и
 престиж в снимке модификаторов.
 

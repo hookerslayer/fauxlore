@@ -2113,11 +2113,13 @@ end $$;
 -- Name: character_lifecycle_api(text, text, jsonb, uuid); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.character_lifecycle_api(path text, method text, body jsonb, request_id uuid) RETURNS jsonb
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO ''
-    AS $_$
-declare a fauxlore.accounts; state_value integer; birth_value bigint; candidate_value bigint; state_row fauxlore.state_profiles;
+CREATE FUNCTION fauxlore.character_lifecycle_api(path text, method text, body jsonb, request_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $
+declare a fauxlore.accounts; state_value integer; birth_value bigint; child_id bigint; candidate_value bigint; state_row fauxlore.state_profiles;
   ruler fauxlore.state_characters; event_row fauxlore.state_birth_events; calendar_row fauxlore.game_calendar;
   result jsonb; fingerprint text; previous fauxlore.operations; names_value jsonb; child jsonb; candidate fauxlore.state_marriage_candidates; spouse_row fauxlore.state_characters;
   gender_value text; race_values integer[]; candidate_names text[]; candidate_surnames text[]; candidate_religion integer;
@@ -2148,7 +2150,11 @@ begin
       child:=event_row.children->i;
       insert into fauxlore.state_characters(state_id,name,surname,gender,age,race_id,religion_id,legitimacy,father_id,mother_id)
       values(state_value,btrim(names_value->>i),coalesce((select surname from fauxlore.state_characters where id=event_row.father_id),''),
-        child->>'gender',0,(child->>'race_id')::integer,(child->>'religion_id')::integer,child->>'legitimacy',event_row.father_id,event_row.mother_id);
+        child->>'gender',0,(child->>'race_id')::integer,(child->>'religion_id')::integer,child->>'legitimacy',event_row.father_id,event_row.mother_id)
+      returning id into child_id;
+      insert into fauxlore.character_traits(character_id,trait_key,source)
+        select child_id,k,'birth' from jsonb_array_elements_text(coalesce(child->'traits','[]'::jsonb)) k
+        on conflict do nothing;
     end loop;
     update fauxlore.state_birth_events set named_at=now() where id=birth_value;
     result:=jsonb_build_object('named',jsonb_array_length(names_value),'birth_id',birth_value);
@@ -2225,6 +2231,7 @@ begin
     if state_row.prestige<fauxlore.permanent_prestige_action_cost(state_value,10) then raise sqlstate '22023' using message='Для местного брака требуется 10 ОП'; end if;
     insert into fauxlore.state_characters(state_id,name,surname,gender,age,race_id,religion_id,legitimacy)
     values(state_value,candidate.name,candidate.surname,candidate.gender,candidate.age,candidate.race_id,candidate.religion_id,'Неприменимо') returning * into spouse_row;
+    perform fauxlore.generate_character_traits(spouse_row.id,spouse_row.age);
     insert into fauxlore.state_marriages(character_a_id,character_b_id,marriage_type,lawful_for_a,lawful_for_b,started_at_turn)
     values(ruler.id,spouse_row.id,'local',authority_name='Династия',authority_name='Династия',calendar_row.turn);
     update fauxlore.state_marriage_candidates set selected_at=now() where id=(body->>'candidate_id')::bigint;
@@ -2235,101 +2242,7 @@ begin
     return result;
   end if;
   raise sqlstate '22023' using message='Недопустимый запрос';
-end $_$;
-
-
---
--- Name: characters_api(text, text, jsonb, uuid); Type: FUNCTION; Schema: fauxlore; Owner: -
---
-
-CREATE FUNCTION fauxlore.characters_api(path text, method text, body jsonb, request_id uuid) RETURNS jsonb
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO ''
-    AS $_$
-declare a fauxlore.accounts; state_value integer; result jsonb;
-begin
-  if method<>'GET' or body<>'{}'::jsonb then
-    raise sqlstate '22023' using message='Недопустимый запрос';
-  end if;
-  a:=fauxlore.current_account();
-  if path ~ '^my/states/[0-9]+/characters$' then
-    state_value:=split_part(path,'/',3)::integer;
-    if not exists(select 1 from fauxlore.account_states ast where ast.account_id=a.id and ast.state_id=state_value) then
-      raise sqlstate '42501' using message='Нет доступа к этому государству';
-    end if;
-  elsif path ~ '^admin/states/[0-9]+/characters$' then
-    if a.role<>'admin' then raise sqlstate '42501' using message='Нужна роль администратора'; end if;
-    state_value:=split_part(path,'/',3)::integer;
-  else
-    raise sqlstate '22023' using message='Некорректный запрос';
-  end if;
-  if not exists(select 1 from fauxlore.state_profiles where state_id=state_value) then
-    raise sqlstate 'P0002' using message='Государство не найдено';
-  end if;
-  result:=fauxlore.state_characters_payload(state_value);
-  return result;
-end $_$;
-
-
---
--- Name: charge_army_upkeep_before_turn(); Type: FUNCTION; Schema: fauxlore; Owner: -
---
-
-CREATE FUNCTION fauxlore.charge_army_upkeep_before_turn() RETURNS trigger
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
-declare report_value jsonb; state_row record; formation_row record; cost numeric; total_cost numeric;
- crown_balance numeric; closing_balance numeric; details jsonb; unpaid_mercenaries integer; home_city integer;
-begin
- if new.year=old.year and new.turn=old.turn then return new; end if;
- select report into report_value from fauxlore.turn_economy_reports where year=old.year and turn=old.turn for update;
- if report_value is null then raise sqlstate '22023' using message='Не найден налоговый отчёт для расчётного хода'; end if;
- for state_row in select state_id from fauxlore.state_profiles order by state_id loop
-  select balance into crown_balance from fauxlore.state_treasuries where state_id=state_row.state_id and estate='Корона' for update;
-  crown_balance:=coalesce(crown_balance,0);total_cost:=0;details:='[]'::jsonb;unpaid_mercenaries:=0;
-  for formation_row in select f.*,g.price mercenary_price,g.city_province_id,
-     (select coalesce(sum(case when u.name='Копейщик' then greatest(0,fu.quantity-f.free_upkeep_quantity)*u.upkeep*fauxlore.military_unit_cost_factor(f.state_id,u.id,'upkeep')
-       else fu.quantity*u.upkeep*fauxlore.military_unit_cost_factor(f.state_id,u.id,'upkeep') end),0) from fauxlore.military_formation_units fu
-       join fauxlore.military_unit_catalog u on u.id=fu.unit_id where fu.formation_id=f.id) regular_cost
-     from fauxlore.military_formations f left join fauxlore.mercenary_groups g on g.id=f.mercenary_group_id
-     where f.state_id=state_row.state_id and f.active and f.kind<>'militia' order by f.id loop
-    cost:=case when formation_row.kind='mercenary' then formation_row.mercenary_price*greatest(0,1+fauxlore.state_permanent_modifier_total(state_row.state_id,array['mercenary_upkeep'],null,null))*fauxlore.state_cost_multiplier(state_row.state_id) else formation_row.regular_cost end;
-    if formation_row.kind='mercenary' and crown_balance-total_cost<cost then
-      update fauxlore.military_formations set active=false,province_id=formation_row.city_province_id where id=formation_row.id;
-      update fauxlore.provinces set development=greatest(0,coalesce(development,0)-5) where id=formation_row.city_province_id;
-      unpaid_mercenaries:=unpaid_mercenaries+1;
-      details:=details||jsonb_build_array(jsonb_build_object('formation_id',formation_row.id,'name',formation_row.name,'dissolved',true));
-    else
-      total_cost:=total_cost+cost;
-      details:=details||jsonb_build_array(jsonb_build_object('formation_id',formation_row.id,'name',formation_row.name,'cost',cost));
-    end if;
-  end loop;
-  if unpaid_mercenaries>0 then
-    insert into fauxlore.military_mercenary_loyalty(state_id,remaining) values(state_row.state_id,.05*unpaid_mercenaries)
-      on conflict(state_id) do update set remaining=fauxlore.military_mercenary_loyalty.remaining+excluded.remaining;
-    update fauxlore.state_group_politics set loyalty=greatest(0,loyalty-.05*unpaid_mercenaries)
-      where state_id=state_row.state_id and group_type='estate' and group_key='Горожане';
-  end if;
-  if total_cost<>0 then
-    update fauxlore.state_treasuries set balance=balance-total_cost,updated_at=now()
-      where state_id=state_row.state_id and estate='Корона';
-    insert into fauxlore.state_budget_ledger(state_id,estate,year,turn,kind,unit_type_id,cash_delta,debt_delta,details)
-      values(state_row.state_id,'Корона',old.year,old.turn,'army_upkeep',null,-total_cost,0,
-        jsonb_build_object('formations',details));
-  end if;
-  select coalesce(sum(balance),0) into closing_balance from fauxlore.state_treasuries where state_id=state_row.state_id;
-  update fauxlore.state_profiles set treasury=closing_balance where state_id=state_row.state_id;
-  select coalesce(jsonb_agg(case when (x.value->>'id')::integer=state_row.state_id then
-   x.value||jsonb_build_object('army_upkeep',total_cost,'army_upkeep_paid',total_cost,
-     'army_upkeep_arrears',0,'closing_treasury',closing_balance,'army_details',details,
-     'tax_buckets',coalesce(x.value->'tax_buckets','{}'::jsonb)||jsonb_build_object('Корона',crown_balance-total_cost))
-   else x.value end order by x.ord),'[]'::jsonb) into report_value
-   from jsonb_array_elements(report_value) with ordinality x(value,ord);
- end loop;
- update fauxlore.turn_economy_reports set report=report_value where year=old.year and turn=old.turn;
- return new;
-end $$;
+end $;
 
 
 --
@@ -7310,12 +7223,14 @@ end $$;
 -- Name: process_annual_births(); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.process_annual_births() RETURNS trigger
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
+CREATE FUNCTION fauxlore.process_annual_births()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $
 declare couple record; child_count integer; child_race integer; children_value jsonb; mother_death_chance numeric; mother_died boolean;
-  child_index integer; is_lawful boolean; father_race text; mother_race text; authority_name text; birth_roll numeric;
+  child_index integer; is_lawful boolean; father_race text; mother_race text; authority_name text; birth_roll numeric; child_gender text;
 begin
   if new.year=old.year then return new; end if;
   for couple in
@@ -7334,6 +7249,7 @@ begin
     left join fauxlore.map_categories mr on mr.layer='races' and mr.id=mother.race_id
     where m.ended_at_turn is null and a.gender<>b.gender and father.gender='Мужской' and father.age<60
       and mother.gender='Женский' and mother.age<45
+      and not exists(select 1 from fauxlore.character_traits ct where ct.character_id in (father.id,mother.id) and ct.trait_key='infertile')
   loop
     father_race:=couple.father_race; mother_race:=couple.mother_race;
     if father_race=mother_race and father_race in ('Люди','Эльфы','Дварфы','Зверолюди') then
@@ -7350,10 +7266,12 @@ begin
     authority_name:=coalesce(couple.principles->>'authority',''); is_lawful:=authority_name='Династия' and couple.lawful_for_mother;
     children_value:='[]'::jsonb;
     for child_index in 1..child_count loop
+      child_gender:=case when random()<.5 then 'Мужской' else 'Женский' end;
       children_value:=children_value||jsonb_build_array(jsonb_build_object(
-        'gender',case when random()<.5 then 'Мужской' else 'Женский' end,'race_id',child_race,
+        'gender',child_gender,'race_id',child_race,
         'religion_id',case when random()<.5 then couple.father_religion_id else couple.mother_religion_id end,
-        'legitimacy',case when authority_name='Династия' then case when is_lawful then 'Законный' else 'Незаконный' end else 'Неприменимо' end));
+        'legitimacy',case when authority_name='Династия' then case when is_lawful then 'Законный' else 'Незаконный' end else 'Неприменимо' end,
+        'traits',to_jsonb(fauxlore.roll_genetic_traits(couple.father_id,couple.mother_id,child_gender))));
     end loop;
     mother_death_chance:=case when couple.mother_age<35 then .01 when couple.mother_age<40 then .03 else .07 end
       +case when child_count=2 then .02 when child_count=3 then .04 else 0 end;
@@ -7368,7 +7286,7 @@ begin
         union select ac.id from fauxlore.accounts ac where ac.role='admin' and not exists(select 1 from fauxlore.account_states ast where ast.layer='states' and ast.state_id=couple.state_id)) recipients;
   end loop;
   return new;
-end $$;
+end $;
 
 
 --
@@ -9707,7 +9625,7 @@ CREATE FUNCTION fauxlore.state_characters_payload(target_state_id integer)
  LANGUAGE sql
  SECURITY DEFINER
  SET search_path TO ''
-AS $$
+AS $
   with recursive ruler as (
     select ch.* from fauxlore.state_characters ch
     where ch.state_id=target_state_id and (ch.is_current_ruler or not exists(
@@ -9758,10 +9676,11 @@ AS $$
     'religion',(select c.name from fauxlore.map_categories c where c.layer='religions' and c.id=r.religion_id),
     'alive',r.alive,'legitimacy',r.legitimacy,'is_current_ruler',r.is_current_ruler,'is_regent',r.is_regent,
     'relationship',r.relationship,'related_to_ruler',r.related_to_ruler,'in_state',r.state_id=target_state_id,
+    'traits',coalesce((select jsonb_agg(jsonb_build_object('key',td.key,'name',td.name,'description',td.description,'category',td.category,'is_dangerous',td.is_dangerous,'is_harmful',td.is_harmful,'effects',td.effects) order by td.category,td.sort_order) from fauxlore.character_traits ct join fauxlore.trait_definitions td on td.key=ct.trait_key where ct.character_id=r.id),'[]'::jsonb),
     'state_name',(select c.name from fauxlore.map_categories c where c.layer='states' and c.id=r.state_id)
   ) order by r.related_to_ruler desc,r.is_current_ruler desc,r.is_regent desc,r.age desc,r.id),'[]'::jsonb)
   from (select * from related union all select * from others) r
-$$;
+$;
 
 
 --
@@ -10468,10 +10387,12 @@ $$;
 -- Name: state_permanent_modifiers_base(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.state_permanent_modifiers_base(target_state integer) RETURNS jsonb
-    LANGUAGE sql STABLE SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
+CREATE FUNCTION fauxlore.state_permanent_modifiers_base(target_state integer)
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $
 with state_row as (
   select sp.principles,sp.state_id from fauxlore.state_profiles sp where sp.state_id=target_state
 ), present_groups as (
@@ -10516,6 +10437,15 @@ with state_row as (
         join fauxlore.province_values zone on zone.province_id=owner.province_id and zone.layer='trade' and zone.category_id=gm.trade_zone_id
         where owner.layer='states' and owner.category_id=target_state))
     and (gm.expires_year is null or (g.year*10000+g.turn)<(gm.expires_year*10000+gm.expires_turn))
+  union all
+  select 'trait',td.name,(e->>'value')::numeric,e->>'key',coalesce(e->>'label',e->>'key'),coalesce(e->>'unit',''),'Государство','',9,
+    null::integer,null::integer,null::integer,null::integer
+  from fauxlore.state_characters ch
+  join fauxlore.character_traits ct on ct.character_id=ch.id
+  join fauxlore.trait_definitions td on td.key=ct.trait_key and td.active
+  cross join lateral jsonb_array_elements(td.effects) e
+  where ch.state_id=target_state and ch.is_current_ruler and ch.alive
+    and (e->>'key') not in ('death_chance','birth_chance')
 )
 select coalesce(jsonb_agg(jsonb_build_object(
   'source_kind',source_kind,'source',source_key,'key',modifier_key,'effect',effect,'value',value,
@@ -10536,7 +10466,7 @@ select coalesce(jsonb_agg(jsonb_build_object(
     join fauxlore.map_categories target on target.layer='states' and target.id=target_state
     where e.ended_at is null and (v.category_id=target_state or
       (f.scope='province' and lower(ep.occupation)=lower(target.name)))), '[]'::jsonb) || coalesce((select jsonb_agg(jsonb_build_object('source_kind','admin_history','source',e.source,'key','instant_'||e.effect_key,'effect',case e.effect_key when 'population' then 'Разовое изменение населения' else 'Разовое изменение развития' end,'value',e.value,'unit',case e.effect_key when 'population' then 'чел.' else 'ур.' end,'scope',p.name,'condition','','status','Применён','duration','Разовое','target_province_id',e.province_id,'target_trade_zone_id',null) order by e.created_at desc,e.id desc) from fauxlore.instant_modifier_events e join fauxlore.provinces p on p.id=e.province_id where e.state_id=target_state),'[]'::jsonb) || coalesce((select jsonb_agg(jsonb_build_object('source_kind','admin_history','source',e.source,'key','instant_resource_'||e.resource,'effect',case e.resource when 'treasury' then 'Разовое изменение Казны · '||e.estate else 'Разовое изменение Престижа' end,'value',e.value,'unit',case e.resource when 'treasury' then 'G' else 'ОП' end,'scope','Государство','condition','','status','Применён','duration','Разовое','target_province_id',null,'target_trade_zone_id',null) order by e.created_at desc,e.id desc) from fauxlore.instant_resource_modifier_events e where e.state_id=target_state),'[]'::jsonb) from modifiers
-$$;
+$;
 
 
 --
@@ -11889,7 +11819,7 @@ CREATE FUNCTION CREATE FUNCTION fauxlore.turn_api(path text, method text, body j
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO ''
-AS $$
+AS $
 declare a fauxlore.accounts; calendar_row fauxlore.game_calendar; previous fauxlore.operations;
   fingerprint text; result jsonb; cfg jsonb; tax_rows jsonb; state_rows jsonb; states_count integer:=0;
   province_row record; estate_line record; tax_gross numeric; tax_net numeric; tax_effects jsonb; crown_tax numeric; estate_tax numeric; status_value text;
@@ -12021,15 +11951,12 @@ begin
     declare age_value integer; death_chance numeric; died boolean;
     begin
       age_value:=least(250,province_row.age+1);
-      death_chance:=case
-        when province_row.race_name in ('Люди','Полуэльфы','Зверолюди') then case when age_value<60 then 0 when age_value<=70 then .05 when age_value<=80 then .15 when age_value<=90 then .25 when age_value<=100 then .50 else .70 end
-        when province_row.race_name='Дварфы' then case when age_value<80 then 0 when age_value<=90 then .05 when age_value<=100 then .15 when age_value<=110 then .25 when age_value<=120 then .50 else .70 end
-        when province_row.race_name='Эльфы' then case when age_value<100 then 0 when age_value<=120 then .05 when age_value<=140 then .15 when age_value<=160 then .25 when age_value<=180 then .50 else .70 end
-        else 0 end;
+      death_chance:=fauxlore.character_death_chance(province_row.id,age_value,province_row.race_name);
       died:=death_chance>0 and random()<death_chance;
       update fauxlore.state_characters set age=age_value,alive=not died,
         died_at_turn=case when died then calendar_row.turn else died_at_turn end,
         is_current_ruler=case when died and province_row.is_current_ruler then false else is_current_ruler end where id=province_row.id;
+      if not died then perform fauxlore.roll_personality_trait(province_row.id,age_value); end if;
       if died and province_row.is_current_ruler then
         insert into fauxlore.notifications(account_id,kind,title,message)
         select recipients.account_id,'ruler_death','Умер правитель государства',
@@ -12049,7 +11976,7 @@ begin
     'calculated_year',calendar_row.year-1,'calculated_turn',calendar_row.turn-1,'states_calculated',states_count);
   insert into fauxlore.operations(account_id,request_id,fingerprint,result) values(a.id,turn_api.request_id,fingerprint,result);
   return result;
-end $$;
+end $;
 
 
 --
@@ -12949,7 +12876,7 @@ CREATE FUNCTION public.fauxlore_api(path text, method text DEFAULT 'GET'::text, 
  RETURNS jsonb
  LANGUAGE plpgsql
  SET search_path TO ''
-AS $$ begin
+AS $ begin
  if path ~ '^admin/(markers/[0-9]+/position|characters/[0-9]+)$' then return fauxlore.admin_marker_character_edit_api(path,method,body,request_id); end if;
  if path ~ '^(my|admin)/states/[0-9]+/estate-tax-rates$' then return fauxlore.estate_tax_rates_api(path,method,body,request_id); end if; if path in ('economy/config','admin/economy/config') then return fauxlore.economy_config_api(path,method,body,request_id);
  elsif path ~ '^(my|admin)/states/[0-9]+/politics$' and method='PATCH' then return fauxlore.group_status_api(path,method,body,request_id); end if;
@@ -12982,6 +12909,7 @@ if path ~ '^(my|admin)/states/[0-9]+/loans(/(borrow|[0-9]+/repay))?$' then retur
  elsif path ~ '^(my|admin)/states/[0-9]+/marriages(/[0-9]+/dissolve)?$' then return fauxlore.marriage_dissolution_api(path,method,body,request_id); elsif path='my/marriage-offers' or path ~ '^(my|admin)/marriage-offers/[0-9]+/(accept|reject)$' then return fauxlore.dynastic_marriage_api(path,method,body,request_id);
  elsif path ~ '^(my|admin)/states/[0-9]+/abdicate$' then return fauxlore.abdicate_api(path,method,body,request_id);
  elsif path ~ '^(my|admin)/states/[0-9]+/(succession(/events/[0-9]+/choose)?|politics|designate)$' then return fauxlore.succession_api(path,method,body,request_id);
+ elsif path='admin/traits' or path like 'admin/traits/%' or path ~ '^admin/characters/[0-9]+/traits$' then return fauxlore.admin_traits_api(path,method,body,request_id);
  elsif path='my/applications' and method='GET' then return fauxlore.my_applications(); elsif path='my/applications' and method='POST' then return fauxlore.registration_api_with_surname(path,method,body,request_id);
  elsif path ~ '^admin/applications/[0-9]+$' and method='PATCH' then return fauxlore.registration_api_with_surname(path,method,body,request_id);
  elsif path in ('registration/settings','admin/registration/settings') then return fauxlore.registration_api(path,method,body,request_id);
@@ -12994,7 +12922,7 @@ if path ~ '^(my|admin)/states/[0-9]+/loans(/(borrow|[0-9]+/repay))?$' then retur
  elsif path='admin/states' then return fauxlore.state_api(path,method,body,request_id);
  elsif path='my/states' or path like 'admin/states/%' then return fauxlore.game_state_api(path,method,body,request_id);
  elsif path='my/diplomatic-proposals' or path ~ '^my/diplomatic-proposals/[0-9]+/(accept|reject|cancel|end)$' then return fauxlore.diplomatic_proposals_api(path,method,body,request_id); else return fauxlore.api(path,method,body,request_id); end if;
-end $$;
+end $;
 
 CREATE FUNCTION public.garrison_api(action text, target_state integer DEFAULT NULL::integer, province_key integer DEFAULT NULL::integer, payload jsonb DEFAULT '{}'::jsonb) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
@@ -25461,3 +25389,262 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 
 \unrestrict XKGvTzpsR91XlEW4MeLJiGmCd0gSdHvWcHBhGw5OlVnt3HwSdzwJhyqKbGu8PYs
 
+-- ---------------------------------------------------------------------------
+-- Трейты персонажей (2026.12.11)
+
+create table if not exists fauxlore.trait_definitions (
+  key text primary key,
+  name text not null,
+  description text not null default '',
+  category text not null check (category in ('genetic','personality')),
+  is_dangerous boolean not null default false,
+  is_harmful boolean not null default false,
+  generation_chance numeric not null default 0 check (generation_chance between 0 and 1),
+  inherit_chance_one numeric not null default 0 check (inherit_chance_one between 0 and 1),
+  inherit_chance_both numeric not null default 0 check (inherit_chance_both between 0 and 1),
+  effects jsonb not null default '[]'::jsonb,
+  incompatible text[] not null default '{}',
+  active boolean not null default true,
+  sort_order integer not null default 0,
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists fauxlore.character_traits (
+  character_id bigint not null references fauxlore.state_characters(id) on delete cascade,
+  trait_key text not null references fauxlore.trait_definitions(key) on delete cascade,
+  source text not null default 'birth' check (source in ('birth','life','admin','migration')),
+  acquired_turn integer,
+  acquired_at timestamptz not null default now(),
+  primary key (character_id, trait_key)
+);
+
+CREATE FUNCTION fauxlore.character_death_chance(target_character_id bigint, target_age integer, race_name text)
+ RETURNS numeric
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $
+  select least(0.95, greatest(0,
+    (case
+      when race_name in ('Люди','Полуэльфы','Зверолюди') then
+        case when target_age<60 then 0 when target_age<=70 then .05 when target_age<=80 then .15
+             when target_age<=90 then .25 when target_age<=100 then .50 else .70 end
+      when race_name='Дварфы' then
+        case when target_age<80 then 0 when target_age<=90 then .05 when target_age<=100 then .15
+             when target_age<=110 then .25 when target_age<=120 then .50 else .70 end
+      when race_name='Эльфы' then
+        case when target_age<100 then 0 when target_age<=120 then .05 when target_age<=140 then .15
+             when target_age<=160 then .25 when target_age<=180 then .50 else .70 end
+      else 0 end)
+    + case when target_age>=16 then coalesce((
+        select sum((e->>'value')::numeric)
+        from fauxlore.character_traits ct
+        join fauxlore.trait_definitions td on td.key=ct.trait_key
+        cross join lateral jsonb_array_elements(td.effects) e
+        where ct.character_id=target_character_id and (e->>'key')='death_chance'
+      ),0) else 0 end
+  ))
+$;
+
+CREATE FUNCTION fauxlore.close_kin_penalty(first_id bigint, second_id bigint)
+ RETURNS numeric
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $
+  with recursive anc(side,id,depth) as (
+    select side,id,1 from (
+      select 'a' side,x.id from fauxlore.state_characters c
+        cross join lateral (select c.father_id as id union all select c.mother_id) x
+        where c.id=first_id and x.id is not null
+      union all
+      select 'b',x.id from fauxlore.state_characters c
+        cross join lateral (select c.father_id as id union all select c.mother_id) x
+        where c.id=second_id and x.id is not null
+    ) s
+    union
+    select a.side,x.id,a.depth+1
+    from anc a
+    cross join lateral (
+      select c.father_id as id from fauxlore.state_characters c where c.id=a.id and c.father_id is not null
+      union all
+      select c.mother_id from fauxlore.state_characters c where c.id=a.id and c.mother_id is not null
+    ) x
+    where a.depth<4
+  ), shared as (
+    select min(a.depth) depth,count(*) cnt
+    from anc a join anc b on b.id=a.id and b.side='b'
+    where a.side='a'
+  )
+  select case when coalesce((select cnt from shared),0)=0 then 0
+    else case when (select depth from shared)<=1 then 0.20
+              when (select depth from shared)<=3 then 0.10
+              else 0.05 end
+         + case when (select cnt from shared)>=2 then 0.05 else 0 end
+  end
+$;
+
+CREATE FUNCTION fauxlore.roll_genetic_traits(father_id bigint, mother_id bigint, child_gender text)
+ RETURNS text[]
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $
+declare result_danger text[]:='{}'; result_other text[]:='{}'; r record;
+  chance numeric; has_f boolean; has_m boolean; kin numeric;
+  f_traits text[]:='{}'; m_traits text[]:='{}';
+  parent_hemophilia boolean:=false;
+begin
+  select coalesce(array_agg(trait_key),'{}') into f_traits from fauxlore.character_traits where character_id=father_id;
+  select coalesce(array_agg(trait_key),'{}') into m_traits from fauxlore.character_traits where character_id=mother_id;
+  kin:=fauxlore.close_kin_penalty(father_id,mother_id);
+  parent_hemophilia:=exists(select 1 from fauxlore.character_traits
+    where character_id in (father_id,mother_id) and trait_key in ('hemophilia','hemophilia_carrier'));
+
+  for r in select * from fauxlore.trait_definitions
+    where category='genetic' and active and key not in ('hemophilia','hemophilia_carrier')
+    order by is_dangerous desc,sort_order
+  loop
+    has_f:=r.key=any(f_traits); has_m:=r.key=any(m_traits);
+    chance:=r.generation_chance;
+    if has_f and has_m then chance:=greatest(chance,r.inherit_chance_both);
+    elsif has_f or has_m then chance:=greatest(chance,r.inherit_chance_one); end if;
+    if r.is_harmful then chance:=least(0.5,chance+kin); end if;
+    if random()<chance then
+      if r.is_dangerous then
+        if cardinality(result_danger)=0 then result_danger:=result_danger||r.key; end if;
+      elsif cardinality(result_danger)+cardinality(result_other)<2 then
+        result_other:=result_other||r.key;
+      end if;
+    end if;
+  end loop;
+
+  if not parent_hemophilia then
+    if child_gender='Мужской' and random()<0.005 then result_danger:=array_append(result_danger,'hemophilia');
+    elsif child_gender='Женский' and random()<0.002 then result_other:=array_append(result_other,'hemophilia_carrier');
+    end if;
+  else
+    if father_id is not null and 'hemophilia'=any(f_traits) and child_gender='Женский' then
+      result_other:=array_append(result_other,'hemophilia_carrier');
+    end if;
+    if mother_id is not null and 'hemophilia_carrier'=any(m_traits) then
+      if child_gender='Мужской' then
+        if cardinality(result_danger)=0 and random()<0.5 then result_danger:=array_append(result_danger,'hemophilia'); end if;
+      elsif random()<0.5 then
+        if cardinality(result_danger)+cardinality(result_other)<2 then result_other:=array_append(result_other,'hemophilia_carrier'); end if;
+      end if;
+    end if;
+  end if;
+
+  return (select coalesce(array_agg(distinct k),'{}') from unnest(result_danger||result_other) k);
+end $;
+
+CREATE FUNCTION fauxlore.roll_personality_trait(target_character_id bigint, age_value integer)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $
+declare chosen text;
+begin
+  if age_value=0 or age_value%10<>0 then return; end if;
+  if (select count(*) from fauxlore.character_traits ct join fauxlore.trait_definitions td on td.key=ct.trait_key
+      where ct.character_id=target_character_id and td.category='personality')>=4 then return; end if;
+  if random()>=0.35 then return; end if;
+  select td.key into chosen
+  from fauxlore.trait_definitions td
+  where td.category='personality' and td.active
+    and not exists(select 1 from fauxlore.character_traits ct where ct.character_id=target_character_id and ct.trait_key=td.key)
+    and not exists(select 1 from fauxlore.character_traits ct where ct.character_id=target_character_id and ct.trait_key=any(td.incompatible))
+    and not exists(select 1 from fauxlore.character_traits ct join fauxlore.trait_definitions cur on cur.key=ct.trait_key
+      where ct.character_id=target_character_id and td.key=any(cur.incompatible))
+  order by random() limit 1;
+  if chosen is not null then
+    insert into fauxlore.character_traits(character_id,trait_key,source,acquired_turn)
+      values(target_character_id,chosen,'life',(select turn from fauxlore.game_calendar where singleton))
+      on conflict do nothing;
+  end if;
+end $;
+
+CREATE FUNCTION fauxlore.generate_character_traits(target_character_id bigint, current_age integer)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $
+declare person record; traits text[]; m integer;
+begin
+  select id,father_id,mother_id,gender from fauxlore.state_characters where id=target_character_id into person;
+  if not found then return; end if;
+  if exists(select 1 from fauxlore.character_traits where character_id=target_character_id) then return; end if;
+  traits:=fauxlore.roll_genetic_traits(person.father_id,person.mother_id,person.gender);
+  if cardinality(traits)>0 then
+    insert into fauxlore.character_traits(character_id,trait_key,source)
+      select target_character_id,k,'migration' from unnest(traits) k on conflict do nothing;
+  end if;
+  for m in select generate_series(10,current_age,10) loop
+    perform fauxlore.roll_personality_trait(target_character_id,m);
+  end loop;
+end $;
+
+CREATE FUNCTION fauxlore.admin_traits_api(path text, method text, body jsonb, request_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $
+declare a fauxlore.accounts; key_value text; character_value bigint; result jsonb;
+begin
+  a:=fauxlore.current_account();
+  if a.role<>'admin' then raise sqlstate '42501' using message='Нужна роль администратора'; end if;
+  if path='admin/traits' and method='GET' then
+    return coalesce((select jsonb_agg(to_jsonb(td) order by td.category,td.sort_order,td.name) from fauxlore.trait_definitions td),'[]'::jsonb);
+  end if;
+  if path='admin/traits' and method='POST' then
+    key_value:=btrim(coalesce(body->>'key',''));
+    if key_value !~ '^[a-z][a-z0-9_]{0,49}$' then raise sqlstate '22023' using message='Ключ трейта: латиница, цифры и подчёркивание'; end if;
+    if length(btrim(coalesce(body->>'name',''))) not between 1 and 100 then raise sqlstate '22023' using message='Укажите название трейта'; end if;
+    if body->>'category' not in ('genetic','personality') then raise sqlstate '22023' using message='Категория должна быть genetic или personality'; end if;
+    if jsonb_typeof(coalesce(body->'effects','[]'::jsonb)) is distinct from 'array' then raise sqlstate '22023' using message='Эффекты должны быть массивом'; end if;
+    if exists(select 1 from jsonb_array_elements(coalesce(body->'effects','[]'::jsonb)) e
+      where jsonb_typeof(e->'value') is distinct from 'number'
+        or coalesce(e->>'key','') not in (select distinct modifier_key from fauxlore.permanent_modifier_definitions)
+           and coalesce(e->>'key','') not in ('death_chance','birth_chance')) then
+      raise sqlstate '22023' using message='Неизвестный параметр эффекта или нечисловое значение'; end if;
+    insert into fauxlore.trait_definitions(key,name,description,category,is_dangerous,is_harmful,generation_chance,
+      inherit_chance_one,inherit_chance_both,effects,incompatible,active,sort_order,updated_at)
+    values(key_value,btrim(body->>'name'),coalesce(body->>'description',''),body->>'category',
+      coalesce((body->>'is_dangerous')::boolean,false),coalesce((body->>'is_harmful')::boolean,false),
+      coalesce((body->>'generation_chance')::numeric,0),coalesce((body->>'inherit_chance_one')::numeric,0),
+      coalesce((body->>'inherit_chance_both')::numeric,0),coalesce(body->'effects','[]'::jsonb),
+      coalesce((select array_agg(x) from jsonb_array_elements_text(coalesce(body->'incompatible','[]'::jsonb)) x),'{}'::text[]),
+      coalesce((body->>'active')::boolean,true),coalesce((body->>'sort_order')::integer,0),now())
+    on conflict (key) do update set name=excluded.name,description=excluded.description,category=excluded.category,
+      is_dangerous=excluded.is_dangerous,is_harmful=excluded.is_harmful,generation_chance=excluded.generation_chance,
+      inherit_chance_one=excluded.inherit_chance_one,inherit_chance_both=excluded.inherit_chance_both,
+      effects=excluded.effects,incompatible=excluded.incompatible,active=excluded.active,sort_order=excluded.sort_order,updated_at=now();
+    update fauxlore._settings set value_json=to_jsonb((value_json#>>'{}')::bigint+1) where key='data_revision';
+    return jsonb_build_object('saved',true,'key',key_value);
+  end if;
+  if path like 'admin/traits/%' and method='DELETE' then
+    key_value:=split_part(path,'/',3);
+    delete from fauxlore.trait_definitions where key=key_value;
+    if not found then raise sqlstate 'P0002' using message='Трейт не найден'; end if;
+    update fauxlore._settings set value_json=to_jsonb((value_json#>>'{}')::bigint+1) where key='data_revision';
+    return jsonb_build_object('deleted',true,'key',key_value);
+  end if;
+  if path ~ '^admin/characters/[0-9]+/traits$' and method='PATCH' then
+    character_value:=split_part(path,'/',3)::bigint;
+    if not exists(select 1 from fauxlore.state_characters where id=character_value) then raise sqlstate 'P0002' using message='Персонаж не найден'; end if;
+    if jsonb_typeof(body->'traits') is distinct from 'array' then raise sqlstate '22023' using message='Передайте список трейтов'; end if;
+    if exists(select 1 from jsonb_array_elements_text(body->'traits') k where not exists(select 1 from fauxlore.trait_definitions td where td.key=k)) then
+      raise sqlstate '22023' using message='Неизвестный трейт'; end if;
+    delete from fauxlore.character_traits where character_id=character_value;
+    insert into fauxlore.character_traits(character_id,trait_key,source,acquired_turn)
+      select character_value,k,'admin',(select turn from fauxlore.game_calendar where singleton)
+      from jsonb_array_elements_text(body->'traits') k;
+    update fauxlore._settings set value_json=to_jsonb((value_json#>>'{}')::bigint+1) where key='data_revision';
+    return jsonb_build_object('saved',true,'character_id',character_value);
+  end if;
+  raise sqlstate 'P0002' using message='Метод API трейтов не найден';
+end $;

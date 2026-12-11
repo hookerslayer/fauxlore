@@ -985,3 +985,6 @@ dialog.military-formation-dialog .modal-shell{height:auto;max-height:calc(100dvh
 .siege-buy{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .siege-buy input{width:64px}
 @media(max-width:600px){.siege-buy{display:grid}.siege-buy input{width:100%}}
+.trait-badge{display:inline-block;padding:1px 6px;margin:1px 2px;border:1px solid rgba(255,255,255,.25);border-radius:10px;font-size:11px;line-height:1.4;white-space:nowrap;color:inherit}
+.trait-badge.danger{border-color:#b45454;color:#e79a9a}
+

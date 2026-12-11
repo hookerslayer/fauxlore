@@ -476,6 +476,7 @@ const MASTER_TABS_ADMIN=[
   ['events','События'],
   ['military','Военное'],
   ['economy','Экономика'],
+  ['traits','Трейты'],
   ['map','Карта'],
 ];
 const MASTER_TABS_JUDGE=[
@@ -549,12 +550,52 @@ function renderMasterTab(container,tab){
     void renderAdminResourceEditor(container.querySelector('[data-master-economy]'));
     return;
   }
+  if(tab==='traits'){container.innerHTML='<section class="application-panel" data-master-traits></section>';void renderAdminTraits(container.querySelector('[data-master-traits]'));return;}
   if(tab==='map'){
     container.innerHTML='<section class="application-panel"><h3>Редактор карты</h3><p class="hint">Рисование провинций, маркеры и цвета остаются на карте, чтобы не терять контекст.</p><button type="button" id="master-open-map">Открыть карту и редактор</button></section><section class="application-panel" data-master-rollback></section>';
     container.querySelector('#master-open-map').onclick=()=>{showMap();setTimeout(()=>{if(!$('panel-admin').hidden)togglePanel('admin');},60);};
     void renderAdminRollback(container.querySelector('[data-master-rollback]'));
   }
 }
+async function renderAdminTraits(host){
+  if(!host)return;
+  host.innerHTML='<h3>Трейты</h3><p class="hint">Загружаю…</p>';
+  let traits=[];
+  try{traits=await api('admin/traits');}catch(error){host.innerHTML=`<p class="form-message">${escape(error.message)}</p>`;return;}
+  const rows=traits.map(trait=>`<tr><td><strong>${escape(trait.name)}</strong><br><small>${escape(trait.key)}</small></td><td>${trait.category==='genetic'?'Генетический':'Личностный'}${trait.is_dangerous?' · опасный':''}${trait.is_harmful?' · вредный':''}</td><td>${(Number(trait.generation_chance)*100).toFixed(1)}%</td><td>${(Number(trait.inherit_chance_one)*100).toFixed(0)}% / ${(Number(trait.inherit_chance_both)*100).toFixed(0)}%</td><td>${(trait.effects||[]).map(e=>`${escape(e.label||e.key)}: ${e.value}`).join('; ')||'—'}</td><td>${trait.active?'Да':'Нет'}</td><td><button type="button" data-trait-edit="${escape(trait.key)}">Изменить</button> <button type="button" class="danger-button" data-trait-delete="${escape(trait.key)}">Удалить</button></td></tr>`).join('');
+  host.innerHTML=`<h3>Трейты</h3><p class="hint">Каталог трейтов персонажей: генетические наследуются при рождении, личностные появляются каждые 10 лет.</p><div class="table-scroll"><table class="state-data-table"><thead><tr><th>Название</th><th>Тип</th><th>Появление</th><th>Наследование (1 родитель / оба)</th><th>Эффекты</th><th>Активен</th><th></th></tr></thead><tbody>${rows||'<tr><td colspan="7">Трейтов пока нет.</td></tr>'}</tbody></table></div><button type="button" id="trait-new" class="primary">Новый трейт</button><section data-trait-editor></section>`;
+  const editorHost=host.querySelector('[data-trait-editor]');
+  const openEditor=(trait)=>{
+    const isNew=!trait;
+    const data=trait||{key:'',name:'',description:'',category:'genetic',is_dangerous:false,is_harmful:false,generation_chance:0,inherit_chance_one:0,inherit_chance_both:0,effects:[],incompatible:[],active:true,sort_order:100};
+    editorHost.innerHTML=`<form class="application-panel stack"><h4>${isNew?'Новый трейт':'Трейт «'+escape(data.name)+'»'}</h4><label class="field"><span>Ключ (латиница)</span><input name="key" maxlength="50" required value="${escape(data.key)}" ${isNew?'':'readonly'}></label><label class="field"><span>Название</span><input name="name" maxlength="100" required value="${escape(data.name)}"></label><label class="field"><span>Описание</span><textarea name="description" rows="2" maxlength="500">${escape(data.description||'')}</textarea></label><label class="field"><span>Категория</span><select name="category"><option value="genetic" ${data.category==='genetic'?'selected':''}>Генетический</option><option value="personality" ${data.category==='personality'?'selected':''}>Личностный</option></select></label><div class="editor-grid"><label class="field"><span>Шанс при рождении, %</span><input name="generation_chance" type="number" min="0" max="100" step="0.1" value="${(Number(data.generation_chance)*100).toFixed(1)}"></label><label class="field"><span>Наследование от одного, %</span><input name="inherit_chance_one" type="number" min="0" max="100" step="1" value="${(Number(data.inherit_chance_one)*100).toFixed(0)}"></label><label class="field"><span>Наследование от обоих, %</span><input name="inherit_chance_both" type="number" min="0" max="100" step="1" value="${(Number(data.inherit_chance_both)*100).toFixed(0)}"></label><label class="field"><span>Порядок</span><input name="sort_order" type="number" step="1" value="${Number(data.sort_order??100)}"></label></div><div class="check-grid"><label><input type="checkbox" name="is_dangerous" ${data.is_dangerous?'checked':''}> Опасный</label><label><input type="checkbox" name="is_harmful" ${data.is_harmful?'checked':''}> Вредный</label><label><input type="checkbox" name="active" ${data.active?'checked':''}> Активен</label></div><label class="field"><span>Несовместимые ключи (через запятую)</span><input name="incompatible" value="${escape((data.incompatible||[]).join(', '))}"></label><label class="field"><span>Эффекты (JSON: key, value, label, unit)</span><textarea name="effects" rows="6">${escape(JSON.stringify(data.effects||[],null,2))}</textarea></label><div class="inline-actions"><button type="submit" class="primary">Сохранить</button><button type="button" data-trait-cancel>Отмена</button></div><p class="form-message" role="status"></p></form>`;
+    const form=editorHost.querySelector('form');
+    form.querySelector('[data-trait-cancel]').onclick=()=>{editorHost.innerHTML='';};
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      const message=form.querySelector('[role="status"]'),button=form.querySelector('[type="submit"]');
+      let effects;
+      try{effects=JSON.parse(form.elements.effects.value||'[]');}catch{message.textContent='Эффекты должны быть корректным JSON-массивом';return;}
+      const body={
+        key:form.elements.key.value.trim(),name:form.elements.name.value.trim(),description:form.elements.description.value.trim(),
+        category:form.elements.category.value,is_dangerous:form.elements.is_dangerous.checked,is_harmful:form.elements.is_harmful.checked,
+        generation_chance:Number(form.elements.generation_chance.value)/100,
+        inherit_chance_one:Number(form.elements.inherit_chance_one.value)/100,
+        inherit_chance_both:Number(form.elements.inherit_chance_both.value)/100,
+        sort_order:Number(form.elements.sort_order.value),
+        incompatible:form.elements.incompatible.value.split(',').map(v=>v.trim()).filter(Boolean),
+        effects,active:form.elements.active.checked
+      };
+      button.disabled=true;message.textContent='';
+      try{await api('admin/traits',{method:'POST',body:JSON.stringify(body)});showStatus('Трейт сохранён',3000);await renderAdminTraits(host);}
+      catch(error){message.textContent=error.message;button.disabled=false;}
+    };
+  };
+  host.querySelector('#trait-new').onclick=()=>openEditor(null);
+  host.querySelectorAll('[data-trait-edit]').forEach(button=>button.onclick=()=>{const trait=traits.find(item=>item.key===button.dataset.traitEdit);if(trait)openEditor(trait);});
+  host.querySelectorAll('[data-trait-delete]').forEach(button=>button.onclick=async()=>{const key=button.dataset.traitDelete;if(!confirm(`Удалить трейт «${key}»? Он исчезнет у всех персонажей.`))return;button.disabled=true;try{await api(`admin/traits/${encodeURIComponent(key)}`,{method:'DELETE'});showStatus('Трейт удалён',3000);await renderAdminTraits(host);}catch(error){button.disabled=false;showStatus(error.message,5000);}});
+}
+
 async function renderAdminSieges(host){
   if(!host)return;
   try{
@@ -1814,7 +1855,7 @@ function renderStateDetails(host,state,tab,provinces,isAdmin,cachedIndicators=nu
     Promise.all(familyRequests).then(results=>{
       const characters=results[0],activeMarriages=results[1],birthEvents=isAdmin?[]:results[2],marriageInfo=isAdmin?null:results[3],successionInfo=isAdmin?results[2]:results[4];
       if(!familyHost?.isConnected)return;
-      const characterRows=(list,emptyText)=>list.length?`<div class="table-scroll"><table class="state-data-table family-character-table"><thead><tr><th>Имя</th><th>Фамилия</th><th>Родство</th><th>Возраст</th><th>Раса</th><th>Религия</th><th>Наследование</th><th>Статус</th></tr></thead><tbody>${list.map(person=>`<tr data-character-id="${Number(person.id)}" class="${person.alive?'':'family-character-dead'}"><td>${escape(person.title?`${person.title} `:'')}${escape(person.name||'—')}${person.is_current_ruler?' <small>(правитель)</small>':''}${person.is_regent?' <small>(регент)</small>':''}</td><td>${escape(person.surname||'—')}</td><td>${escape(person.relationship||'Родственник')}${person.state_name&&person.state_name!==state.name?` · ${escape(person.state_name)}`:''}</td><td>${Number(person.age)} лет</td><td>${escape(person.race||'—')}</td><td>${escape(person.religion||'—')}</td><td>${escape(person.legitimacy||'Неприменимо')}</td><td>${person.alive?'Жив':'Мёртв'}</td></tr>`).join('')}</tbody></table></div>`:`<p class="hint">${emptyText}</p>`;
+      const characterRows=(list,emptyText)=>list.length?`<div class="table-scroll"><table class="state-data-table family-character-table"><thead><tr><th>Имя</th><th>Фамилия</th><th>Родство</th><th>Возраст</th><th>Раса</th><th>Религия</th><th>Трейты</th><th>Наследование</th><th>Статус</th></tr></thead><tbody>${list.map(person=>`<tr data-character-id="${Number(person.id)}" class="${person.alive?'':'family-character-dead'}"><td>${escape(person.title?`${person.title} `:'')}${escape(person.name||'—')}${person.is_current_ruler?' <small>(правитель)</small>':''}${person.is_regent?' <small>(регент)</small>':''}</td><td>${escape(person.surname||'—')}</td><td>${escape(person.relationship||'Родственник')}${person.state_name&&person.state_name!==state.name?` · ${escape(person.state_name)}`:''}</td><td>${Number(person.age)} лет</td><td>${escape(person.race||'—')}</td><td>${escape(person.religion||'—')}</td><td>${(person.traits||[]).map(t=>`<span class="trait-badge${t.is_dangerous?' danger':''}" title="${escape(t.description||'')}">${escape(t.name)}</span>`).join(' ')||'—'}</td><td>${escape(person.legitimacy||'Неприменимо')}</td><td>${person.alive?'Жив':'Мёртв'}</td></tr>`).join('')}</tbody></table></div>`:`<p class="hint">${emptyText}</p>`;
       const relatedCharacters=characters.filter(person=>person.related_to_ruler);
       const otherCharacters=characters.filter(person=>!person.related_to_ruler);
       const familyTable=characterRows(relatedCharacters,'Профиль правителя ещё не заполнен.');

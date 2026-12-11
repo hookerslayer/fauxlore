@@ -25,7 +25,7 @@
 - Существующим персонажам трейты сгенерированы миграцией: 31 из 40 персонажей получили 61 трейт; генетические — по базовым шансам, личностные — по возрастным рубежам.
 - Миграции `20261211160000_traits_core.sql`, `20261211161000_traits_functions.sql`, `20261211162000_traits_integration.sql` применены после бэкапа `fauxlore_production_candidate-20261211T131608Z-pre-traits.dump`. Тест `tools/test_traits.sql` пройден; HTTP-проверка `admin/traits` вернула 26 трейтов.
 - `20261211163000_trait_new_rulers.sql`: избранный после смерти правитель получает трейты при вступлении в должность.
-- Выпущен релиз `character-traits-20261211`, nginx переключён; предыдущий `family-registry-20261211` сохранён. Обновлены `supabase/schema.sql`, `PROJECT_MAP.md`.
+- Выпущен релиз `character-traits-20261211`, nginx переключён; предыдущий `family-registry-20261211` сохранён. Обновлены `supabase/schema.sql`, `docs/fauxlore.md` (раздел «Трейты персонажей»), `PROJECT_MAP.md`.
 
 ## 2026.12.11.4 — 2026-12-11
 

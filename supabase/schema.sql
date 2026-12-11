@@ -11265,10 +11265,12 @@ $$;
 -- Name: trade_api(text, text, jsonb, uuid); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.trade_api(path text, method text, body jsonb, request_id uuid) RETURNS jsonb
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO ''
-    AS $_$
+CREATE FUNCTION fauxlore.trade_api(path text, method text, body jsonb, request_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $$
 declare
   actor fauxlore.accounts; calendar_row fauxlore.game_calendar; previous fauxlore.operations;
   state_from integer; state_to integer; origin_id integer; destination_id integer;
@@ -11390,8 +11392,8 @@ begin
       return jsonb_build_object(
         'valid',true,'route_length',route_len,'route_limit',route_limit,
         'proposal_cost',case when actor.role='admin' then 0 else
-          fauxlore.permanent_prestige_action_cost(state_from,3)+
-          floor(fauxlore.state_permanent_modifier_total(state_from,array['prestige_contract_cost'],null,null))::integer end,
+          greatest(0,least(32767,fauxlore.permanent_prestige_action_cost(state_from,3)+
+          floor(fauxlore.state_permanent_modifier_total(state_from,array['prestige_contract_cost'],null,null))::integer)) end,
         'available_prestige',(select coalesce(prestige,0) from fauxlore.state_profiles where state_id=state_from),
         'from_resources',(select coalesce(jsonb_agg(jsonb_build_object('name',e.value->>'name',
           'requested',e.value->>'quantity','available',greatest(0,fauxlore.trade_resource_surplus(state_from,e.value->>'name')))
@@ -11406,11 +11408,11 @@ begin
     if found then if previous.fingerprint<>fingerprint then raise sqlstate '22023' using message='Идентификатор команды уже использован'; end if; return previous.result; end if;
     select * into calendar_row from fauxlore.game_calendar where singleton=true;
     cost_value:=case when actor.role='admin' then 0 else
-      fauxlore.permanent_prestige_action_cost(state_from,3)+
-      floor(fauxlore.state_permanent_modifier_total(state_from,array['prestige_contract_cost'],null,null))::smallint end;
+      greatest(0,least(32767,fauxlore.permanent_prestige_action_cost(state_from,3)+
+      floor(fauxlore.state_permanent_modifier_total(state_from,array['prestige_contract_cost'],null,null))::integer))::smallint end;
     select * into state_row from fauxlore.state_profiles where state_id=state_from for update;
     if cost_value>0 then
-      if coalesce(state_row.prestige,0)<cost_value then raise sqlstate '22023' using message='Для предложения требуется 3 ОП'; end if;
+      if coalesce(state_row.prestige,0)<cost_value then raise sqlstate '22023' using message='Для предложения требуется '||cost_value||' ОП'; end if;
       update fauxlore.state_profiles set prestige=prestige-cost_value where state_id=state_from;
     end if;
     terms_value:=jsonb_build_object('from_goods',from_goods,'to_goods',to_goods,'from_gold',from_gold,'to_gold',to_gold);
@@ -11466,44 +11468,7 @@ begin
     return result;
   end if;
   raise sqlstate 'P0002' using message='Метод API торговли не найден';
-end $_$;
-
-
---
--- Name: trade_availability_api(text, text, jsonb, uuid); Type: FUNCTION; Schema: fauxlore; Owner: -
---
-
-CREATE FUNCTION fauxlore.trade_availability_api(path text, method text, body jsonb, request_id uuid) RETURNS jsonb
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO ''
-    AS $_$
-declare actor fauxlore.accounts; state_value integer;
-begin
-  actor:=fauxlore.current_account();
-  if actor.id is null then raise sqlstate '42501' using message='Войдите, чтобы просматривать торговые остатки'; end if;
-  if method<>'GET' or body<>'{}'::jsonb or path !~ '^my/trade-availability/[0-9]+$' then raise sqlstate 'P0002' using message='Метод API не найден'; end if;
-  state_value:=split_part(path,'/',3)::integer;
-  if not exists(select 1 from fauxlore.state_profiles where state_id=state_value) then raise sqlstate 'P0002' using message='Государство не найдено'; end if;
-  return jsonb_build_object('state_id',state_value,'resources',coalesce((
-    select jsonb_agg(jsonb_build_object('name',r->>'name','available',greatest(0,fauxlore.trade_resource_surplus(state_value,r->>'name')))
-      order by r->>'category',r->>'name')
-    from fauxlore.economy_parameters ep cross join lateral jsonb_array_elements(ep.config->'resources') r
-    where ep.singleton and coalesce((r->>'showInProduction')::boolean,true)
-  ),'[]'::jsonb));
-end $_$;
-
-
---
--- Name: trade_dynamic_price(numeric, numeric, numeric, numeric); Type: FUNCTION; Schema: fauxlore; Owner: -
---
-
-CREATE FUNCTION fauxlore.trade_dynamic_price(base_value numeric, elasticity numeric, demand numeric, supply numeric) RETURNS numeric
-    LANGUAGE sql IMMUTABLE
-    SET search_path TO ''
-    AS $$
-  SELECT CASE WHEN base_value<=0 THEN 0 ELSE round((base_value*greatest(.2,least(5,
-    power(greatest(demand,0)/greatest(supply,.0001),elasticity))))::numeric,4) END
-$$;
+end $$;
 
 
 --
@@ -17360,7 +17325,7 @@ CREATE TABLE fauxlore.trade_agreements (
     CONSTRAINT trade_agreements_check CHECK ((from_state_id <> to_state_id)),
     CONSTRAINT trade_agreements_check1 CHECK ((route_province_ids[1] = from_city_province_id)),
     CONSTRAINT trade_agreements_check2 CHECK ((route_province_ids[array_length(route_province_ids, 1)] = to_city_province_id)),
-    CONSTRAINT trade_agreements_proposal_cost_check CHECK ((proposal_cost = ANY (ARRAY[0, 3]))),
+    CONSTRAINT trade_agreements_proposal_cost_check CHECK ((proposal_cost >= 0)),
     CONSTRAINT trade_agreements_route_province_ids_check CHECK (((array_length(route_province_ids, 1) >= 2) AND (array_length(route_province_ids, 1) <= 10))),
     CONSTRAINT trade_agreements_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'accepted'::text, 'declined'::text, 'cancelled'::text]))),
     CONSTRAINT trade_agreements_terms_check CHECK ((jsonb_typeof(terms) = 'object'::text))

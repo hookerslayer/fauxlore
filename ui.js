@@ -2195,7 +2195,7 @@ function ensureRetroShell(){
   if($('retro-shell'))return;
   const shell=document.createElement('div');
   shell.id='retro-shell';shell.hidden=true;
-  shell.innerHTML=`<div class="retro-appbar"><span class="retro-brand">Fauxlore</span><div class="retro-appbar-right"><time id="retro-clock"></time><button type="button" data-retro-action="history">История</button></div></div><div class="retro-toolbar" id="retro-toolbar"></div><div class="retro-body"><aside class="retro-sidebar" id="retro-sidebar"></aside><main class="retro-main" id="retro-main"></main></div>`;
+  shell.innerHTML=`<div class="retro-appbar"><span class="retro-brand">Fauxlore</span><div class="retro-navbar" id="retro-navbar"></div><div class="retro-appbar-right"><time id="retro-clock"></time></div></div><div class="retro-body"><aside class="retro-sidebar" id="retro-sidebar"></aside><main class="retro-main" id="retro-main"></main></div>`;
   document.body.append(shell);
   shell.querySelectorAll('[data-retro-action]').forEach(button=>button.onclick=()=>retroNav(button.dataset.retroAction));
 }
@@ -2210,7 +2210,7 @@ function retroNav(action){
   if(STATE_SECTIONS.includes(action)){renderMenu(action);return;}
 }
 function buildRetroToolbar(){
-  const host=$('retro-toolbar');if(!host)return;
+  const host=$('retro-navbar');if(!host)return;
   const items=[['map','Карта'],['state','Государство'],['wall','Стена'],['rules','Правила'],'sep',['history','История']];
   if(user?.role==='admin')items.push(['master','Мастерская']);
   host.innerHTML=items.map(item=>item==='sep'?'<span class="retro-tool-sep"></span>':`<button type="button" data-retro-action="${item[0]}"><i class="retro-tool-ico"></i><span>${escape(item[1])}</span></button>`).join('');
@@ -2238,7 +2238,7 @@ function buildRetroSidebar(){
 }
 function updateRetroShellChrome(){
   const view=document.body.dataset.view;
-  document.querySelectorAll('#retro-toolbar [data-retro-action]').forEach(button=>{
+  document.querySelectorAll('#retro-navbar [data-retro-action]').forEach(button=>{
     const action=button.dataset.retroAction;
     const active=action===view||(action==='state'&&view==='state')||(action==='rules'&&view==='rules')||(action==='wall'&&view==='wall');
     button.classList.toggle('active',active);

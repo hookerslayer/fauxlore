@@ -13771,10 +13771,12 @@ end $$;
 -- Name: military_transport_api(text, bigint, bigint, integer); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.military_transport_api(action text, army_key bigint, fleet_key bigint, target_province integer DEFAULT NULL::integer) RETURNS jsonb
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
+CREATE FUNCTION public.military_transport_api(action text, army_key bigint, fleet_key bigint, target_province integer DEFAULT NULL::integer)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $$
 declare actor fauxlore.accounts; army fauxlore.military_formations; fleet fauxlore.military_formations;
   land_row fauxlore.provinces; sea_row fauxlore.provinces; target_row fauxlore.provinces;
   required_capacity bigint; available_capacity bigint; adjacent boolean; owner_key integer; occupier_key integer;
@@ -13785,7 +13787,9 @@ begin
   select * into army from fauxlore.military_formations where id=army_key and active and domain='land' for update;
   select * into fleet from fauxlore.military_formations where id=fleet_key and active and domain='naval' for update;
   if not found or army.id is null or fleet.id is null then raise sqlstate '22023' using message='Армия или флотилия не найдены'; end if;
-  if army.state_id<>fleet.state_id then raise sqlstate '42501' using message='Армия и флотилия должны принадлежать одному государству'; end if;
+  if (army.state_id is null)<>(fleet.state_id is null) or (army.state_id is not null and army.state_id<>fleet.state_id) then
+    raise sqlstate '42501' using message='Армия и флотилия должны быть оба нейтральными или принадлежать одному государству';
+  end if;
   if actor.role<>'admin' and not exists(select 1 from fauxlore.account_states where account_id=actor.id and state_id=army.state_id) then
     raise sqlstate '42501' using message='Нет доступа к этим формированиям';
   end if;
@@ -13810,12 +13814,21 @@ begin
     select exists(select 1 from fauxlore.map_adjacency a
       cross join lateral jsonb_array_elements_text(coalesce(a.neighbors->sea_row.id::text,'[]'::jsonb)) n(value)
       where a.singleton and n.value::integer=land_row.id) into adjacent;
-    if not adjacent or not fauxlore.military_port_accessible(fleet.state_id,sea_row.id) then
+    if not adjacent then raise sqlstate '22023' using message='Погрузка доступна только в порту рядом с армией'; end if;
+    if fleet.state_id is null then
+      if not exists(select 1 from fauxlore.map_markers m where m.province_id=sea_row.id and m.type='port' and m.state_id is null) then
+        raise sqlstate '22023' using message='Для нейтральной флотилии нужен нейтральный порт';
+      end if;
+    elsif not fauxlore.military_port_accessible(fleet.state_id,sea_row.id) then
       raise sqlstate '22023' using message='Погрузка доступна только в порту рядом с армией';
     end if;
     select pv.category_id into owner_key from fauxlore.province_values pv where pv.province_id=land_row.id and pv.layer='states';
     select c.id into occupier_key from fauxlore.map_categories c where c.layer='states' and lower(c.name)=lower(land_row.occupation);
-    if coalesce(occupier_key,owner_key)<>army.state_id or fauxlore.effective_province_control(land_row.id,army.state_id)<100 then
+    if army.state_id is null then
+      if exists(select 1 from fauxlore.province_values pv where pv.province_id=land_row.id and pv.layer='states') or land_row.occupation is not null then
+        raise sqlstate '42501' using message='Нейтральная армия грузится только с нейтральной территории';
+      end if;
+    elsif coalesce(occupier_key,owner_key)<>army.state_id or fauxlore.effective_province_control(land_row.id,army.state_id)<100 then
       raise sqlstate '42501' using message='Армия должна находиться в полностью контролируемой дружественной провинции';
     end if;
     select coalesce(sum(fu.quantity::bigint*u.recruit_cost),0) into required_capacity
@@ -13849,7 +13862,11 @@ begin
   if not adjacent then raise sqlstate '22023' using message='Высадка возможна только на берегу рядом с флотилией'; end if;
   select pv.category_id into owner_key from fauxlore.province_values pv where pv.province_id=target_row.id and pv.layer='states';
   select c.id into occupier_key from fauxlore.map_categories c where c.layer='states' and lower(c.name)=lower(target_row.occupation);
-  if coalesce(occupier_key,owner_key)<>army.state_id or fauxlore.effective_province_control(target_row.id,army.state_id)<100 then
+  if army.state_id is null then
+    if exists(select 1 from fauxlore.province_values pv where pv.province_id=target_row.id and pv.layer='states') or target_row.occupation is not null then
+      raise sqlstate '42501' using message='Нейтральная армия высаживается только на нейтральный берег';
+    end if;
+  elsif coalesce(occupier_key,owner_key)<>army.state_id or fauxlore.effective_province_control(target_row.id,army.state_id)<100 then
     raise sqlstate '42501' using message='Высадка возможна только в полностью контролируемой дружественной провинции';
   end if;
   update fauxlore.military_formations set transported_by=null,province_id=target_row.id,

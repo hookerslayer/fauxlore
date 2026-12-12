@@ -15864,7 +15864,7 @@ CREATE TABLE fauxlore.military_movement_orders (
 CREATE TABLE fauxlore.military_orders (
     id bigint NOT NULL,
     formation_id bigint NOT NULL,
-    state_id integer NOT NULL,
+    state_id integer,
     route integer[] NOT NULL,
     destination_x double precision NOT NULL,
     destination_y double precision NOT NULL,

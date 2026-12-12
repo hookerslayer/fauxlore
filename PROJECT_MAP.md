@@ -1,7 +1,7 @@
 # Карта проекта Fauxlore
 
 Назначение: быстро найти нужный файл и его зависимости, не читая проект целиком.
-Сверено с кодом и live-сервером: **2026-12-06** (релиз `colonization-cost-20261206`).
+Сверено с кодом и live-сервером: **2026-12-12** (релиз `retro-shell-20261212e`).
 
 Правила работы с этим файлом — в [AGENTS.md](AGENTS.md). Если карта расходится с кодом,
 актуален код; расхождение нужно исправить здесь и сообщить о нём.
@@ -43,7 +43,8 @@
 ### Интерфейс
 
 **`ui.js`** — основной контроллер интерфейса: состояние пользователя, панели, диалоги,
-админские редакторы, запуск гидратации, подписки на события карты.
+админские редакторы, запуск гидратации, подписки на события карты, окно «История изменений»
+(`openChangelog` → маршрут `changelog`).
 Экспорт: `initUI`, `hydrateUI`, `api`, `loadInitialMap`, `settings`, `LAYERS`,
 `TERRAIN_FIELD_CONFIG`, `TERRAIN_FIELD_LAYERS`, `terrainFieldLabel`,
 `consistentProvinceProjectionApi`, `isAdmin`, `isAdminEditing`, `isAdminPainting`,
@@ -174,15 +175,20 @@
 | Путь | Роль |
 |---|---|
 | `schema.sql` | Снимок схемы `fauxlore`/`public` с функциями и правами. Обновляется при изменениях схемы |
-| `migrations/*.sql` | История изменений схемы: 532 файла с 2026-10-20 по 2026-12-06. Не действующие правила, а журнал воспроизведения схемы |
+| `migrations/*.sql` | История изменений схемы: 564 файла с 2026-10-20 по 2026-12-12. Не действующие правила, а журнал воспроизведения схемы |
 | `functions/province-projection/index.js` | **Действующий** расчётный модуль: `handleProvinceProjection`. Запускается VPS-воркером |
 | `functions/province-projection/economy.js`, `estate-demography.js`, `finance-projection.js` | Модули того же расчёта (производство, демография сословий, финансы) |
 | `test-*.sql` | SQL-тесты схемы (ручные, на копии базы) |
 | `README.md` | Заметки о схеме и её происхождении |
 
-Схемы в live-БД: `fauxlore` (игровая логика и данные, 112 таблиц), `public`
+Схемы в live-БД: `fauxlore` (игровая логика и данные, 116 таблиц), `public`
 (тонкие обёртки `*_api` для PostgREST), `auth` (пользователи и идентичности),
 `fauxlore_vps_preview` (серверные сессии, таблица `sessions`), `extensions`.
+
+Маршрутизатор: `public.fauxlore_api(path, method, body)` разбирает `path` в SQL и вызывает
+нужную функцию `fauxlore.*`. Через него подключены пути, которым не нужен отдельный RPC,
+в том числе `changelog` и `admin/changelog`. Публичная история изменений хранится в
+`fauxlore.changelog_entries` и отдаётся `fauxlore.changelog_api`.
 
 ## 5. Инструменты (`tools/`)
 
@@ -238,6 +244,8 @@
 | Колонизация | `ui.js` (`openColonizationDialog`), `colonization_api` |
 | Осады | `ui.js` (`mountSiegePanel`, пути `my/sieges`) → `fauxlore_api`, `military_api`, `garrison_api` |
 | Стена | `wall.js`, `wall-editor.js`, `wall-cat.js` → `wall_api` |
+| История изменений | `ui.js` (`openChangelog`) → `fauxlore_api` путь `changelog`, таблица `fauxlore.changelog_entries` |
+| Набеги | `ui.js` (`openRaidDialog`) → `fauxlore_api` пути `my/raids/*`, `admin/raids/*` |
 | Модификаторы | `modifier-catalog.js`, `ui.js` → `admin_modifiers_api` |
 | Расчётные показатели | `province_projection.py`, `province_worker.mjs`, `supabase/functions/province-projection/*` |
 | Вход и сессии | `auth_app.py`, `auth_router.py`, `session_store.py`, `vps-client.js` |

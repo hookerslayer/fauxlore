@@ -2195,27 +2195,9 @@ function ensureRetroShell(){
   if($('retro-shell'))return;
   const shell=document.createElement('div');
   shell.id='retro-shell';shell.hidden=true;
-  shell.innerHTML=`<div class="retro-appbar"><span class="retro-brand">Fauxlore</span><div class="retro-menu"><button type="button" data-retro-menu="file">Файл</button><button type="button" data-retro-menu="view">Вид</button><button type="button" data-retro-menu="go">Переход</button><button type="button" data-retro-menu="help">Справка</button></div><div class="retro-appbar-right"><time id="retro-clock"></time><button type="button" data-retro-action="history">История</button></div></div><div class="retro-toolbar" id="retro-toolbar"></div><div class="retro-body"><aside class="retro-sidebar" id="retro-sidebar"></aside><main class="retro-main" id="retro-main"></main></div><div class="retro-statusbar"><span class="grow" id="retro-status-left">Готово</span><span id="retro-status-mid"></span><span id="retro-status-right"></span></div><div class="retro-menu-pop" id="retro-menu-pop" hidden></div>`;
+  shell.innerHTML=`<div class="retro-appbar"><span class="retro-brand">Fauxlore</span><div class="retro-appbar-right"><time id="retro-clock"></time><button type="button" data-retro-action="history">История</button></div></div><div class="retro-toolbar" id="retro-toolbar"></div><div class="retro-body"><aside class="retro-sidebar" id="retro-sidebar"></aside><main class="retro-main" id="retro-main"></main></div>`;
   document.body.append(shell);
-  shell.querySelectorAll('[data-retro-menu]').forEach(button=>button.onclick=event=>{event.stopPropagation();openRetroMenu(button,button.dataset.retroMenu);});
   shell.querySelectorAll('[data-retro-action]').forEach(button=>button.onclick=()=>retroNav(button.dataset.retroAction));
-  document.addEventListener('click',()=>{const pop=$('retro-menu-pop');if(pop){pop.hidden=true;shell.querySelectorAll('[data-retro-menu]').forEach(button=>button.setAttribute('aria-expanded','false'));}});
-}
-function retroMenuItems(kind){
-  if(kind==='file')return[['Карта','map'],['Государство','state'],['Стена','wall'],['Правила','rules']];
-  if(kind==='view')return[['Обновить','reload'],['История изменений','history']];
-  if(kind==='go')return[...STATE_SECTIONS.map(name=>[name,name]),['Мастерская','master']];
-  return[['Правила и механики','rules'],['История изменений','history']];
-}
-function openRetroMenu(button,kind){
-  const pop=$('retro-menu-pop');if(!pop)return;
-  if(!pop.hidden&&pop.dataset.kind===kind){pop.hidden=true;button.setAttribute('aria-expanded','false');return;}
-  pop.dataset.kind=kind;
-  pop.innerHTML=retroMenuItems(kind).map(([label,action],index)=>`<button type="button" data-retro-menu-action="${action}">${escape(label)}</button>`).join('');
-  pop.hidden=false;button.setAttribute('aria-expanded','true');
-  const rect=button.getBoundingClientRect();
-  pop.style.left=Math.max(4,rect.left)+'px';pop.style.top=(rect.bottom+1)+'px';
-  pop.querySelectorAll('[data-retro-menu-action]').forEach(item=>item.onclick=()=>{pop.hidden=true;retroNav(item.dataset.retroMenuAction);});
 }
 function retroNav(action){
   if(action==='reload'){location.reload();return;}
@@ -2250,7 +2232,7 @@ function buildRetroSidebar(){
   const sectionButtons=STATE_SECTIONS.map(name=>`<button type="button" data-retro-nav="${escape(name)}" class="${activeMenuSection===name?'active':''}"><i class="retro-dot"></i>${escape(name)}</button>`).join('');
   const extra=[['map','Карта'],['wall','Стена'],['rules','Правила']];
   if(user?.role==='admin')extra.push(['master','Мастерская']);
-  host.innerHTML=`${user?.role==='admin'?'<div class="retro-side-title">Государство</div><select id="retro-state-select" aria-label="Государство"></select>':''}<div class="retro-side-title">Разделы государства</div><nav class="retro-nav">${sectionButtons}</nav><div class="retro-side-title">Сайт</div><nav class="retro-nav">${extra.map(([action,label])=>`<button type="button" data-retro-nav="${action}"><i class="retro-dot"></i>${escape(label)}</button>`).join('')}</nav><div class="retro-note">Ретро-режим. Доступен только администратору.</div>`;
+  host.innerHTML=`${user?.role==='admin'?'<div class="retro-side-title">Государство</div><select id="retro-state-select" aria-label="Государство"></select>':''}<div class="retro-side-title">Разделы государства</div><nav class="retro-nav">${sectionButtons}</nav><div class="retro-side-title">Сайт</div><nav class="retro-nav">${extra.map(([action,label])=>`<button type="button" data-retro-nav="${action}"><i class="retro-dot"></i>${escape(label)}</button>`).join('')}</nav>`;
   host.querySelectorAll('[data-retro-nav]').forEach(button=>button.onclick=()=>retroNav(button.dataset.retroNav));
   void loadRetroShellStates();
 }
@@ -2266,10 +2248,6 @@ function updateRetroShellChrome(){
   });
   const clock=$('retro-clock');
   if(clock)clock.textContent=$('calendar-label')?.textContent||'';
-  const left=$('retro-status-left'),mid=$('retro-status-mid'),right=$('retro-status-right');
-  if(left)left.textContent='Готово';
-  if(mid)mid.textContent=view==='map'?'Карта':activeMenuSection;
-  if(right)right.textContent=$('calendar-label')?.textContent||'';
 }
 function syncRetroShell(){
   ensureRetroShell();

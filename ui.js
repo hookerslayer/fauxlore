@@ -2249,6 +2249,7 @@ window.addEventListener('map:garrison-info',event=>{
 window.addEventListener('ui:open-diplomacy-state',event=>{const stateId=Number(event.detail?.stateId);if(!stateId)return;pendingDiplomacyStateId=stateId;if(user?.role==='admin'){lastAdminStateId=stateId;pendingStateNavigation={stateId,tab:'Дипломатия'};renderMenu('Государства');}else renderMenu('Дипломатия');});
 window.addEventListener('map:selection-changed',e=>{void renderSelectedPortAction(e.detail,selectionActionRevision);});
 window.addEventListener('map:selection-changed',e=>{void renderSelectedColonization(e.detail,selectionActionRevision);});
+window.addEventListener('map:selection-changed',e=>{void renderSelectedRaid(e.detail,selectionActionRevision);});
 window.addEventListener('map:selection-changed',e=>{renderSelectedGarrisonAction(e.detail,selectionActionRevision);});
 const fortLabels=['Нет','Форт','Крепость I','Крепость II','Крепость III'];
 const wallLabels=['Нет','Городские стены I','Городские стены II','Городские стены III'];
@@ -2302,6 +2303,62 @@ window.addEventListener('map:fort-location-selected',async event=>{const placeme
   try{await garrisonApi('build',placement.stateId,placement.provinceId,{kind:'fort',level:placement.level,x:Number(event.detail.x),y:Number(event.detail.y)});showStatus('Строительство крепости началось',3500);emit('map:refresh');window.dispatchEvent(new Event('state:resources-changed'));}
   catch(error){showStatus(error.message,5000);}
 });
+async function renderSelectedRaid(province,revision){
+  if(!user||province?.kind!=='land')return;
+  const stateId=Number(user.role==='admin'?lastAdminStateId:user.state_ids?.[0]);
+  if(!stateId)return;
+  const details=$('selection-details');if(!details||$('selection').hidden)return;
+  details.querySelector('[data-raid]')?.remove();
+  let military;
+  try{military=await loadColonizationMilitary(stateId);}catch{return;}
+  if(revision!==selectionActionRevision||Number(selectedProvince?.id)!==Number(province.id)||!$('selection')||$('selection').hidden)return;
+  const armies=(military.formations||[]).filter(f=>f.domain==='land'&&f.active&&Number(f.province_id)===Number(province.id)&&!f.transported_by);
+  if(!armies.length)return;
+  const button=document.createElement('button');button.type='button';button.className='selection-open-data';button.dataset.raid='';button.textContent='Разграбить';
+  button.onclick=()=>openRaidDialog(province,stateId,armies);
+  const anchor=details.querySelector('[data-conquer]')||details.querySelector('[data-colonize-land]')||details.querySelector('[data-colonize-sea]');
+  if(anchor)anchor.after(button);else details.prepend(button);
+}
+function openRaidDialog(province,stateId,armies){
+  const selection=$('selection');
+  selection.classList.add('colonization-open');
+  $('raid-inline')?.remove();
+  const inline=document.createElement('aside');inline.id='raid-inline';inline.className='colonization-inline';
+  inline.innerHTML=`<div class="colonization-inline-heading"><strong>Набег</strong><button type="button" class="colonization-inline-close" aria-label="Закрыть">×</button></div><form class="stack"><p>Провинция: <strong>${escape(province.name)}</strong>. Успешных набегов за ход: не больше 3. Провал обнуляет лимит и запрещает повторные набеги этой армией до конца хода.</p><label class="field"><span>Армия</span><select name="formation_id" required>${armies.map(f=>`<option value="${Number(f.id)}">${escape(f.name)}</option>`).join('')}</select></label><div data-raid-preview class="stack"><p class="hint">Расчёт…</p></div><button type="submit" class="primary">Совершить набег</button><p class="hint" data-raid-message></p></form>`;
+  selection.append(inline);
+  const form=inline.querySelector('form'),previewHost=inline.querySelector('[data-raid-preview]'),message=inline.querySelector('[data-raid-message]');
+  const close=()=>{inline.remove();selection.classList.remove('colonization-open');};
+  inline.querySelector('.colonization-inline-close').onclick=close;
+  const prefix=user.role==='admin'?'admin':'my';
+  const loadPreview=async()=>{
+    const formationId=Number(form.elements.formation_id.value);
+    previewHost.innerHTML='<p class="hint">Расчёт…</p>';
+    try{
+      const p=await api(`${prefix}/raids/preview`,{method:'POST',body:JSON.stringify({province_id:Number(province.id),formation_id:formationId})});
+      if(!form.isConnected)return;
+      const list=(items)=>items?.length?items.map(i=>`${escape(i.name)} × ${Number(i.quantity||0)}`).join(', '):'нет';
+      const defenders=(p.defender_formations||[]).map(f=>`${escape(f.name)} (${Number(f.soldiers)})`).join(', ')||'нет';
+      previewHost.innerHTML=`<div class="province-field">Шанс набега: <strong>${Number(p.chance)}%</strong> · осталось набегов: <strong>${Number(p.remaining_raids)}</strong></div><div class="province-field">Атакующие: ${list(p.army)}</div><div class="province-field">Гарнизон: ${list(p.garrison)}</div><div class="province-field">Полевые армии защитника: ${escape(defenders)}</div><div class="province-field">Факторы: ${(p.factors||[]).map(f=>`${escape(f.label)} ${Number(f.value)>0?'+':''}${Number(f.value)}`).join(' · ')}</div>${p.blocked?`<p class="hint">${escape(p.blocked_reason)}</p>`:''}`;
+      const submit=form.querySelector('[type="submit"]');submit.disabled=Boolean(p.blocked);
+    }catch(error){previewHost.innerHTML=`<p class="form-message">${escape(error.message)}</p>`;}
+  };
+  form.elements.formation_id.onchange=()=>void loadPreview();
+  void loadPreview();
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    const button=form.querySelector('[type="submit"]');button.disabled=true;message.textContent='';
+    try{
+      const result=await api(`${prefix}/raids/execute`,{method:'POST',body:JSON.stringify({province_id:Number(province.id),formation_id:Number(form.elements.formation_id.value)})});
+      if(result.success){message.textContent=`Набег удался: потеряно ${Number(result.development_lost)} развития, добыча ${Number(result.loot).toLocaleString('ru-RU')} G.`;}
+      else{message.textContent=`Набег провалился. Потери армии: ${(result.army_losses||[]).map(x=>`${x.name} −${x.lost}`).join(', ')||'нет'}.`;}
+      showStatus(result.success?'Набег удался':'Набег провалился',4000);
+      emit('map:refresh');window.dispatchEvent(new Event('state:resources-changed'));
+      void loadPreview();
+    }catch(error){message.textContent=error.message;button.disabled=false;}
+  };
+  window.addEventListener('map:selection-changed',()=>{if(inline.isConnected)close();},{once:true});
+}
+
 async function renderSelectedColonization(province,revision){
   if(province?.kind!=='land'||!user)return;
   const existing=activeColonies.find(item=>Number(item.province_id)===Number(province.id));

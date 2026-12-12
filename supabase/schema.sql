@@ -12844,7 +12844,7 @@ CREATE FUNCTION public.fauxlore_api(path text, method text DEFAULT 'GET'::text, 
  RETURNS jsonb
  LANGUAGE plpgsql
  SET search_path TO ''
-AS $ begin
+AS $$ begin
  if path ~ '^admin/(markers/[0-9]+/position|characters/[0-9]+)$' then return fauxlore.admin_marker_character_edit_api(path,method,body,request_id); end if;
  if path ~ '^(my|admin)/states/[0-9]+/estate-tax-rates$' then return fauxlore.estate_tax_rates_api(path,method,body,request_id); end if; if path in ('economy/config','admin/economy/config') then return fauxlore.economy_config_api(path,method,body,request_id);
  elsif path ~ '^(my|admin)/states/[0-9]+/politics$' and method='PATCH' then return fauxlore.group_status_api(path,method,body,request_id); end if;

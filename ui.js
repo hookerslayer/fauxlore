@@ -1,5 +1,5 @@
 import {modifierTypes,resourceModifiers,isResourceModifier,resourceModifierPayload,instantModifiers,isInstantModifier} from './modifier-catalog.js?v=registration-settings-20261210';
-import {playerContactsApi,supabaseApi,supabaseLogin,loadSupabaseInitialMap,hasAuthenticatedSession,militaryApi,militaryOrderApi,militarySplitApi,militiaApi,garrisonApi,colonizationApi,conquestApi,turnLimitsApi,turnReportApi,diplomacyMatrixApi,adminColonizationModifiersApi,adminResourcesApi,adminModifiersApi,instantModifierApi,judgeAssignmentsApi,judgeStateStatisticsApi,adminGlobalModifiersApi,stateProvinceProjectionApi as requestStateProjection,stateRankingsApi,provinceProjectionApi as requestProvinceProjection,governmentFormPreviewApi,stateJournalApi,stateDevelopmentGrowthApi,adminMercenariesApi} from './supabase-api.js?v=wall-cat-costume-20261202';
+import {playerContactsApi,supabaseApi,supabaseLogin,loadSupabaseInitialMap,hasAuthenticatedSession,militaryApi,militaryOrderApi,militarySplitApi,militiaApi,garrisonApi,colonizationApi,conquestApi,turnLimitsApi,turnReportApi,diplomacyMatrixApi,adminColonizationModifiersApi,adminResourcesApi,adminModifiersApi,instantModifierApi,judgeAssignmentsApi,judgeStateStatisticsApi,adminGlobalModifiersApi,stateProvinceProjectionApi as requestStateProjection,stateRankingsApi,provinceProjectionApi as requestProvinceProjection,governmentFormPreviewApi,stateJournalApi,stateDevelopmentGrowthApi,adminMercenariesApi,neutralForcesApi} from './supabase-api.js?v=wall-cat-costume-20261202';
 import {loadConsistentProjection,scheduleAutomaticRetry} from './projection-sync.js?v=auto-recovery-20261031';
 import {refreshStateView} from './view-state.js?v=quiet-refresh-20261031';
 import {PRINCIPLES} from './state-principles.js';
@@ -2306,13 +2306,22 @@ window.addEventListener('map:fort-location-selected',async event=>{const placeme
 async function renderSelectedRaid(province,revision){
   if(!user||province?.kind!=='land')return;
   const stateId=Number(user.role==='admin'?lastAdminStateId:user.state_ids?.[0]);
-  if(!stateId)return;
   const details=$('selection-details');if(!details||$('selection').hidden)return;
   details.querySelector('[data-raid]')?.remove();
-  let military;
-  try{military=await loadColonizationMilitary(stateId);}catch{return;}
+  let armies=[];
+  if(stateId){
+    try{
+      const military=await loadColonizationMilitary(stateId);
+      armies=(military.formations||[]).filter(f=>f.domain==='land'&&f.active&&Number(f.province_id)===Number(province.id)&&!f.transported_by);
+    }catch{}
+  }
+  if(user.role==='admin'){
+    try{
+      const neutral=await neutralForcesApi('snapshot');
+      armies=armies.concat((neutral.formations||[]).filter(f=>f.domain==='land'&&f.active&&Number(f.province_id)===Number(province.id)&&!f.transported_by).map(f=>({...f,neutral:true})));
+    }catch{}
+  }
   if(revision!==selectionActionRevision||Number(selectedProvince?.id)!==Number(province.id)||!$('selection')||$('selection').hidden)return;
-  const armies=(military.formations||[]).filter(f=>f.domain==='land'&&f.active&&Number(f.province_id)===Number(province.id)&&!f.transported_by);
   if(!armies.length)return;
   const button=document.createElement('button');button.type='button';button.className='selection-open-data';button.dataset.raid='';button.textContent='Разграбить';
   button.onclick=()=>openRaidDialog(province,stateId,armies);

@@ -107,7 +107,7 @@
 | `neutral-forces-ui.js` | Админская панель нейтральных сил | `supabase-api.js` |
 | `admin-rollback-ui.js` | Админский откат построек | `supabase-api.js` |
 | `local-events.js` | Локальные события: показ на карте и админский редактор | `supabase-api.js` |
-| `wall.js` | «Стена»: лента, публикации, вердикты | `modifier-catalog.js`, `wall-editor.js`, `supabase-api.js` |
+| `wall.js` | «Стена» как форум: темы государств и администраторов, свёрнутые посты с названием, вердикты | `modifier-catalog.js`, `wall-editor.js`, `supabase-api.js` |
 | `wall-editor.js` | Редактор форматированного текста стены: `readWallDocument`, `renderWallDocument`, `setupWallEditor`, `wallPlainText` | — |
 
 ## 3. Сервер VPS (`vps/`)
@@ -174,7 +174,7 @@
 | Путь | Роль |
 |---|---|
 | `schema.sql` | Снимок схемы `fauxlore`/`public` с функциями и правами. Обновляется при изменениях схемы |
-| `migrations/*.sql` | История изменений схемы: 564 файла с 2026-10-20 по 2026-12-12. Не действующие правила, а журнал воспроизведения схемы |
+| `migrations/*.sql` | История изменений схемы: 565 файлов с 2026-10-20 по 2026-12-12. Не действующие правила, а журнал воспроизведения схемы |
 | `functions/province-projection/index.js` | **Действующий** расчётный модуль: `handleProvinceProjection`. Запускается VPS-воркером |
 | `functions/province-projection/economy.js`, `estate-demography.js`, `finance-projection.js` | Модули того же расчёта (производство, демография сословий, финансы) |
 | `test-*.sql` | SQL-тесты схемы (ручные, на копии базы) |
@@ -211,7 +211,7 @@
 `test_*.mjs` — проверки модулей и релиза, в том числе `test_modifier_groups.mjs`
 (группы и порядок модификаторов); `test_map_corners.mjs` — ретро-шапка, знак проекта,
 светлые иконки панелей, общий угол легенды и карточки объекта; `test_retro_nav.mjs` —
-порядок разделов в ретро-каркасе, боковое меню по разделам и отсутствие кота на Стене; `test_site_build.py`,
+порядок разделов в ретро-каркасе, боковое меню по разделам и отсутствие кота на Стене; `test_wall_forum.mjs` — темы Стены, порядок по активности, свёрнутые посты и названия; `test_site_build.py`,
 `test_province_mask.py` — Python-проверки; `test_colonization_cost_base.sql` —
 минимальная ставка колонизации; `test_assimilation_status_recalc.sql` — пересчёт ассимиляции при смене статуса; `test_ten_province_applications.sql` — настройки регистрации: лимит провинций, стартовая казна и престиж; `test_family_registry.sql` — родственники правителя и отдельный список связанных с государством персонажей; `test_succession_window.sql` — окно выбора кандидата при смерти правителя; `test_character_name_pools.sql` — размеры пулов имён по расам и полу; `test_traits.sql` — каталог трейтов, шанс смерти, лимиты наследования и трейты в payload; `test_raids.sql` — шанс и лимит набегов, блокировка после провала, потери армии и гарнизона; `test_garrison_upkeep_wall_judge.sql` — содержание
 укреплений и портов, надбавка за недозаполненный гарнизон, Судья в постах Стены и
@@ -244,7 +244,7 @@
 | Армия, флот, найм | `military-ui.js`, `garrison-ui.js` → `military_api`, `garrison_api` |
 | Колонизация | `ui.js` (`openColonizationDialog`), `colonization_api` |
 | Осады | `ui.js` (`mountSiegePanel`, пути `my/sieges`) → `fauxlore_api`, `military_api`, `garrison_api` |
-| Стена | `wall.js`, `wall-editor.js` → `wall_api` |
+| Стена (форум) | `wall.js`, `wall-editor.js` → `wall_api` (`filters` — темы, `list` — посты темы, `create`/`edit_post` — название) |
 | История изменений | `ui.js` (`openChangelog`) → `fauxlore_api` путь `changelog`, таблица `fauxlore.changelog_entries` |
 | Набеги | `ui.js` (`openRaidDialog`) → `fauxlore_api` пути `my/raids/*`, `admin/raids/*` |
 | Модификаторы | `modifier-catalog.js`, `ui.js` → `admin_modifiers_api` |

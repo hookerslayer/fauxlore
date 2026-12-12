@@ -17,7 +17,7 @@ applyRetroTheme();
 import {loadConsistentProjection,scheduleAutomaticRetry} from './projection-sync.js?v=auto-recovery-20261031';
 import {refreshStateView} from './view-state.js?v=quiet-refresh-20261031';
 import {PRINCIPLES} from './state-principles.js';
-import {renderWall} from './wall.js?v=retro-nav-20261212';
+import {renderWall} from './wall.js?v=wall-forum-20261212';
 import {renderRules} from './rules.js?v=rules-20261109c';
 import {renderMilitaryPanel,renderMilitaryDiplomacy,renderMilitaryContract,renderMilitaryAdminQueue} from './military-ui.js?v=conquest-20261110fb';
 import {renderLocalEventAdmin} from './local-events.js?v=conquest-20261110f';
@@ -105,7 +105,7 @@ function stateProvinceProjectionApi(stateId,view='provinces'){
 export function consistentProvinceProjectionApi(provinceId){return consistentProjection(()=>requestProvinceProjection(provinceId));}
 
 let lastStateSection='Статистика',lastAdminStateId=null,lastAdminStateTab='Статистика',pendingProvinceId=null,activePortPlacementUI=null;
-let judgeStates=[],judgeAccessPromise=null,masterTab='applications';
+let judgeStates=[],judgeAccessPromise=null,masterTab='applications',wallRouteTopic=null;
 let provinceColumnPreset='Основное',provinceSearchQuery='';
 let headerResourceToken=0;
 let visibleGarrisonsByProvince=new Map();
@@ -990,15 +990,17 @@ function confirmLeaveEdits(){
   if(!host||$('app-page').hidden)return true;
   return !hasUnsavedStateEdits(host)||window.confirm('Есть несохранённые изменения. Перейти в другой раздел без сохранения?');
 }
-const routeHash=(section,stateId=null,tab='Статистика')=>{
+const routeHash=(section,stateId=null,tab='Статистика',topic=null)=>{
   if(section==='Государства'&&stateId)return `#view=${encodeURIComponent(section)}&state=${Number(stateId)}&tab=${encodeURIComponent(tab)}`;
   if(section==='Мастерская')return `#view=${encodeURIComponent(section)}&tab=${encodeURIComponent(tab||'applications')}`;
+  if(section==='Стена')return `#view=${encodeURIComponent(section)}${topic?`&topic=${encodeURIComponent(topic)}`:''}`;
   return `#view=${encodeURIComponent(section)}`;
 };
 function sectionFromLocation(){
   const params=new URLSearchParams(location.hash.slice(1)),section=params.get('view')||'map';
   if(section==='Города'){history.replaceState({section:'Статистика'},'',routeHash('Статистика'));return 'Статистика';}
   if(section==='Мастерская'){masterTab=params.get('tab')||'applications';}
+  if(section==='Стена'){wallRouteTopic=params.get('topic')||null;}
   if(section==='Государства'){
     const stateId=Number(params.get('state'))||null,tab=params.get('tab')||'Статистика';
     lastAdminStateId=stateId;lastAdminStateTab=STATE_SECTIONS.includes(tab)?tab:'Статистика';
@@ -1079,7 +1081,7 @@ function renderMenu(section='Статистика',fromHistory=false){
   document.title=`${isState?(section==='Статистика'?'Обзор':section):section} — Sixième Terre`;
   if(section==='Профиль')renderProfile(content);
   else if(section==='Мастерская')void renderMasterPage(content,masterTab);
-  else if(section==='Стена')void renderWall(content,user,()=>window.dispatchEvent(new Event('state:resources-changed')));
+  else if(section==='Стена')void renderWall(content,user,()=>window.dispatchEvent(new Event('state:resources-changed')),{topic:wallRouteTopic,onTopic:key=>{wallRouteTopic=key;history.replaceState({section:'Стена'},'',routeHash('Стена',null,undefined,key));}});
   else if(section==='Государства'&&user?.role==='admin')renderStatesMenu(content);
   else if(section==='Уведомления'&&user)renderNotifications(content);
   else if(section==='Константы'&&user?.role==='admin')renderEconomyConstants(content);
@@ -2332,7 +2334,7 @@ export function initUI(notify){
     if(!confirmLeaveEdits())return;
     if(view==='map')showMap();
     else if(view==='state')renderMenu(user?.role==='admin'?'Государства':lastStateSection);
-    else renderMenu(view==='wall'?'Стена':'Правила и механики');
+    else{wallRouteTopic=null;renderMenu(view==='wall'?'Стена':'Правила и механики');}
   });
   $('header-profile').onclick=()=>showUtilityPopover('profile');
   $('header-master')?.addEventListener('click',()=>{if(confirmLeaveEdits())renderMenu('Мастерская');});

@@ -12173,7 +12173,7 @@ CREATE FUNCTION fauxlore.wall_api(action text, payload jsonb DEFAULT '{}'::jsonb
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO ''
     AS $_$
-declare actor fauxlore.accounts; sid integer; pid bigint; cid bigint; verdict_state integer; expense_g integer; expense_op integer; image_item text; image_count integer; body_value text; new_id bigint; item jsonb; effect_payload jsonb; verdict_mods jsonb; verdict_row record; current_balance numeric;
+declare actor fauxlore.accounts; sid integer; pid bigint; cid bigint; verdict_state integer; expense_g integer; expense_op integer; image_item text; image_count integer; body_value text; title_value text; new_id bigint; item jsonb; effect_payload jsonb; verdict_mods jsonb; verdict_row record; current_balance numeric;
 begin
   if auth.uid() is not null then actor:=fauxlore.current_account(); end if;
   if action='settings' then
@@ -12186,11 +12186,19 @@ begin
     return (select jsonb_build_object('player_posting_enabled', player_posting_enabled) from fauxlore.wall_settings where singleton);
   end if;
   if action='filters' then
-    return coalesce((select jsonb_agg(jsonb_build_object('key',q.key,'name',q.name) order by q.name,q.key) from (
-      select distinct case when p.state_id is not null then 's:'||p.state_id::text else 'h:'||p.state_name end as key,
-        coalesce(s.name,p.state_name) as name
-      from fauxlore.wall_posts p left join fauxlore.map_categories s on s.layer='states' and s.id=p.state_id
-      where p.state_id is not null or p.state_name is not null
+    return coalesce((select jsonb_agg(jsonb_build_object('key',q.key,'name',q.name,'post_count',q.post_count,'last_post_at',q.last_post_at) order by q.is_admin desc,q.last_post_at desc nulls last,q.name) from (
+      select true as is_admin,'admin'::text as key,'Администратор'::text as name,count(p.id) as post_count,max(p.created_at) as last_post_at
+      from fauxlore.accounts a left join fauxlore.wall_posts p on p.account_id=a.id
+      where a.role='admin'
+      union all
+      select false,'s:'||s.id::text,s.name,count(p.id),max(p.created_at)
+      from fauxlore.map_categories s left join fauxlore.wall_posts p on p.state_id=s.id
+      where s.layer='states'
+      group by s.id,s.name
+      union all
+      select false,'h:'||p.state_name,p.state_name,count(*),max(p.created_at)
+      from fauxlore.wall_posts p where p.state_id is null and p.state_name is not null
+      group by p.state_name
     ) q where q.name is not null),'[]'::jsonb);
   end if;
   if action='media' then
@@ -12201,7 +12209,7 @@ begin
       from fauxlore.wall_posts p join fauxlore.accounts a on a.id=p.account_id where p.id=(payload->>'post_id')::bigint);
   end if;
   if action='list' then
-    return coalesce((select jsonb_agg(jsonb_build_object('id',p.id,'can_edit',coalesce(actor.role='admin' and p.account_id=actor.id,false),'can_verdict',case when actor.role='admin' then true else exists(select 1 from fauxlore.judge_assignments j where j.judge_id=actor.id and j.player_id=p.account_id and j.judge_id<>j.player_id and exists(select 1 from fauxlore.account_states current_state where current_state.account_id=p.account_id and fauxlore.judge_can_review(actor.id,current_state.state_id))) end,'body',p.body,'rich_body',p.rich_body,'images',case when payload->>'defer_media'='true' then '[]'::jsonb else p.images end,'needs_verdict',p.needs_verdict,'created_at',p.created_at,
+    return coalesce((select jsonb_agg(jsonb_build_object('id',p.id,'title',p.title,'can_edit',coalesce(actor.role='admin' and p.account_id=actor.id,false),'can_verdict',case when actor.role='admin' then true else exists(select 1 from fauxlore.judge_assignments j where j.judge_id=actor.id and j.player_id=p.account_id and j.judge_id<>j.player_id and exists(select 1 from fauxlore.account_states current_state where current_state.account_id=p.account_id and fauxlore.judge_can_review(actor.id,current_state.state_id))) end,'body',p.body,'rich_body',p.rich_body,'images',case when payload->>'defer_media'='true' then '[]'::jsonb else p.images end,'needs_verdict',p.needs_verdict,'created_at',p.created_at,
       'author',a.nickname,'avatar',case when payload->>'defer_media'='true' and action='list' then null else case when a.avatar_base64 is not null and a.avatar_type is not null then 'data:'||a.avatar_type||';base64,'||a.avatar_base64 else null end end,
       'role',a.role,'state',coalesce(s.name,p.state_name),'judge',coalesce((select string_agg(j.nickname,', ' order by j.nickname) from fauxlore.judge_assignments ja join fauxlore.accounts j on j.id=ja.judge_id where ja.player_id=p.account_id),(select ad.nickname from fauxlore.accounts ad where ad.role='admin' order by ad.id limit 1)),'judge_is_admin',not exists(select 1 from fauxlore.judge_assignments ja where ja.player_id=p.account_id),'likes',(select count(*) from fauxlore.wall_reactions r where r.post_id=p.id and r.reaction='like'),
       'dislikes',(select count(*) from fauxlore.wall_reactions r where r.post_id=p.id and r.reaction='dislike'),
@@ -12226,7 +12234,9 @@ begin
     if action='edit_post' then
       body_value:=case when payload ? 'rich_body' then fauxlore.wall_document_text(payload->'rich_body') else btrim(coalesce(payload->>'body','')) end;
       if length(body_value) not between 1 and 30000 then raise sqlstate '22023' using message='Пост должен содержать от 1 до 30000 символов'; end if;
-      update fauxlore.wall_posts set body=body_value,rich_body=case when payload ? 'rich_body' then payload->'rich_body' else null end where id=(payload->>'post_id')::bigint and account_id=actor.id;
+      title_value:=case when payload ? 'title' then nullif(btrim(payload->>'title'),'') else null end;
+    if payload ? 'title' and title_value is not null and length(title_value)>200 then raise sqlstate '22023' using message='Название поста должно быть не длиннее 200 символов'; end if;
+    update fauxlore.wall_posts set body=body_value,rich_body=case when payload ? 'rich_body' then payload->'rich_body' else null end,title=case when payload ? 'title' then title_value else title end where id=(payload->>'post_id')::bigint and account_id=actor.id;
     else
       body_value:=btrim(coalesce(payload->>'body',''));
       if length(body_value) not between 1 and 3000 then raise sqlstate '22023' using message='Комментарий должен содержать от 1 до 3000 символов'; end if;
@@ -12247,6 +12257,8 @@ begin
     end if;
     body_value:=case when payload ? 'rich_body' then fauxlore.wall_document_text(payload->'rich_body') else btrim(coalesce(payload->>'body','')) end;
     if length(body_value)>30000 or length(body_value)<(case when actor.role='admin' then 1 else 1500 end) then raise sqlstate '22023' using message=(case when actor.role='admin' then 'Пост должен содержать от 1 до 30000 символов' else 'Пост должен содержать от 1500 до 30000 символов' end); end if;
+    title_value:=nullif(btrim(coalesce(payload->>'title','')),'');
+    if title_value is not null and length(title_value)>200 then raise sqlstate '22023' using message='Название поста должно быть не длиннее 200 символов'; end if;
     if jsonb_typeof(coalesce(payload->'images','[]'::jsonb))<>'array' or jsonb_array_length(coalesce(payload->'images','[]'::jsonb))>2 then raise sqlstate '22023' using message='Допустимо не более двух изображений'; end if;
     for image_item in select value from jsonb_array_elements_text(coalesce(payload->'images','[]'::jsonb)) value loop
       if image_item !~ '^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$' or length(image_item)>2800000 then raise sqlstate '22023' using message='Изображение должно быть JPG, PNG или WebP, до 2 МБ'; end if;
@@ -12258,7 +12270,7 @@ begin
       update fauxlore.state_profiles set prestige=prestige-3 where state_id=sid and prestige>=3;
       if not found then raise sqlstate '22023' using message='Для публикации нужно 3 ОП'; end if;
     end if;
-    insert into fauxlore.wall_posts(account_id,state_id,body,images,needs_verdict) values(actor.id,sid,body_value,coalesce(payload->'images','[]'::jsonb),coalesce((payload->>'needs_verdict')::boolean,false)) returning id into new_id;
+    insert into fauxlore.wall_posts(account_id,state_id,body,images,needs_verdict,title) values(actor.id,sid,body_value,coalesce(payload->'images','[]'::jsonb),coalesce((payload->>'needs_verdict')::boolean,false),title_value) returning id into new_id;
     if payload ? 'rich_body' then update fauxlore.wall_posts set rich_body=payload->'rich_body' where id=new_id; end if;
     if coalesce((payload->>'needs_verdict')::boolean,false) and actor.role<>'admin' then
       insert into fauxlore.notifications(account_id,kind,title,message) select id,'wall_verdict_request','Пост ожидает вердикта','Пост №'||new_id||' от государства требует вердикта администратора.' from fauxlore.accounts where role='admin';
@@ -17511,8 +17523,10 @@ CREATE TABLE fauxlore.wall_posts (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     state_name text,
     rich_body jsonb,
+    title text,
     CONSTRAINT wall_posts_body_check CHECK (((length(body) >= 1) AND (length(body) <= 30000))),
-    CONSTRAINT wall_posts_images_check CHECK (((jsonb_typeof(images) = 'array'::text) AND (jsonb_array_length(images) <= 2)))
+    CONSTRAINT wall_posts_images_check CHECK (((jsonb_typeof(images) = 'array'::text) AND (jsonb_array_length(images) <= 2))),
+    CONSTRAINT wall_posts_title_check CHECK (((title IS NULL) OR ((length(btrim(title)) >= 1) AND (length(btrim(title)) <= 200))))
 );
 
 

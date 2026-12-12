@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 
 let handler;
 globalThis.Deno={serve(callback){handler=callback;},env:{get(key){return key==='SUPABASE_URL'?'https://example.supabase.co':key==='SUPABASE_SERVICE_ROLE_KEY'?'service-test-key':undefined;}}};
-const province={id:42,kind:'land',province_type:'Регион',population:1000,development:100,control:100,
+const province={id:42,kind:'land',province_class:'Поселение',province_type:'Регион',population:1000,development:100,control:50,
   trade_status:'Отсутствует',layers:{states:{id:5,name:'Тест',crime:0,corruption:0,
     estate_tax_rates:{Знать:10,Духовенство:1,Горожане:3,Крестьяне:1}},
     races:{id:1,name:'Люди'},religions:{id:1,name:'Правоверие'},resources:{name:'Зерно'}}};
@@ -72,7 +72,7 @@ const occupiedWithDifferentCrime=calculateProvinceEconomy({...occupied,occupatio
 assert.equal(occupiedOutput,occupiedWithDifferentCrime,'Production uses the owner crime rate during occupation');
 const regionalScoped=calculateProvinceEconomy(province,'Тест',scopedProduction);
 assert.equal(regionalScoped.production,regionalBase.production,'City modifier must not affect a region');
-const cityProvince={...province,province_type:'Городская'};
+const cityProvince={...province,province_class:'Город',province_type:'Городская'};
 assert.ok(calculateProvinceEconomy(cityProvince,'Тест',scopedProduction).production>calculateProvinceEconomy(cityProvince,'Тест',{permanent_modifiers:[]}).production,'City modifier must affect a city');
 const growthPointModifier={permanent_modifiers:[{key:'population_growth_pp',value:.10,source_kind:'admin',scope:'Государство'}]};
 const baseGrowth=calculateProvinceEconomy(province,'Тест',{permanent_modifiers:[]}).populationGrowth;
@@ -81,7 +81,7 @@ const lossGrowth=calculateProvinceEconomy(province,'Тест',{permanent_modifie
 assert.equal(lossGrowth,-province.population,'Population loss must not exceed population');
 const controlContext={permanent_modifiers:[{key:'control_modifier_pp',value:-.10,source_kind:'admin',scope:'Государство'}]};
 const controlled=calculateProvinceEconomy(province,'Тест',controlContext);
-assert.equal(controlled.effectiveControl,90,'Control points affect displayed control');
+assert.equal(controlled.effectiveControl,40,'Control points affect displayed control');
 assert.ok(controlled.production<regionalBase.production,'Reduced control must lower production');
 const onlyPowerless=politicsFor(estateNames.map(()=>'Бесправное'));
 near(Object.values(onlyPowerless.estateInfluence).reduce((a,b)=>a+b,0),1);
@@ -103,7 +103,7 @@ assert.equal(result.live_revision,9);
 assert.equal(typeof result.taxes,'number');
 indicatorModifiers=[{source_kind:'admin',key:'control_modifier_pp',value:-.10,scope:'Государство'}];
 const controlAdjusted=await (await call({province_id:42})).json();
-assert.equal(controlAdjusted.effectiveControl,90,'Single-province projection uses authorized state modifiers');
+assert.equal(controlAdjusted.effectiveControl,40,'Single-province projection uses authorized state modifiers');
 assert.ok(controlAdjusted.production<result.production,'Control affects production in single-province projection');
 indicatorModifiers=[];
 localProjection=[{source_kind:'admin',key:'production',value:.5,target_province_id:42}];

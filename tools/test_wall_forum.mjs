@@ -1,6 +1,6 @@
-// Стена как форум: темы (Администратор первым, дальше по активности), внутри темы
+// Стена как форум: темы в левом меню (по умолчанию «Администратор»), внутри темы
 // свёрнутые посты с названием. Тест держит связку миграции, снимка схемы,
-// клиента и маршрутизации, чтобы части не разъехались.
+// клиента, стилей и маршрутизации.
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 
@@ -27,15 +27,21 @@ assert.ok(migration.includes("title=case when payload ? 'title' then title_value
 assert.ok(migration.includes("'title',p.title"), 'Список постов не отдаёт название');
 assert.ok(migration.includes("'post_count',q.post_count,'last_post_at',q.last_post_at"),
   'Темы не отдают число постов и время последнего');
-assert.ok(migration.includes("order by q.is_admin desc,q.last_post_at desc nulls last,q.name"),
+assert.ok(migration.includes('order by q.is_admin desc,q.last_post_at desc nulls last,q.name'),
   'Темы не сортируются по активности с администратором первым');
 assert.ok(/from fauxlore\.map_categories s left join fauxlore\.wall_posts p on p\.state_id=s\.id/.test(migration),
   'Темы не строятся по всем государствам (пустые темы потеряются)');
 
-// 3. Клиент: темы, аккордеон, название.
-assert.ok(wall.includes('const renderTopics=()=>'), 'Нет экрана тем');
-assert.ok(wall.includes('class="wall-topic" data-topic='), 'Темы не кликабельны');
-assert.ok(wall.includes("class=\"wall-topic-meta\""), 'У темы нет подписи с количеством и датой');
+// 3. Темы живут в левом меню, отдельного экрана тем нет.
+assert.ok(wall.includes('class="wall-topic-nav"'), 'Нет бокового меню с темами');
+assert.ok(wall.includes('<div class="wall-layout">'), 'Нет двухколоночной раскладки Стены');
+assert.ok(!wall.includes('const renderTopics=()=>'), 'Остался отдельный экран со списком тем');
+assert.ok(!wall.includes('data-topics-back'), 'Осталась кнопка возврата к списку тем');
+assert.ok(wall.includes("if(!topic||!hasTopic(topic))topic=hasTopic('admin')?'admin'"),
+  'По умолчанию не открывается тема администратора');
+assert.ok(wall.includes("if(button.dataset.topic===topic)return;"), 'Темы не переключаются из меню');
+
+// 4. Посты: аккордеон, название, судья, медиа по раскрытию.
 assert.ok(/<details class="application-panel wall-post" data-post="\$\{Number\(post\.id\)\}">\$\{postSummary\(post\)\}/.test(wall),
   'Пост не свёрнут в раскрывающийся блок');
 assert.ok(wall.includes('other.open=false'), 'Несколько постов могут быть раскрыты одновременно');
@@ -43,27 +49,27 @@ assert.ok(wall.includes('if(!card.dataset.mediaLoaded)loadMedia(card);'), 'Ме�
 assert.ok(/const postSummary=post=>/.test(wall) && wall.includes("String(post.title||'').trim()||"),
   'Свёрнутая карточка не показывает название с откатом на начало текста');
 assert.ok(wall.includes('wall-judge">Судья: <strong>'), 'В свёрнутой карточке нет судьи');
-assert.ok(wall.includes('data-topics-back'), 'Нет возврата к списку тем');
 
-// 4. Писать можно только в свою тему, название уходит в API.
+// 5. Писать можно только в свою тему, название уходит в API.
 assert.ok(/const composeTopic=\(\)=>user\?\.role==='admin'\?'admin'/.test(wall), 'Администратор не привязан к своей теме');
 assert.ok(wall.includes('topic===composeTopic()?composeMarkup(user)'), 'Форма поста показывается в чужой теме');
 assert.ok(wall.includes('name="title" maxlength="200"'), 'В форме поста нет названия');
 assert.ok(wall.includes("title:compose.elements.title?.value||''"), 'Название не отправляется при публикации');
 
-// 5. Маршрутизация: тема в адресе.
+// 6. Маршрутизация: тема в адресе.
 assert.ok(ui.includes("if(section==='Стена')return `#view=${encodeURIComponent(section)}${topic?"),
   'Ссылка на тему не попадает в адрес');
 assert.ok(ui.includes("if(section==='Стена'){wallRouteTopic=params.get('topic')||null;}"),
   'Тема не восстанавливается из адреса');
-assert.ok(ui.includes("renderWall(content,user,") && ui.includes('{topic:wallRouteTopic,onTopic:'),
-  'Карта не передаёт тему в Стену');
-assert.ok(ui.includes('wallRouteTopic=null;renderMenu(view===\'wall\''), 'Кнопка «Стена» не сбрасывает тему');
+assert.ok(ui.includes('{topic:wallRouteTopic,onTopic:'), 'Карта не передаёт тему в Стену');
 
-// 6. Стили и сборка.
-for (const selector of ['.wall-topics', '.wall-topic-name', '.wall-post-summary', '.wall-post-title', '.wall-title-field']) {
+// 7. Стили: колонки, активная тема и плотные посты.
+for (const selector of ['.wall-layout', '.wall-topic-nav', '.wall-topic.active', '.wall-topic-name',
+  '.wall-post-summary', '.wall-post-title', '.wall-title-field']) {
   assert.ok(css.includes(selector), `Нет стилей ${selector}`);
 }
+assert.ok(/\.wall-feed\{display:grid;gap:8px\}/.test(css), 'Разрывы между постами не сокращены');
+assert.ok(css.includes('.wall-feed>.wall-post+.wall-post{margin-top:0}'), 'Двойной отступ между постами не убран');
 assert.ok(index.includes('viewer.js?v='), 'Версия клиента не обновлена');
 
-console.log('PASS: Стена-форум: темы, посты-аккордеоны и названия связаны');
+console.log('PASS: Стена-форум: темы в меню, посты-аккордеоны и названия связаны');

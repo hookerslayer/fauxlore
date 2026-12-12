@@ -41,7 +41,8 @@ assert.ok(shellCss.includes('body.retro-shell-on .master-tabs,') && shellCss.inc
 // 4. Лента Стены шире: предел читаемой колонки 800–900 px.
 const wallPage = viewerCss.match(/\.wall-page\{[^}]*\}/);
 assert.ok(wallPage, 'Нет правил страницы Стены');
-assert.ok(wallPage[0].includes('max-width:900px'), 'Лента Стены осталась узкой');
+assert.ok(wallPage[0].includes('max-width:1200px'), 'Страница Стены не рассчитана на колонку тем и ленту');
+assert.ok(/\.wall-layout\{display:grid;grid-template-columns:240px minmax\(0,1fr\)/.test(viewerCss), 'Темы Стены не вынесены в левое меню');
 
 // 5. Кот со Стены удалён полностью.
 assert.ok(!fs.existsSync(new URL('../wall-cat.js', import.meta.url)), 'Файл wall-cat.js остался');

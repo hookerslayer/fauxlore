@@ -609,7 +609,7 @@ async function renderAdminTraits(host){
 async function renderAdminSieges(host){
   if(!host)return;
   try{
-    const list=await api('my/sieges');
+    const [list,lock]=await Promise.all([api('my/sieges'),api('my/sieges/lock').catch(()=>({locked:false}))]);
     const rows=(list||[]).map(siege=>`<tr><td>ID ${Number(siege.id)}</td><td>Провинция ${Number(siege.province_id)}</td><td>${Number(siege.month_index)}/12</td><td>${Number(siege.attack_morale).toFixed(0)}% / ${Number(siege.defense_morale).toFixed(0)}%</td><td>${escape(siege.status)}</td><td><button type="button" data-siege-approve="${Number(siege.id)}">Утвердить</button></td></tr>`).join('');
     host.innerHTML=`<h3>Осады</h3>${rows?`<div class="table-scroll"><table class="state-data-table"><thead><tr><th>Осада</th><th>Провинция</th><th>Месяц</th><th>БД</th><th>Статус</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`:'<p class="hint">Активных осад нет.</p>'}`;
     host.querySelectorAll('[data-siege-approve]').forEach(button=>button.onclick=async()=>{button.disabled=true;try{await api(`admin/sieges/${Number(button.dataset.siegeApprove)}/approve`,{method:'POST',body:'{}'});showStatus('Месяц утверждён',3000);await renderAdminSieges(host);}catch(error){showStatus(error.message,6000);button.disabled=false;}});
@@ -2663,6 +2663,7 @@ async function mountSiegePanel(content,marker){
     const list=await api('my/sieges');
     const siege=(list||[]).find(row=>Number(row.province_id)===Number(marker.province_id)&&['active','assault'].includes(row.status));
     if(!siege){
+      if(lock?.locked&&!isAdmin()){const section=document.createElement('section');section.className='siege-panel';section.innerHTML='<h3>Осада</h3><p class="hint">Осады временно отключены администратором.</p>';content.append(section);return;}
       const stateId=Number(isAdmin()?lastAdminStateId:user?.state_ids?.[0]);if(!stateId)return;
       let availableFormations=(visibleFormations||[]).filter(f=>Number(f.state_id)===stateId&&f.active&&f.domain==='land');
       if(!availableFormations.length){try{const snapshot=await militaryApi('snapshot',stateId);availableFormations=(snapshot?.formations||[]).filter(f=>f.active&&f.domain==='land');}catch{}}

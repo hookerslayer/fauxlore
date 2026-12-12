@@ -8739,10 +8739,12 @@ $$;
 -- Name: siege_api(text, text, jsonb, uuid); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.siege_api(path text, method text, body jsonb, request_id uuid) RETURNS jsonb
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO ''
-    AS $_$
+CREATE FUNCTION fauxlore.siege_api(path text, method text, body jsonb, request_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $$
 declare actor fauxlore.accounts; state_ids integer[]; target_state integer; siege_id_value bigint; campaign fauxlore.siege_campaigns;
   month_row fauxlore.siege_months; approved_year smallint; approved_month smallint; cost_prestige numeric; engine_bonus integer; weather_attack numeric; weather_defense numeric; weather_attack_loss numeric; weather_defense_loss numeric; cost_gold numeric; action_roll integer; event_roll integer; morale_roll integer; attack_delta numeric; defense_delta numeric;
   attack_loss numeric; defense_loss numeric; attack_supply_delta numeric; defense_supply_delta numeric; province_key integer;
@@ -8750,6 +8752,10 @@ begin
   actor:=fauxlore.current_account();
   if actor.id is null then raise sqlstate '42501' using message='Войдите'; end if;
   select coalesce(array_agg(state_id),'{}'::integer[]) into state_ids from fauxlore.account_states where account_id=actor.id and layer='states';
+
+  if path='my/sieges/lock' and method='GET' then
+    return jsonb_build_object('locked',coalesce((select (value_json#>>'{}')::boolean from fauxlore._settings where key='sieges_locked'),false));
+  end if;
 
   if path='my/sieges' and method='GET' then
     return coalesce((select jsonb_agg(fauxlore.siege_snapshot(c.id) order by c.id)
@@ -8763,6 +8769,9 @@ begin
       raise sqlstate '22023' using message='Провинция не найдена'; end if;
     target_state:=coalesce((body->>'attacker_state_id')::integer,(state_ids)[1]);
     if actor.role<>'admin' and not target_state=any(state_ids) then raise sqlstate '42501' using message='Нет доступа'; end if;
+    if actor.role<>'admin' and coalesce((select (value_json#>>'{}')::boolean from fauxlore._settings where key='sieges_locked'),false) then
+      raise sqlstate '22023' using message='Осады временно отключены администратором';
+    end if;
     if exists(select 1 from fauxlore.siege_campaigns where province_id=province_key and status in ('active','assault')) then
       raise sqlstate '22023' using message='Осада уже идёт'; end if;
     insert into fauxlore.siege_campaigns(province_id,marker_id,attacker_state_id,defender_state_id,attacker_formation_ids,defender_units,fort_level,start_year,start_turn)
@@ -9066,30 +9075,6 @@ begin
   end if;
 
   raise sqlstate 'P0002' using message='Метод API не найден';
-end $_$;
-
-
---
--- Name: siege_apply_step_losses(bigint, integer); Type: FUNCTION; Schema: fauxlore; Owner: -
---
-
-CREATE FUNCTION fauxlore.siege_apply_step_losses(target_siege bigint, target_stage integer) RETURNS void
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
-declare c fauxlore.siege_campaigns; r record;
-begin
-  select * into c from fauxlore.siege_campaigns where id=target_siege;
-  if not found then return; end if;
-  for r in select side,unit_id,lost from fauxlore.siege_casualties where siege_id=target_siege and stage=target_stage and unit_id is not null loop
-    if r.side='defender' then
-      update fauxlore.garrison_units set quantity=greatest(0,quantity-r.lost) where province_id=c.province_id and unit_id=r.unit_id;
-    else
-      update fauxlore.military_formation_units u set quantity=greatest(0,u.quantity-r.lost)
-        from fauxlore.military_formations f
-        where u.formation_id=f.id and f.id=any(c.attacker_formation_ids) and u.unit_id=r.unit_id;
-    end if;
-  end loop;
 end $$;
 
 
@@ -12860,7 +12845,7 @@ if path ~ '^(my|admin)/states/[0-9]+/loans(/(borrow|[0-9]+/repay))?$' then retur
   elsif path ~ '^(my|admin)/states/[0-9]+/indicators$' then return fauxlore.state_indicators_api(path,method,body,request_id);
   elsif path ~ '^(my|admin)/states/[0-9]+/trade-overview$' then return fauxlore.trade_overview_api(path,method,body,request_id);
   elsif path ~ '^admin/provinces/[0-9]+/neutral-fortress$' then return fauxlore.neutral_fortress_api(path,method,body,request_id);
-  elsif path='my/sieges' or path ~ '^(my|admin)/sieges/[0-9]+(/action|/approve)?$' then return fauxlore.siege_api(path,method,body,request_id);
+  elsif path='my/sieges' or path='my/sieges/lock' or path ~ '^(my|admin)/sieges/[0-9]+(/action|/approve)?$' then return fauxlore.siege_api(path,method,body,request_id);
   elsif path ~ '^(my|admin)/sieges/[0-9]+/assault$' then return fauxlore.siege_assault_api(path,method,body,request_id);
   elsif path ~ '^my/sieges/[0-9]+/fund$' then return fauxlore.siege_fund_api(path,method,body,request_id);
   elsif path ~ '^my/sieges/[0-9]+/equipment$' then return fauxlore.siege_equipment_api(path,method,body,request_id);
@@ -12893,35 +12878,6 @@ if path ~ '^(my|admin)/states/[0-9]+/loans(/(borrow|[0-9]+/repay))?$' then retur
  elsif path='admin/states' then return fauxlore.state_api(path,method,body,request_id);
  elsif path='my/states' or path like 'admin/states/%' then return fauxlore.game_state_api(path,method,body,request_id);
  elsif path='my/diplomatic-proposals' or path ~ '^my/diplomatic-proposals/[0-9]+/(accept|reject|cancel|end)$' then return fauxlore.diplomatic_proposals_api(path,method,body,request_id); else return fauxlore.api(path,method,body,request_id); end if;
-end $;
-
-
---
--- Name: instant_modifier_api(jsonb); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.instant_modifier_api(payload jsonb) RETURNS jsonb
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
-declare actor fauxlore.accounts; sid integer; province_key integer; group_key integer; effect_key text; scope_key text; amount numeric; ids integer[]; label text; row_value record;
-begin
- actor:=fauxlore.current_account(); sid:=nullif(payload->>'state_id','')::integer;
- if actor.id is null or (actor.role<>'admin' and not fauxlore.judge_can_review(actor.id,sid)) then raise sqlstate '42501' using message='Нет доступа к государству'; end if;
- effect_key:=payload->>'effect';scope_key:=coalesce(payload->>'scope','state');amount:=nullif(payload->>'value','')::numeric;province_key:=nullif(payload->>'province_id','')::integer;group_key:=nullif(payload->>'group_id','')::integer;
- label:=coalesce(nullif(left(btrim(payload->>'source'),120),''),'Разовое назначение');
- if effect_key not in ('population','development') or scope_key not in ('state','province','capital','cities','regions','race','religion') or amount is null or amount=0 or amount<>trunc(amount) or abs(amount)>1000000000 or (scope_key='province' and province_key is null) or (scope_key in ('race','religion') and group_key is null) then raise sqlstate '22023' using message='Проверьте показатель, область и целое значение'; end if;
- perform 1 from fauxlore.game_calendar where singleton for share;
- select array_agg(p.id order by p.id) into ids from fauxlore.provinces p join fauxlore.province_values o on o.province_id=p.id and o.layer='states' and o.category_id=sid
- where p.kind='land' and (scope_key='state' or scope_key='province' and p.id=province_key or scope_key='capital' and p.province_type='Столичная' or scope_key='cities' and p.province_type in ('Столичная','Городская') or scope_key='regions' and p.province_type='Регион' or scope_key in ('race','religion') and exists(select 1 from fauxlore.province_values g where g.province_id=p.id and g.layer=case scope_key when 'race' then 'races' else 'religions' end and g.category_id=group_key));
- if coalesce(cardinality(ids),0)=0 then raise sqlstate '22023' using message='В области действия нет подходящих провинций'; end if;
- for row_value in select p.id,p.population,p.development from fauxlore.provinces p where p.id=any(ids) order by p.id for update loop
-  if effect_key='population' and (row_value.population+amount<0 or row_value.population+amount>2147483647) or effect_key='development' and (row_value.development+amount<0 or row_value.development+amount>1000000) then raise sqlstate '22023' using message='Изменение выходит за пределы показателя провинции'; end if;
- end loop;
- if effect_key='population' then update fauxlore.provinces set population=population+amount where id=any(ids); else update fauxlore.provinces set development=development+amount where id=any(ids); end if;
- insert into fauxlore.instant_modifier_events(state_id,province_id,effect_key,value,source,created_by) select sid,id,effect_key,amount::integer,label,actor.id from unnest(ids) id;
- update fauxlore._settings set value_json=to_jsonb((value_json#>>'{}')::bigint+1) where key='data_revision';
- return jsonb_build_object('applied',true,'province_count',cardinality(ids));
 end $$;
 
 
@@ -16568,7 +16524,7 @@ CREATE TABLE fauxlore.siege_campaigns (
     CONSTRAINT siege_campaigns_fort_level_check CHECK (((fort_level >= 0) AND (fort_level <= 4))),
     CONSTRAINT siege_campaigns_month_index_check CHECK (((month_index >= 1) AND (month_index <= 12))),
     CONSTRAINT siege_campaigns_start_month_check CHECK (((start_month >= 1) AND (start_month <= 12))),
-    CONSTRAINT siege_campaigns_status_check CHECK ((status = ANY (ARRAY['active'::text, 'assault'::text, 'captured'::text, 'repelled'::text])))
+    CONSTRAINT siege_campaigns_status_check CHECK ((status = ANY (ARRAY['active'::text, 'assault'::text, 'captured'::text, 'repelled'::text, 'cancelled'::text])))
 );
 
 

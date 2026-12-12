@@ -1,0 +1,247 @@
+/* Ретро-интерфейс Fauxlore: Gruvbox, плотная сетка, рубленые рамки.
+   Включается классом body.retro-ui и не меняет разметку страницы. */
+
+body.retro-ui{
+  --ui-bg:#32302f;
+  --ui-accent:#fabd2f;
+  --ui-text:#ebdbb2;
+  --ui-muted:#a89984;
+  --ui-border:#504945;
+  --ui-radius:0px;
+  --ui-gap:4px;
+  background:#282828;
+  color:#ebdbb2;
+  font-family:"Cascadia Mono","IBM Plex Mono",Consolas,"Courier New",monospace;
+  font-size:12px;
+}
+body.retro-ui ::selection{background:#fabd2f;color:#282828}
+body.retro-ui ::-webkit-scrollbar{width:12px;height:12px;background:#282828}
+body.retro-ui ::-webkit-scrollbar-thumb{background:#504945;border:2px solid #282828}
+body.retro-ui ::-webkit-scrollbar-thumb:hover{background:#665c54}
+body.retro-ui ::-webkit-scrollbar-corner{background:#282828}
+
+/* Шапка */
+body.retro-ui .app-header{
+  background:#1d2021;
+  border-bottom:2px solid #504945;
+  box-shadow:none;
+  min-height:44px;
+  padding:0 8px;
+  gap:8px;
+}
+body.retro-ui .app-brand{gap:6px;padding:4px 6px;border:0;background:transparent}
+body.retro-ui .brand-name{color:#fabd2f;font-weight:700;letter-spacing:.06em;text-transform:lowercase}
+body.retro-ui .brand-mark{width:22px;height:22px}
+body.retro-ui .app-top-nav{gap:2px}
+body.retro-ui .app-top-nav button{
+  min-height:26px;padding:3px 9px;border:1px solid transparent;background:transparent;
+  color:#d5c4a1;font-size:11px;letter-spacing:.03em;text-transform:uppercase;
+}
+body.retro-ui .app-top-nav button:hover{background:#3c3836;border-color:#504945;color:#fabd2f}
+body.retro-ui .app-top-nav button[aria-current=page],
+body.retro-ui .app-top-nav button.active{background:#3c3836;border-color:#665c54;color:#fabd2f}
+body.retro-ui .app-utilities{gap:4px}
+body.retro-ui .header-resource{
+  min-height:26px;padding:2px 6px;border:1px solid #504945;background:#282828;border-radius:0;
+  color:#d5c4a1;font-size:11px;
+}
+body.retro-ui .header-resource strong{color:#fabd2f}
+body.retro-ui .turn-badge{
+  position:static;transform:none;background:#3c3836;border:1px solid #665c54;border-radius:0;
+  box-shadow:none;padding:3px 8px;min-height:26px;font-size:11px;color:#d5c4a1;
+}
+body.retro-ui .turn-badge span{color:#fabd2f;margin:0 4px}
+body.retro-ui #calendar-toggle{min-height:20px;padding:0;border:0;background:transparent;text-align:left}
+body.retro-ui .app-utilities>button{
+  width:28px;height:28px;min-height:28px;padding:4px;background:#32302f;border:1px solid #504945;border-radius:0;
+  box-shadow:inset 1px 1px #504945,inset -1px -1px #1d2021;
+}
+body.retro-ui .app-utilities>button:hover{background:#3c3836;border-color:#fabd2f}
+body.retro-ui #header-profile{width:auto;padding:2px 7px;gap:5px}
+body.retro-ui #header-profile-name{font-size:11px;color:#d5c4a1}
+
+/* Общая сетка */
+body.retro-ui .app-page{padding:8px}
+body.retro-ui .page-shell{gap:6px}
+body.retro-ui .page-heading{
+  border-bottom:2px solid #504945;padding:2px 0 6px;margin-bottom:2px;
+}
+body.retro-ui .page-heading h1,
+body.retro-ui .page-heading h2{font-size:14px;letter-spacing:.04em;text-transform:uppercase;color:#fabd2f}
+body.retro-ui .page-heading p,
+body.retro-ui .page-heading .hint{font-size:11px;color:#a89984}
+body.retro-ui .stack{gap:6px}
+body.retro-ui .inline-actions{gap:4px}
+
+/* Вкладки разделов */
+body.retro-ui .page-tabs,
+body.retro-ui .menu-tabs{
+  gap:0;border-bottom:2px solid #504945;padding:4px 4px 0;background:transparent;
+}
+body.retro-ui .page-tabs button,
+body.retro-ui .menu-tabs button{
+  min-height:26px;padding:3px 9px;border:1px solid #504945;border-bottom:0;border-radius:0;
+  background:#282828;color:#a89984;font-size:11px;text-transform:none;
+  box-shadow:inset 1px 1px #3c3836;
+}
+body.retro-ui .page-tabs button:hover,
+body.retro-ui .menu-tabs button:hover{background:#3c3836;color:#ebdbb2}
+body.retro-ui .page-tabs button.active,
+body.retro-ui .menu-tabs button.active,
+body.retro-ui .page-tabs button[aria-selected=true]{
+  background:#504945;color:#fabd2f;border-color:#665c54;box-shadow:none;
+  position:relative;top:1px;
+}
+body.retro-ui .page-tab-picker{background:transparent;border:0;padding:2px 0}
+body.retro-ui .page-tab-picker span{font-size:11px;color:#a89984}
+
+/* Панели и поверхности */
+body.retro-ui .surface,
+body.retro-ui .application-panel,
+body.retro-ui .panel-content,
+body.retro-ui .modal-shell,
+body.retro-ui .drawer,
+body.retro-ui .selection,
+body.retro-ui .marker-popover,
+body.retro-ui .tool-grid,
+body.retro-ui .app-popover,
+body.retro-ui .utility-popover{
+  background:#32302f;
+  border:1px solid #504945;
+  border-radius:0;
+  box-shadow:inset 1px 1px #3c3836,inset -1px -1px #1d2021;
+  backdrop-filter:none;
+}
+body.retro-ui .application-panel{padding:8px}
+body.retro-ui .surface header,
+body.retro-ui .application-panel header{padding:5px 8px;border-bottom:1px solid #504945;background:#3c3836}
+body.retro-ui .surface h1,
+body.retro-ui .surface h2,
+body.retro-ui .application-panel h1,
+body.retro-ui .application-panel h2{font-size:13px;color:#fabd2f;text-transform:uppercase;letter-spacing:.05em}
+body.retro-ui .application-panel h3,
+body.retro-ui .surface h3{font-size:12px;color:#d5c4a1;text-transform:uppercase;letter-spacing:.05em}
+body.retro-ui .application-panel h4{font-size:11px;color:#a89984;text-transform:uppercase;letter-spacing:.06em;margin:0 0 4px}
+body.retro-ui .hint,
+body.retro-ui .muted{color:#a89984;font-size:11px;line-height:1.45}
+body.retro-ui .eyebrow{color:#928374;font-size:9px;letter-spacing:.14em}
+
+/* Поля и кнопки */
+body.retro-ui button,
+body.retro-ui input,
+body.retro-ui select,
+body.retro-ui textarea{
+  min-height:26px;padding:3px 7px;border:1px solid #665c54;border-radius:0;
+  background:#282828;color:#ebdbb2;font-size:12px;
+  box-shadow:inset 1px 1px #1d2021;
+}
+body.retro-ui button{
+  background:#3c3836;color:#ebdbb2;border-color:#665c54;
+  box-shadow:inset 1px 1px #504945,inset -1px -1px #1d2021;
+}
+body.retro-ui button:hover:not(:disabled){background:#504945;border-color:#fabd2f;color:#fbf1c7}
+body.retro-ui button:active:not(:disabled){box-shadow:inset 1px 1px #1d2021;transform:translateY(1px)}
+body.retro-ui button.primary{
+  background:#fabd2f;border-color:#d79921;color:#282828;font-weight:700;
+  box-shadow:inset 1px 1px #fbf1c7,inset -1px -1px #b57614;
+}
+body.retro-ui button.primary:hover:not(:disabled){background:#fbf1c7;border-color:#fabd2f;color:#282828}
+body.retro-ui button.danger-button,
+body.retro-ui .danger-button{background:#3c3836;border-color:#fb4934;color:#fb4934}
+body.retro-ui button.danger-button:hover:not(:disabled){background:#fb4934;color:#282828}
+body.retro-ui input:focus,
+body.retro-ui select:focus,
+body.retro-ui textarea:focus,
+body.retro-ui button:focus-visible,
+body.retro-ui a:focus-visible{outline:2px solid #fabd2f;outline-offset:0}
+body.retro-ui input[type=checkbox]{width:14px;height:14px;min-height:14px;accent-color:#fabd2f}
+body.retro-ui a{color:#83a598;text-decoration:underline;text-underline-offset:2px}
+body.retro-ui a:hover{color:#fabd2f}
+body.retro-ui .icon-button{width:24px;height:24px;min-height:24px;padding:3px;background:transparent;border:0;box-shadow:none}
+body.retro-ui .icon-button:hover{background:#504945}
+
+/* Таблицы */
+body.retro-ui table,
+body.retro-ui .state-data-table{border-collapse:collapse;background:#282828;font-size:11px}
+body.retro-ui th{
+  background:#3c3836;color:#d5c4a1;border:1px solid #504945;
+  padding:3px 5px;font-size:10px;text-transform:uppercase;letter-spacing:.05em;font-weight:600;
+}
+body.retro-ui td{border:1px solid #3c3836;padding:2px 5px;color:#ebdbb2}
+body.retro-ui tr:nth-child(even) td{background:#2c2a29}
+body.retro-ui tr:hover td{background:#3c3836}
+body.retro-ui .table-scroll{border:1px solid #504945;background:#282828}
+
+/* Карточки, метрики, бейджи */
+body.retro-ui .card,
+body.retro-ui .metric,
+body.retro-ui .stat,
+body.retro-ui .state-card{
+  background:#32302f;border:1px solid #504945;border-radius:0;box-shadow:none;
+}
+body.retro-ui .trait-badge,
+body.retro-ui .badge,
+body.retro-ui .tag{
+  border:1px solid #665c54;background:#3c3836;color:#d5c4a1;border-radius:0;
+  padding:1px 4px;font-size:10px;
+}
+body.retro-ui .trait-badge.danger{border-color:#fb4934;color:#fb4934;background:#3c2020}
+body.retro-ui .form-message{color:#fb4934;font-size:11px}
+
+/* Док-панели и выбор */
+body.retro-ui .dock{gap:4px}
+body.retro-ui .dock-button{
+  width:32px;height:32px;padding:6px;border-radius:0;background:#32302f;
+  border:1px solid #504945;box-shadow:inset 1px 1px #504945,inset -1px -1px #1d2021;
+}
+body.retro-ui .dock-button:hover{background:#3c3836;border-color:#fabd2f}
+body.retro-ui .dock-button.active{background:#504945;border-color:#fabd2f}
+body.retro-ui .dock-button img{filter:none;opacity:.9}
+body.retro-ui .selection{border:2px solid #665c54;padding:6px}
+body.retro-ui .selection header{padding:2px 0 5px;border-bottom:1px solid #504945;background:transparent}
+body.retro-ui .selection-open-data{min-height:24px;padding:2px 6px;font-size:11px;background:#3c3836;border:1px solid #665c54;border-radius:0}
+
+/* Диалоги, поповеры, уведомления */
+body.retro-ui dialog{padding:2px;background:#504945;border:1px solid #1d2021}
+body.retro-ui dialog::backdrop{background:#1d202199;backdrop-filter:none}
+body.retro-ui .modal-shell{border:0;box-shadow:none}
+body.retro-ui .app-popover,
+body.retro-ui .utility-popover{border:2px solid #665c54;padding:6px;box-shadow:2px 2px 0 #1d2021}
+body.retro-ui .app-popover strong,
+body.retro-ui .utility-popover strong{color:#fabd2f}
+body.retro-ui .notification-list .application-panel{border:1px solid #504945;background:#32302f}
+body.retro-ui .notification-list article{border-left:2px solid #83a598;padding-left:6px}
+
+/* Формы и сетки */
+body.retro-ui .editor-grid,
+body.retro-ui .trade-offer-grid,
+body.retro-ui .economy-overview-grid,
+body.retro-ui .economy-ledger-grid{gap:6px}
+body.retro-ui fieldset,
+body.retro-ui legend{border-color:#504945;color:#d5c4a1}
+body.retro-ui .field>span,
+body.retro-ui label>span{font-size:10px;text-transform:uppercase;letter-spacing:.05em;color:#a89984}
+
+/* Карта и оверлеи */
+body.retro-ui .turn-limits-grid,
+body.retro-ui .state-summary-grid{gap:4px}
+body.retro-ui .turn-limits-grid>*,
+body.retro-ui .state-summary-grid>*{border:1px solid #504945;background:#32302f;border-radius:0;padding:4px 6px}
+body.retro-ui .army-report,
+body.retro-ui .siege-log,
+body.retro-ui .colony-list{border:1px solid #504945;background:#282828;padding:6px}
+
+/* Верхняя полоса ресурсов: плотнее */
+body.retro-ui .header-resources{gap:3px}
+body.retro-ui .header-resource img{width:13px;height:13px;filter:grayscale(1) brightness(1.4)}
+
+/* Мелкая типографика */
+body.retro-ui h1,body.retro-ui h2{font-size:14px}
+body.retro-ui p{line-height:1.45}
+body.retro-ui .sr-only{position:absolute}
+
+@media(max-width:900px){
+  body.retro-ui{font-size:11px}
+  body.retro-ui .app-top-nav button{padding:2px 6px;font-size:10px}
+  body.retro-ui .application-panel{padding:6px}
+}

@@ -1,5 +1,9 @@
 import {modifierTypes,resourceModifiers,isResourceModifier,resourceModifierPayload,instantModifiers,isInstantModifier} from './modifier-catalog.js?v=registration-settings-20261210';
 import {playerContactsApi,supabaseApi,supabaseLogin,loadSupabaseInitialMap,hasAuthenticatedSession,militaryApi,militaryOrderApi,militarySplitApi,militiaApi,garrisonApi,colonizationApi,conquestApi,turnLimitsApi,turnReportApi,diplomacyMatrixApi,adminColonizationModifiersApi,adminResourcesApi,adminModifiersApi,instantModifierApi,judgeAssignmentsApi,judgeStateStatisticsApi,adminGlobalModifiersApi,stateProvinceProjectionApi as requestStateProjection,stateRankingsApi,provinceProjectionApi as requestProvinceProjection,governmentFormPreviewApi,stateJournalApi,stateDevelopmentGrowthApi,adminMercenariesApi,neutralForcesApi} from './supabase-api.js?v=wall-cat-costume-20261202';
+
+const RETRO_KEY='fauxlore_retro';
+function applyRetroTheme(){try{document.body?.classList.toggle('retro-ui',localStorage.getItem(RETRO_KEY)==='1');}catch{}}
+applyRetroTheme();
 import {loadConsistentProjection,scheduleAutomaticRetry} from './projection-sync.js?v=auto-recovery-20261031';
 import {refreshStateView} from './view-state.js?v=quiet-refresh-20261031';
 import {PRINCIPLES} from './state-principles.js';
@@ -487,6 +491,7 @@ const MASTER_TABS_ADMIN=[
   ['military','Военное'],
   ['economy','Экономика'],
   ['traits','Трейты'],
+  ['appearance','Интерфейс'],
   ['map','Карта'],
 ];
 const MASTER_TABS_JUDGE=[
@@ -561,6 +566,13 @@ function renderMasterTab(container,tab){
     return;
   }
   if(tab==='traits'){container.innerHTML='<section class="application-panel" data-master-traits></section>';void renderAdminTraits(container.querySelector('[data-master-traits]'));return;}
+  if(tab==='appearance'){
+    container.innerHTML='<section class="application-panel"><h3>Интерфейс</h3><p class="hint">Экспериментальная ретро-тема в духе Gruvbox: плотная сетка, рубленые рамки, без окон и рабочего стола. Видна только вам.</p><label class="inline-actions"><input type="checkbox" data-retro-toggle> Ретро-интерфейс (Gruvbox)</label><p class="hint">Настройка хранится в этом браузере. Остальные игроки видят обычное оформление.</p></section>';
+    const box=container.querySelector('[data-retro-toggle]');
+    box.checked=document.body.classList.contains('retro-ui');
+    box.onchange=()=>{document.body.classList.toggle('retro-ui',box.checked);try{localStorage.setItem(RETRO_KEY,box.checked?'1':'0');}catch{}showStatus(box.checked?'Ретро-интерфейс включён':'Ретро-интерфейс выключен',3000);};
+    return;
+  }
   if(tab==='map'){
     container.innerHTML='<section class="application-panel"><h3>Редактор карты</h3><p class="hint">Рисование провинций, маркеры и цвета остаются на карте, чтобы не терять контекст.</p><button type="button" id="master-open-map">Открыть карту и редактор</button></section><section class="application-panel" data-master-rollback></section>';
     container.querySelector('#master-open-map').onclick=()=>{showMap();setTimeout(()=>{if(!$('panel-admin').hidden)togglePanel('admin');},60);};

@@ -19,6 +19,7 @@
 | `vps/production-index.html` | Настоящая входная страница приложения. При сборке копируется в `index.html` релиза. Подключает `app-config.js?v=3`, `viewer.css?v=<тег>`, `viewer.js?v=<тег>`. **Прод** | asset-файлы, версии модулей |
 | `index.html` (корень) | Редирект GitHub Pages на `https://sixiemeterre.ru/`. Не приложение. **История** | — |
 | `viewer.css` | Стили всей карты и панелей. **Прод** | — |
+| `retro.css` | Админская ретро-тема Gruvbox: плотная сетка, рубленые рамки, без окон и рабочего стола. Включается классом `body.retro-ui` | — |
 | `404.html` | Статическая страница 404 для GitHub Pages. В релиз VPS не входит. **История** | — |
 | `app-config.js` (корень) | Конфиг разработки: `backend: 'supabase'`, публичный ключ Supabase. При сборке релиза **перезаписывается** на `backend: 'vps-postgrest'`. **Прод через сборку** | — |
 | `assets/` | `fonts/`, `icons/`, `markers/`, `vendor/`, `favicon.svg`. **Прод** | — |

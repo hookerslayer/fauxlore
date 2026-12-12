@@ -28,6 +28,12 @@ body.retro-ui .app-header{
   min-height:44px;
   padding:0 8px;
   gap:8px;
+  /* Шапка по содержимому, а не на всю ширину окна. При нехватке места
+     сжимается средняя колонка, и верхние вкладки уходят в прокрутку. */
+  left:8px;
+  right:auto;
+  width:max-content;
+  max-width:calc(100vw - 16px);
 }
 body.retro-ui .app-brand{gap:6px;padding:4px 6px;border:0;background:transparent}
 body.retro-ui .brand-name{color:#fabd2f;font-weight:700;letter-spacing:.06em;text-transform:lowercase}
@@ -51,7 +57,7 @@ body.retro-ui .turn-badge{
   box-shadow:none;padding:3px 8px;min-height:26px;font-size:11px;color:#d5c4a1;
 }
 body.retro-ui .turn-badge span{color:#fabd2f;margin:0 4px}
-body.retro-ui #calendar-toggle{min-height:20px;padding:0;border:0;background:transparent;text-align:left}
+body.retro-ui #calendar-toggle{min-height:20px;padding:0;border:0;background:transparent;box-shadow:none;text-align:left}
 body.retro-ui .app-utilities>button{
   width:28px;height:28px;min-height:28px;padding:4px;background:#32302f;border:1px solid #504945;border-radius:0;
   box-shadow:inset 1px 1px #504945,inset -1px -1px #1d2021;
@@ -196,7 +202,20 @@ body.retro-ui .dock-button{
 }
 body.retro-ui .dock-button:hover{background:#3c3836;border-color:#fabd2f}
 body.retro-ui .dock-button.active{background:#504945;border-color:#fabd2f}
-body.retro-ui .dock-button img{filter:none;opacity:.9}
+/* Иконки панелей — локальные Lucide SVG со stroke="currentColor"; внутри <img>
+   цвет по умолчанию чёрный, поэтому на тёмной панели осветляем их фильтром до
+   палитрового #ebdbb2. Активная кнопка сохраняет акцентное правило viewer.css. */
+body.retro-ui .dock-button:not(.active) img{filter:invert(88%) sepia(40%) saturate(200%) hue-rotate(5deg) brightness(90%);opacity:1}
+
+/* Легенда — левый нижний угол, на месте карточки объекта. Одновременно видна
+   только одна из них: карточка вытесняет легенду, закрытие возвращает её. */
+body.retro-ui #legend-drawer{
+  left:12px;top:auto;bottom:12px;
+  width:min(310px,calc(100vw - 76px));
+  max-height:min(70dvh,520px);
+  overflow:hidden;
+}
+body.retro-ui #legend-drawer .panel-content{overflow:auto;min-height:0;flex:1 1 auto}
 body.retro-ui .selection{border:2px solid #665c54;padding:6px}
 body.retro-ui .selection header{padding:2px 0 5px;border-bottom:1px solid #504945;background:transparent}
 body.retro-ui .selection-open-data{min-height:24px;padding:2px 6px;font-size:11px;background:#3c3836;border:1px solid #665c54;border-radius:0}

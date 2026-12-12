@@ -213,6 +213,23 @@ function save(){
 function updateDockState(){document.querySelectorAll('.dock-button').forEach(b=>{const active=b.dataset.panel==='legend'?legendOpen:b.dataset.panel===current;b.classList.toggle('active',active);b.setAttribute('aria-expanded',String(active));});document.body.classList.toggle('legend-open',legendOpen);}
 function closeDrawer(){current=null;$('drawer').hidden=true;updateDockState();queueLayout();}
 function closeLegend(){legendOpen=false;$('legend-drawer').hidden=true;updateDockState();queueLayout();}
+// В ретро-режиме легенда и карточка объекта делят левый нижний угол, поэтому
+// одновременно видна только одна: карточка вытесняет легенду, а её закрытие
+// возвращает легенду, если та была открыта до выделения.
+let legendBeforeSelection=false;
+function syncLegendWithSelection(){
+  // Касается только ретро-режима: в обычной теме легенда стоит сверху слева и
+  // карточке не мешает.
+  if(!document.body.classList.contains('retro-ui'))return;
+  if(!$('selection').hidden){
+    if(!$('legend-drawer').hidden)legendBeforeSelection=true;
+    $('legend-drawer').hidden=true;
+  }else{
+    if(legendBeforeSelection&&legendOpen)$('legend-drawer').hidden=false;
+    legendBeforeSelection=false;
+  }
+  updateDockState();queueLayout();
+}
 function closeAllDrawers(){closeDrawer();closeLegend();}
 async function openChangelog(){
   openModal('История изменений');
@@ -284,12 +301,17 @@ function layoutPanels(){
   const drawer=$('drawer');
   const legend=$('legend-drawer');
   if(!legend.hidden){
-    const top=shellTop;
-    let bottom=innerHeight-12;
-    const rect=legend.getBoundingClientRect(),overlaps=r=>rect.left<r.right+8&&rect.right>r.left-8;
-    if(!card.hidden&&overlaps(card.getBoundingClientRect()))bottom=Math.min(bottom,card.getBoundingClientRect().top-8);
-    if(overlaps(scale.getBoundingClientRect()))bottom=Math.min(bottom,scale.getBoundingClientRect().top-8);
-    legend.style.top=`${top}px`;legend.style.maxHeight=`${Math.max(120,bottom-top)}px`;
+    if(document.body.classList.contains('retro-ui')){
+      // Ретро: легенда прижата к левому нижнему углу, размер задаёт retro.css.
+      legend.style.top='auto';legend.style.bottom='12px';legend.style.maxHeight='';
+    }else{
+      const top=shellTop;
+      let bottom=innerHeight-12;
+      const rect=legend.getBoundingClientRect(),overlaps=r=>rect.left<r.right+8&&rect.right>r.left-8;
+      if(!card.hidden&&overlaps(card.getBoundingClientRect()))bottom=Math.min(bottom,card.getBoundingClientRect().top-8);
+      if(overlaps(scale.getBoundingClientRect()))bottom=Math.min(bottom,scale.getBoundingClientRect().top-8);
+      legend.style.top=`${top}px`;legend.style.bottom='';legend.style.maxHeight=`${Math.max(120,bottom-top)}px`;
+    }
   }
   if(drawer.hidden)return;
   const host=$('drawer-content'),sections=[...host.children];
@@ -2314,7 +2336,7 @@ function loadColonizationMilitary(stateId){
   colonizationMilitaryCache.set(stateId,{time:Date.now(),promise});return promise;
 }
 window.addEventListener('state:resources-changed',()=>colonizationMilitaryCache.clear());
-window.addEventListener('map:selection-changed',e=>{selectedProvince=e.detail||null;selectionActionRevision++;if(colonizationDraft&&Number(colonizationDraft.provinceId)!==Number(selectedProvince?.id)){colonizationDraft=null;$('selection')?.classList.remove('colonization-open');$('colonization-inline')?.remove();}});
+window.addEventListener('map:selection-changed',e=>{selectedProvince=e.detail||null;selectionActionRevision++;if(colonizationDraft&&Number(colonizationDraft.provinceId)!==Number(selectedProvince?.id)){colonizationDraft=null;$('selection')?.classList.remove('colonization-open');$('colonization-inline')?.remove();}syncLegendWithSelection();});
 window.addEventListener('map:military-data',event=>{visibleGarrisonsByProvince=new Map((event.detail?.garrisons||[]).map(item=>[Number(item.province_id),item]));visibleFormations=event.detail?.formations||[];});
 window.addEventListener('ui:military-map-action',event=>{
   const {eventName,formation}=event.detail||{};

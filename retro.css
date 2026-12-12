@@ -25,19 +25,16 @@ body.retro-ui .app-header{
   background:#1d2021;
   border-bottom:2px solid #504945;
   box-shadow:none;
-  min-height:44px;
+  /* Шапка на всю ширину, но по высоте — ровно под содержимое: без фиксированных
+     рядов и лишнего воздуха. Реальную высоту раскладке сообщает ui.js. */
+  height:auto;
+  min-height:0;
   padding:0 8px;
   gap:8px;
-  /* Шапка по содержимому, а не на всю ширину окна. При нехватке места
-     сжимается средняя колонка, и верхние вкладки уходят в прокрутку. */
-  left:8px;
-  right:auto;
-  width:max-content;
-  max-width:calc(100vw - 16px);
 }
 body.retro-ui .app-brand{gap:6px;padding:4px 6px;border:0;background:transparent}
 body.retro-ui .brand-name{color:#fabd2f;font-weight:700;letter-spacing:.06em;text-transform:lowercase}
-body.retro-ui .brand-mark{width:22px;height:22px}
+body.retro-ui .brand-mark{width:28px;height:28px}
 body.retro-ui .app-top-nav{gap:2px}
 body.retro-ui .app-top-nav button{
   min-height:26px;padding:3px 9px;border:1px solid transparent;background:transparent;
@@ -208,14 +205,20 @@ body.retro-ui .dock-button.active{background:#504945;border-color:#fabd2f}
 body.retro-ui .dock-button:not(.active) img{filter:invert(88%) sepia(40%) saturate(200%) hue-rotate(5deg) brightness(90%);opacity:1}
 
 /* Легенда — левый нижний угол, на месте карточки объекта. Одновременно видна
-   только одна из них: карточка вытесняет легенду, закрытие возвращает её. */
+   только одна из них: карточка вытесняет легенду, закрытие возвращает её.
+   Панель прижата низом и растёт вверх под своё содержимое; прокрутка остаётся
+   только на случай, когда содержимое выше свободного места над ней. */
 body.retro-ui #legend-drawer{
   left:12px;top:auto;bottom:12px;
   width:min(310px,calc(100vw - 76px));
-  max-height:min(70dvh,520px);
+  max-height:calc(100dvh - var(--app-header-height) - 24px);
   overflow:hidden;
 }
 body.retro-ui #legend-drawer .panel-content{overflow:auto;min-height:0;flex:1 1 auto}
+body.retro-ui .selection{
+  max-height:calc(100dvh - var(--app-header-height) - 24px);
+  overflow:auto;
+}
 body.retro-ui .selection{border:2px solid #665c54;padding:6px}
 body.retro-ui .selection header{padding:2px 0 5px;border-bottom:1px solid #504945;background:transparent}
 body.retro-ui .selection-open-data{min-height:24px;padding:2px 6px;font-size:11px;background:#3c3836;border:1px solid #665c54;border-radius:0}

@@ -408,7 +408,7 @@ body{background:var(--ui-canvas)}
 .app-header{position:fixed;z-index:20;inset:0 0 auto;height:var(--app-header-height);display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:stretch;gap:16px;padding:0 20px;background:var(--ui-header);border-bottom:1px solid #675b3e;box-shadow:0 4px 18px #0007}
 .app-brand{display:flex;align-items:center;gap:9px;min-height:0;padding:0 8px 0 0;border:0;background:transparent;color:var(--ui-text);font-weight:700;letter-spacing:.04em;white-space:nowrap}
 .app-brand:hover:not(:disabled){border:0;background:transparent;color:var(--ui-accent)}
-.brand-mark{display:grid;place-items:center;width:30px;height:30px;flex:none;color:var(--ui-accent)}
+.brand-mark{display:grid;place-items:center;width:34px;height:34px;flex:none;color:var(--ui-accent)}
 .brand-mark svg{display:block;width:100%;height:100%}
 .brand-mark img{display:block;width:100%;height:100%;object-fit:contain}
 .brand-name{font-family:"Bluu Next",Georgia,serif;font-size:18px;font-weight:700;letter-spacing:0}

@@ -2,7 +2,17 @@ import {modifierTypes,resourceModifiers,isResourceModifier,resourceModifierPaylo
 import {playerContactsApi,supabaseApi,supabaseLogin,loadSupabaseInitialMap,hasAuthenticatedSession,militaryApi,militaryOrderApi,militarySplitApi,militiaApi,garrisonApi,colonizationApi,conquestApi,turnLimitsApi,turnReportApi,diplomacyMatrixApi,adminColonizationModifiersApi,adminResourcesApi,adminModifiersApi,instantModifierApi,judgeAssignmentsApi,judgeStateStatisticsApi,adminGlobalModifiersApi,stateProvinceProjectionApi as requestStateProjection,stateRankingsApi,provinceProjectionApi as requestProvinceProjection,governmentFormPreviewApi,stateJournalApi,stateDevelopmentGrowthApi,adminMercenariesApi,neutralForcesApi} from './supabase-api.js?v=wall-cat-costume-20261202';
 
 const RETRO_KEY='fauxlore_retro';
-function applyRetroTheme(){try{document.body?.classList.toggle('retro-ui',localStorage.getItem(RETRO_KEY)==='1');}catch{}}
+// В ретро-режиме шапка сжимается по высоте под содержимое, поэтому её реальная
+// высота сообщается раскладке через --app-header-height: от неё зависят
+// док-панели карты, статус и верх страниц. Источник один — измерение шапки.
+function syncHeaderHeight(){
+  const header=document.querySelector('.app-header'),root=document.documentElement;
+  if(!header||!root)return;
+  const height=document.body?.classList.contains('retro-ui')?Math.ceil(header.getBoundingClientRect().height):0;
+  if(height>0)root.style.setProperty('--app-header-height',`${height}px`);
+  else root.style.removeProperty('--app-header-height');
+}
+function applyRetroTheme(){try{document.body?.classList.toggle('retro-ui',localStorage.getItem(RETRO_KEY)==='1');}catch{}syncHeaderHeight();}
 applyRetroTheme();
 import {loadConsistentProjection,scheduleAutomaticRetry} from './projection-sync.js?v=auto-recovery-20261031';
 import {refreshStateView} from './view-state.js?v=quiet-refresh-20261031';
@@ -2320,6 +2330,8 @@ export function initUI(notify){
   $('close-drawer').onclick=closeDrawer;$('close-legend').onclick=closeLegend;$('close-modal').onclick=()=>$('modal').close();
   $('modal').addEventListener('click',e=>{if(e.target===$('modal'))$('modal').close();});
   const observer=new ResizeObserver(queueLayout);observer.observe($('selection'));observer.observe($('map-scale'));
+  // Высота шапки в ретро-режиме зависит от содержимого, поэтому следим за ней.
+  const headerEl=document.querySelector('.app-header');if(headerEl)new ResizeObserver(syncHeaderHeight).observe(headerEl);
   window.addEventListener('resize',queueLayout);
   window.addEventListener('keydown',e=>{if(e.key==='Escape'){closeAllDrawers();emit('map:tool','');toolMode='';}});
   window.addEventListener('tools:result',e=>{lastToolResult=e.detail;if($('tool-result'))$('tool-result').textContent=e.detail;queueLayout();});

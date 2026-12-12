@@ -1,0 +1,126 @@
+
+/* Ретро-каркас: меню, панель инструментов, боковое дерево, статусная строка.
+   Это не «окно Windows» и не рабочий стол — это альтернативная оболочка сайта. */
+
+#retro-shell{
+  position:fixed;inset:0;z-index:30;display:flex;flex-direction:column;
+  background:#282828;color:#ebdbb2;
+  font-family:"Cascadia Mono","IBM Plex Mono",Consolas,"Courier New",monospace;
+  font-size:12px;
+}
+#retro-shell[hidden]{display:none!important}
+
+.retro-appbar{
+  display:flex;align-items:center;gap:8px;min-height:28px;padding:2px 8px;
+  background:#1d2021;border-bottom:1px solid #504945;
+}
+.retro-brand{
+  color:#fabd2f;font-weight:700;letter-spacing:.12em;text-transform:uppercase;font-size:11px;
+  padding-right:8px;border-right:1px solid #504945;
+}
+.retro-menu{display:flex;gap:1px;align-items:center}
+.retro-menu>button{
+  min-height:22px;padding:1px 7px;border:1px solid transparent;border-radius:0;background:transparent;
+  color:#d5c4a1;font-size:11px;box-shadow:none;
+}
+.retro-menu>button:hover,.retro-menu>button[aria-expanded=true]{background:#3c3836;border-color:#504945;color:#fabd2f}
+.retro-appbar-right{margin-left:auto;display:flex;align-items:center;gap:6px;color:#a89984;font-size:11px}
+.retro-appbar-right button{
+  min-height:22px;padding:1px 7px;border:1px solid #504945;background:#32302f;color:#d5c4a1;
+  border-radius:0;box-shadow:none;font-size:11px;
+}
+.retro-appbar-right button:hover{background:#504945;color:#fabd2f;border-color:#665c54}
+
+.retro-toolbar{
+  display:flex;align-items:center;gap:2px;padding:3px 6px;
+  background:#32302f;border-bottom:2px solid #504945;
+}
+.retro-toolbar button{
+  display:inline-flex;align-items:center;gap:5px;min-height:26px;padding:2px 8px;
+  border:1px solid #504945;border-radius:0;background:#3c3836;color:#d5c4a1;
+  box-shadow:inset 1px 1px #504945,inset -1px -1px #1d2021;font-size:11px;
+}
+.retro-toolbar button:hover{background:#504945;border-color:#fabd2f;color:#fbf1c7}
+.retro-toolbar button.active{background:#504945;border-color:#fabd2f;color:#fabd2f}
+.retro-toolbar .retro-tool-sep{width:1px;height:18px;margin:0 3px;background:#665c54}
+.retro-toolbar .retro-tool-ico{
+  width:12px;height:12px;display:inline-block;background:#665c54;border:1px solid #1d2021;
+}
+.retro-toolbar button.active .retro-tool-ico{background:#fabd2f}
+
+.retro-body{
+  flex:1;display:grid;grid-template-columns:212px minmax(0,1fr);min-height:0;overflow:hidden;
+}
+.retro-sidebar{
+  min-width:0;overflow:auto;background:#2c2a29;border-right:2px solid #504945;padding:6px;
+}
+.retro-side-title{
+  margin:6px 0 3px;color:#928374;font-size:10px;letter-spacing:.12em;text-transform:uppercase;
+}
+.retro-side-title:first-child{margin-top:0}
+.retro-sidebar select{width:100%;margin-bottom:4px}
+.retro-sidebar .retro-nav{
+  display:flex;flex-direction:column;gap:1px;
+}
+.retro-sidebar .retro-nav button{
+  display:flex;align-items:center;gap:5px;min-height:22px;padding:1px 6px;text-align:left;
+  border:1px solid transparent;border-radius:0;background:transparent;color:#d5c4a1;
+  box-shadow:none;font-size:11px;
+}
+.retro-sidebar .retro-nav button:hover{background:#3c3836;border-color:#504945;color:#fbf1c7}
+.retro-sidebar .retro-nav button.active{background:#504945;border-color:#665c54;color:#fabd2f}
+.retro-sidebar .retro-nav button .retro-dot{
+  width:5px;height:5px;background:#665c54;flex:none;border:0;
+}
+.retro-sidebar .retro-nav button.active .retro-dot{background:#fabd2f}
+.retro-sidebar .retro-note{padding:4px 6px;color:#a89984;font-size:10px;line-height:1.4;border-top:1px solid #3c3836;margin-top:6px}
+
+.retro-main{min-width:0;overflow:auto;padding:6px;background:#282828}
+.retro-main .app-page{position:static;inset:auto;overflow:visible;background:transparent}
+.retro-main .page-shell{padding:0;gap:8px;min-height:0}
+.retro-main .page-heading{
+  display:flex;align-items:flex-end;justify-content:space-between;gap:8px;
+  border-bottom:2px solid #504945;padding:1px 0 5px;
+}
+.retro-main .page-heading h1{font-size:14px;color:#fabd2f;text-transform:uppercase;letter-spacing:.05em}
+.retro-main .page-heading .page-eyebrow{color:#928374;font-size:9px;letter-spacing:.14em}
+.retro-main .page-tabs{background:transparent;border-bottom:1px solid #504945;padding:2px 0 0;gap:0}
+.retro-main .page-tabs button{
+  min-height:24px;padding:2px 8px;border:1px solid #504945;border-bottom:0;border-radius:0;
+  background:#2c2a29;color:#a89984;font-size:11px;box-shadow:none;
+}
+.retro-main .page-tabs button.active{background:#504945;color:#fabd2f;border-color:#665c54}
+.retro-main .application-panel{margin-bottom:6px}
+
+.retro-statusbar{
+  display:flex;align-items:center;gap:2px;min-height:24px;padding:2px 6px;
+  background:#32302f;border-top:2px solid #504945;color:#a89984;font-size:10px;
+}
+.retro-statusbar span{
+  padding:1px 6px;border:1px solid #504945;background:#282828;min-height:18px;line-height:16px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.retro-statusbar span.grow{flex:1;min-width:0}
+
+.retro-menu-pop{
+  position:fixed;z-index:40;min-width:200px;padding:3px;
+  background:#3c3836;border:2px solid #665c54;box-shadow:3px 3px 0 #1d2021;
+}
+.retro-menu-pop button{
+  display:block;width:100%;text-align:left;min-height:24px;padding:2px 8px;
+  border:1px solid transparent;border-radius:0;background:transparent;color:#d5c4a1;
+  box-shadow:none;font-size:11px;
+}
+.retro-menu-pop button:hover{background:#504945;color:#fabd2f;border-color:#665c54}
+.retro-menu-pop .retro-menu-sep{height:1px;margin:3px 2px;background:#665c54}
+
+body.retro-shell-on .app-header{display:none}
+body.retro-shell-on .dock{display:none}
+body.retro-shell-on{overflow:hidden}
+
+@media(max-width:900px){
+  .retro-body{grid-template-columns:170px minmax(0,1fr)}
+  .retro-appbar-right time{display:none}
+  .retro-toolbar button span{display:none}
+  .retro-toolbar button{padding:2px 6px}
+}

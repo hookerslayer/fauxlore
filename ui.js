@@ -467,7 +467,7 @@ async function refreshHeaderResources(){
   }catch{/* The header keeps placeholders while state data is unavailable. */}
 }
 async function acceptUser(next){
-  user=next;colonizationMilitaryCache.clear();if(user?.state_ids?.[0])void loadColonizationMilitary(Number(user.state_ids[0])).catch(()=>{});notificationFetchToken++;unreadNotificationCount=0;updateNotificationBadge();$('advance-turn').hidden=user?.role!=='admin';$('header-profile-name').textContent=user?.nickname||'Профиль';$('header-profile').setAttribute('aria-label',user?`Профиль: ${user.nickname}`:'Профиль');if(user?.role!=='admin'){adminEditing=false;paintActive=false;emit('map:admin-paint',null);}$('panel-admin').hidden=user?.role!=='admin';judgeStates=[];judgeAccessPromise=null;updateMasterEntry();if(user&&user.role!=='admin')void ensureJudgeAccess();
+  user=next;colonizationMilitaryCache.clear();syncRetroShell();if(user?.state_ids?.[0])void loadColonizationMilitary(Number(user.state_ids[0])).catch(()=>{});notificationFetchToken++;unreadNotificationCount=0;updateNotificationBadge();$('advance-turn').hidden=user?.role!=='admin';$('header-profile-name').textContent=user?.nickname||'Профиль';$('header-profile').setAttribute('aria-label',user?`Профиль: ${user.nickname}`:'Профиль');if(user?.role!=='admin'){adminEditing=false;paintActive=false;emit('map:admin-paint',null);}$('panel-admin').hidden=user?.role!=='admin';judgeStates=[];judgeAccessPromise=null;updateMasterEntry();if(user&&user.role!=='admin')void ensureJudgeAccess();
   emit('auth:user-changed',user);
   void refreshHeaderResources();
   if(!user&&current==='admin')closeDrawer();
@@ -570,7 +570,8 @@ function renderMasterTab(container,tab){
     container.innerHTML='<section class="application-panel"><h3>Интерфейс</h3><p class="hint">Экспериментальная ретро-тема в духе Gruvbox: плотная сетка, рубленые рамки, без окон и рабочего стола. Видна только вам.</p><label class="inline-actions"><input type="checkbox" data-retro-toggle> Ретро-интерфейс (Gruvbox)</label><p class="hint">Настройка хранится в этом браузере. Остальные игроки видят обычное оформление.</p></section>';
     const box=container.querySelector('[data-retro-toggle]');
     box.checked=document.body.classList.contains('retro-ui');
-    box.onchange=()=>{document.body.classList.toggle('retro-ui',box.checked);try{localStorage.setItem(RETRO_KEY,box.checked?'1':'0');}catch{}showStatus(box.checked?'Ретро-интерфейс включён':'Ретро-интерфейс выключен',3000);};
+    box.onchange=()=>{document.body.classList.toggle('retro-ui',box.checked);
+try{localStorage.setItem(RETRO_KEY,box.checked?'1':'0');}catch{}syncRetroShell();showStatus(box.checked?'Ретро-интерфейс включён':'Ретро-интерфейс выключен',3000);};
     return;
   }
   if(tab==='map'){
@@ -1003,6 +1004,7 @@ function showUtilityPopover(kind){
 }
 function showMap(fromHistory=false){
   $('app-page').hidden=true;document.body.dataset.view='map';closeDrawer();closeUtilityPopover();updateTopNavigation('map');
+  syncRetroShell();
   $('calendar-popover').hidden=true;$('calendar-toggle').setAttribute('aria-expanded','false');
   if(!fromHistory&&location.hash!=='#view=map')history.pushState({section:'map'},'',routeHash('map'));
   document.title='Карта — Sixième Terre';
@@ -1023,6 +1025,7 @@ function renderMenu(section='Статистика',fromHistory=false){
   closeDrawer();
   closeUtilityPopover();
   window.dispatchEvent(new Event('map:close-local-event'));$('app-page').hidden=false;document.body.dataset.view=view;updateTopNavigation(view);
+  syncRetroShell();
   $('calendar-popover').hidden=true;$('calendar-toggle').setAttribute('aria-expanded','false');
   const tabs=$('page-tabs'),picker=$('page-tab-picker'),tabSelect=$('page-tab-select'),heading=$('page-heading'),content=$('menu-section');
   const isState=view==='state';
@@ -2186,6 +2189,103 @@ function renderStatesContent(host,selectedId=null,tab='Статистика',cre
     catch(error){host.querySelector('#state-form-message').textContent=error.message;button.disabled=false;}
   };
 }
+let retroShellStateRows=null;
+function retroShellEnabled(){return user?.role==='admin'&&document.body.classList.contains('retro-ui');}
+function ensureRetroShell(){
+  if($('retro-shell'))return;
+  const shell=document.createElement('div');
+  shell.id='retro-shell';shell.hidden=true;
+  shell.innerHTML=`<div class="retro-appbar"><span class="retro-brand">Fauxlore</span><div class="retro-menu"><button type="button" data-retro-menu="file">Файл</button><button type="button" data-retro-menu="view">Вид</button><button type="button" data-retro-menu="go">Переход</button><button type="button" data-retro-menu="help">Справка</button></div><div class="retro-appbar-right"><time id="retro-clock"></time><button type="button" data-retro-action="history">История</button></div></div><div class="retro-toolbar" id="retro-toolbar"></div><div class="retro-body"><aside class="retro-sidebar" id="retro-sidebar"></aside><main class="retro-main" id="retro-main"></main></div><div class="retro-statusbar"><span class="grow" id="retro-status-left">Готово</span><span id="retro-status-mid"></span><span id="retro-status-right"></span></div><div class="retro-menu-pop" id="retro-menu-pop" hidden></div>`;
+  document.body.append(shell);
+  shell.querySelectorAll('[data-retro-menu]').forEach(button=>button.onclick=event=>{event.stopPropagation();openRetroMenu(button,button.dataset.retroMenu);});
+  shell.querySelectorAll('[data-retro-action]').forEach(button=>button.onclick=()=>retroNav(button.dataset.retroAction));
+  document.addEventListener('click',()=>{const pop=$('retro-menu-pop');if(pop){pop.hidden=true;shell.querySelectorAll('[data-retro-menu]').forEach(button=>button.setAttribute('aria-expanded','false'));}});
+}
+function retroMenuItems(kind){
+  if(kind==='file')return[['Карта','map'],['Государство','state'],['Стена','wall'],['Правила','rules']];
+  if(kind==='view')return[['Обновить','reload'],['История изменений','history']];
+  if(kind==='go')return[...STATE_SECTIONS.map(name=>[name,name]),['Мастерская','master']];
+  return[['Правила и механики','rules'],['История изменений','history']];
+}
+function openRetroMenu(button,kind){
+  const pop=$('retro-menu-pop');if(!pop)return;
+  if(!pop.hidden&&pop.dataset.kind===kind){pop.hidden=true;button.setAttribute('aria-expanded','false');return;}
+  pop.dataset.kind=kind;
+  pop.innerHTML=retroMenuItems(kind).map(([label,action],index)=>`<button type="button" data-retro-menu-action="${action}">${escape(label)}</button>`).join('');
+  pop.hidden=false;button.setAttribute('aria-expanded','true');
+  const rect=button.getBoundingClientRect();
+  pop.style.left=Math.max(4,rect.left)+'px';pop.style.top=(rect.bottom+1)+'px';
+  pop.querySelectorAll('[data-retro-menu-action]').forEach(item=>item.onclick=()=>{pop.hidden=true;retroNav(item.dataset.retroMenuAction);});
+}
+function retroNav(action){
+  if(action==='reload'){location.reload();return;}
+  if(action==='map'){showMap();return;}
+  if(action==='state'){renderMenu(user?.role==='admin'?'Государства':lastStateSection);return;}
+  if(action==='wall'){renderMenu('Стена');return;}
+  if(action==='rules'){renderMenu('Правила и механики');return;}
+  if(action==='master'){renderMenu('Мастерская');return;}
+  if(action==='history'){openChangelog();return;}
+  if(STATE_SECTIONS.includes(action)){renderMenu(action);return;}
+}
+function buildRetroToolbar(){
+  const host=$('retro-toolbar');if(!host)return;
+  const items=[['map','Карта'],['state','Государство'],['wall','Стена'],['rules','Правила'],'sep',['history','История']];
+  if(user?.role==='admin')items.push(['master','Мастерская']);
+  host.innerHTML=items.map(item=>item==='sep'?'<span class="retro-tool-sep"></span>':`<button type="button" data-retro-action="${item[0]}"><i class="retro-tool-ico"></i><span>${escape(item[1])}</span></button>`).join('');
+  host.querySelectorAll('[data-retro-action]').forEach(button=>button.onclick=()=>retroNav(button.dataset.retroAction));
+}
+async function loadRetroShellStates(){
+  if(!user||user.role!=='admin')return;
+  if(!retroShellStateRows){
+    try{retroShellStateRows=await api('admin/states');}catch{retroShellStateRows=[];}
+  }
+  const select=$('retro-state-select');if(!select)return;
+  select.innerHTML=(retroShellStateRows||[]).map(row=>`<option value="${Number(row.id)}">${escape(row.name)}</option>`).join('')||'<option value="">Нет государств</option>';
+  const selected=Number(lastAdminStateId)||Number(retroShellStateRows?.[0]?.id)||0;
+  if(selected)select.value=String(selected);
+  select.onchange=()=>{lastAdminStateId=Number(select.value)||null;renderMenu(STATE_SECTIONS.includes(activeMenuSection)?activeMenuSection:'Статистика');};
+}
+function buildRetroSidebar(){
+  const host=$('retro-sidebar');if(!host)return;
+  const sectionButtons=STATE_SECTIONS.map(name=>`<button type="button" data-retro-nav="${escape(name)}" class="${activeMenuSection===name?'active':''}"><i class="retro-dot"></i>${escape(name)}</button>`).join('');
+  const extra=[['map','Карта'],['wall','Стена'],['rules','Правила']];
+  if(user?.role==='admin')extra.push(['master','Мастерская']);
+  host.innerHTML=`${user?.role==='admin'?'<div class="retro-side-title">Государство</div><select id="retro-state-select" aria-label="Государство"></select>':''}<div class="retro-side-title">Разделы государства</div><nav class="retro-nav">${sectionButtons}</nav><div class="retro-side-title">Сайт</div><nav class="retro-nav">${extra.map(([action,label])=>`<button type="button" data-retro-nav="${action}"><i class="retro-dot"></i>${escape(label)}</button>`).join('')}</nav><div class="retro-note">Ретро-режим. Доступен только администратору.</div>`;
+  host.querySelectorAll('[data-retro-nav]').forEach(button=>button.onclick=()=>retroNav(button.dataset.retroNav));
+  void loadRetroShellStates();
+}
+function updateRetroShellChrome(){
+  const view=document.body.dataset.view;
+  document.querySelectorAll('#retro-toolbar [data-retro-action]').forEach(button=>{
+    const action=button.dataset.retroAction;
+    const active=action===view||(action==='state'&&view==='state')||(action==='rules'&&view==='rules')||(action==='wall'&&view==='wall');
+    button.classList.toggle('active',active);
+  });
+  document.querySelectorAll('#retro-sidebar [data-retro-nav]').forEach(button=>{
+    button.classList.toggle('active',button.dataset.retroNav===activeMenuSection);
+  });
+  const clock=$('retro-clock');
+  if(clock)clock.textContent=$('calendar-label')?.textContent||'';
+  const left=$('retro-status-left'),mid=$('retro-status-mid'),right=$('retro-status-right');
+  if(left)left.textContent='Готово';
+  if(mid)mid.textContent=view==='map'?'Карта':activeMenuSection;
+  if(right)right.textContent=$('calendar-label')?.textContent||'';
+}
+function syncRetroShell(){
+  ensureRetroShell();
+  const shell=$('retro-shell'),main=$('retro-main'),page=$('app-page');
+  if(!shell||!main||!page)return;
+  const on=retroShellEnabled()&&document.body.dataset.view!=='map';
+  if(!on){
+    if(page.parentElement===main)document.body.append(page);
+    shell.hidden=true;document.body.classList.remove('retro-shell-on');
+    return;
+  }
+  if(page.parentElement!==main)main.append(page);
+  shell.hidden=false;document.body.classList.add('retro-shell-on');
+  buildRetroToolbar();buildRetroSidebar();updateRetroShellChrome();
+}
+
 export function initUI(notify){
   showStatus=notify;
   updateTopNavigation('map');

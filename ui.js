@@ -17,7 +17,7 @@ applyRetroTheme();
 import {loadConsistentProjection,scheduleAutomaticRetry} from './projection-sync.js?v=auto-recovery-20261031';
 import {refreshStateView} from './view-state.js?v=quiet-refresh-20261031';
 import {PRINCIPLES} from './state-principles.js';
-import {renderWall} from './wall.js?v=registration-settings-20261210';
+import {renderWall} from './wall.js?v=retro-nav-20261212';
 import {renderRules} from './rules.js?v=rules-20261109c';
 import {renderMilitaryPanel,renderMilitaryDiplomacy,renderMilitaryContract,renderMilitaryAdminQueue} from './military-ui.js?v=conquest-20261110fb';
 import {renderLocalEventAdmin} from './local-events.js?v=conquest-20261110f';
@@ -691,6 +691,7 @@ async function renderMasterPage(host,requestedTab=masterTab){
     if(writeHistory)history.replaceState({section:'Мастерская',tab},'',routeHash('Мастерская',null,tab));
     content.replaceChildren();
     renderMasterTab(content,tab);
+    updateRetroShellChrome();
   };
   tabsEl.querySelectorAll('[data-master-tab]').forEach(button=>button.onclick=()=>{if(confirmLeaveEdits())activate(button.dataset.masterTab);});
   picker.onchange=()=>{if(confirmLeaveEdits())activate(picker.value);else picker.value=masterTab;};
@@ -2177,7 +2178,6 @@ async function renderStateRatings(host){
   if(!host)return;
   try{
     const data=await stateRankingsApi();
-    try{if(localStorage.getItem('fauxlore-wall-cat-fish')!=='1')localStorage.setItem('fauxlore-wall-cat-fish','1');}catch{}
     const order=['income','prestige','taxes','production','trade','development','recruits','army','population'];
     const present=order.filter(key=>data[key]);
     const tabs=present.map((key,index)=>`<button type="button" role="tab" data-rating-tab="${key}" aria-selected="${index===0}">${escape(data[key].title||key)}</button>`).join('');
@@ -2243,7 +2243,8 @@ function retroNav(action){
 }
 function buildRetroToolbar(){
   const host=$('retro-navbar');if(!host)return;
-  const items=[['map','Карта'],['state','Государство'],['wall','Стена'],['rules','Правила'],'sep',['history','История']];
+  // Порядок разделов совпадает с шапкой карты: Карта · Стена · Государство · Правила.
+  const items=[['map','Карта'],['wall','Стена'],['state','Государство'],['rules','Правила'],'sep',['history','История']];
   if(user?.role==='admin')items.push(['master','Мастерская']);
   host.innerHTML=items.map(item=>item==='sep'?'<span class="retro-tool-sep"></span>':`<button type="button" data-retro-action="${item[0]}"><i class="retro-tool-ico"></i><span>${escape(item[1])}</span></button>`).join('');
   host.querySelectorAll('[data-retro-action]').forEach(button=>button.onclick=()=>retroNav(button.dataset.retroAction));
@@ -2259,8 +2260,29 @@ async function loadRetroShellStates(){
   if(selected)select.value=String(selected);
   select.onchange=()=>{lastAdminStateId=Number(select.value)||null;renderMenu(STATE_SECTIONS.includes(activeMenuSection)?activeMenuSection:'Статистика');};
 }
+// Боковое меню ретро-каркаса зависит от раздела: у государства — его подразделы,
+// в Мастерской — её вкладки, а на Стене и в Правилах навигация не нужна вовсе
+// (эти разделы уже есть в верхней строке).
+function retroSidebarMode(){
+  if(activeMenuSection==='Мастерская')return 'master';
+  if(activeMenuSection==='Стена'||activeMenuSection==='Правила и механики')return 'none';
+  return 'state';
+}
 function buildRetroSidebar(){
   const host=$('retro-sidebar');if(!host)return;
+  const shell=$('retro-shell'),mode=retroSidebarMode();
+  shell?.classList.toggle('retro-no-sidebar',mode==='none');
+  if(mode==='none'){host.innerHTML='';return;}
+  if(mode==='master'){
+    const tabs=MASTER_TABS_ADMIN;
+    host.innerHTML=`<div class="retro-side-title">Мастерская</div><nav class="retro-nav">${tabs.map(([key,label])=>`<button type="button" data-retro-master="${key}" class="${masterTab===key?'active':''}" ${masterTab===key?'aria-current="page"':''}><i class="retro-dot"></i>${escape(label)}</button>`).join('')}</nav>`;
+    host.querySelectorAll('[data-retro-master]').forEach(button=>{
+      // Переключаем ту же вкладку, что и кнопка в странице: подтверждение
+      // несохранённых правок и запись в адрес остаются одними и теми же.
+      button.onclick=()=>{document.querySelector(`.master-tabs [data-master-tab="${button.dataset.retroMaster}"]`)?.click();};
+    });
+    return;
+  }
   const sectionButtons=STATE_SECTIONS.map(name=>`<button type="button" data-retro-nav="${escape(name)}" class="${activeMenuSection===name?'active':''}"><i class="retro-dot"></i>${escape(name)}</button>`).join('');
   const extra=[['map','Карта'],['wall','Стена'],['rules','Правила']];
   if(user?.role==='admin')extra.push(['master','Мастерская']);
@@ -2277,6 +2299,11 @@ function updateRetroShellChrome(){
   });
   document.querySelectorAll('#retro-sidebar [data-retro-nav]').forEach(button=>{
     button.classList.toggle('active',button.dataset.retroNav===activeMenuSection);
+  });
+  document.querySelectorAll('#retro-sidebar [data-retro-master]').forEach(button=>{
+    const active=button.dataset.retroMaster===masterTab;
+    button.classList.toggle('active',active);
+    if(active)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');
   });
   const clock=$('retro-clock');
   if(clock)clock.textContent=$('calendar-label')?.textContent||'';

@@ -132,6 +132,13 @@
 body.retro-shell-on .app-header{display:none}
 body.retro-shell-on .dock{display:none}
 body.retro-shell-on{overflow:hidden}
+/* На Стене и в Правилах навигация уже есть в верхней строке, поэтому боковое
+   меню убирается и рабочая область занимает всю ширину. */
+#retro-shell.retro-no-sidebar .retro-sidebar{display:none}
+#retro-shell.retro-no-sidebar .retro-body{grid-template-columns:minmax(0,1fr)}
+/* Вкладки Мастерской переехали в боковое меню — в странице они не дублируются. */
+body.retro-shell-on .master-tabs,
+body.retro-shell-on .master-tab-picker{display:none}
 
 @media(max-width:900px){
   .retro-body{grid-template-columns:170px minmax(0,1fr)}

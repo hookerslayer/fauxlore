@@ -55,6 +55,8 @@ assert.ok(/const composeTopic=\(\)=>user\?\.role==='admin'\?'admin'/.test(wall),
 assert.ok(wall.includes('topic===composeTopic()?composeMarkup(user)'), 'Форма поста показывается в чужой теме');
 assert.ok(wall.includes('name="title" maxlength="200"'), 'В форме поста нет названия');
 assert.ok(wall.includes("title:compose.elements.title?.value||''"), 'Название не отправляется при публикации');
+assert.ok(!wall.includes('Администратор пишет только'), 'Подсказка про тему администратора вернулась');
+assert.ok(/composeHint\(\)\?`<p class="hint">/.test(wall), 'Пустая подсказка выводится как пустой абзац');
 
 // 6. Маршрутизация: тема в адресе.
 assert.ok(ui.includes("if(section==='Стена')return `#view=${encodeURIComponent(section)}${topic?"),

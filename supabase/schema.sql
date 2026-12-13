@@ -795,11 +795,11 @@ begin
       update fauxlore.colonization_missions set status='completed',elapsed_turns=duration_value,upkeep_paid=upkeep_paid+cost_value,finished_year=new.year,finished_turn=new.turn where id=m.id;
       insert into fauxlore.province_values(province_id,layer,category_id)
         values(m.province_id,'states',m.state_id) on conflict(province_id,layer) do update set category_id=excluded.category_id;
-      update fauxlore.provinces set province_class='Колония', colony_turns_remaining=4 where id=m.province_id;
+      update fauxlore.provinces set province_class='Поселение', colony_turns_remaining=null where id=m.province_id;
       update fauxlore.provinces p set province_type=case when exists(select 1 from fauxlore.map_markers mk where mk.province_id=p.id and mk.type='capital') then 'Столичная' when exists(select 1 from fauxlore.map_markers mk where mk.province_id=p.id and mk.type='city') then 'Городская' else 'Регион' end where p.id=m.province_id;
       update fauxlore.state_profiles set recruits=recruits+m.recruits_reserved where state_id=m.state_id;
       insert into fauxlore.notifications(account_id,kind,title,message,target_provinces,target_layer)
-      select recipients.account_id,'colonization_completed','Колония основана','Провинция '||(select name from fauxlore.provinces where id=m.province_id)||' теперь принадлежит государству и стала колонией.',array[m.province_id],'states'
+      select recipients.account_id,'colonization_completed','Поселение основано','Провинция '||(select name from fauxlore.provinces where id=m.province_id)||' теперь принадлежит государству и стала поселением.',array[m.province_id],'states'
       from (select distinct ast.account_id from fauxlore.account_states ast where ast.layer='states' and ast.state_id=m.state_id union select ac.id from fauxlore.accounts ac where ac.role='admin') recipients;
     else
       update fauxlore.colonization_missions set elapsed_turns=elapsed_turns+1,upkeep_paid=upkeep_paid+cost_value where id=m.id;

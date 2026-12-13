@@ -1,7 +1,6 @@
 import {modifierTypes,resourceModifiers,isResourceModifier,resourceModifierPayload,instantModifiers,isInstantModifier} from './modifier-catalog.js?v=registration-settings-20261210';
 import {playerContactsApi,supabaseApi,supabaseLogin,loadSupabaseInitialMap,hasAuthenticatedSession,militaryApi,militaryOrderApi,militarySplitApi,militiaApi,garrisonApi,colonizationApi,conquestApi,turnLimitsApi,turnReportApi,adminColonizationModifiersApi,adminResourcesApi,adminModifiersApi,instantModifierApi,judgeAssignmentsApi,judgeStateStatisticsApi,adminGlobalModifiersApi,stateProvinceProjectionApi as requestStateProjection,stateRankingsApi,provinceProjectionApi as requestProvinceProjection,governmentFormPreviewApi,stateJournalApi,stateDevelopmentGrowthApi,adminMercenariesApi,neutralForcesApi} from './supabase-api.js?v=wall-cat-costume-20261202';
 
-const RETRO_KEY='fauxlore_retro';
 // В ретро-режиме шапка сжимается по высоте под содержимое, поэтому её реальная
 // высота сообщается раскладке через --app-header-height: от неё зависят
 // док-панели карты, статус и верх страниц. Источник один — измерение шапки.
@@ -18,12 +17,12 @@ function syncHeaderHeight(){
     if(node.style.getPropertyValue('--app-header-height')!==value)node.style.setProperty('--app-header-height',value);
   }
 }
-function applyRetroTheme(){try{document.body?.classList.toggle('retro-ui',localStorage.getItem(RETRO_KEY)==='1');}catch{}syncHeaderHeight();}
-applyRetroTheme();
+// Интерфейс один — ретро; класс retro-ui стоит в разметке страницы, переключателя нет.
+syncHeaderHeight();
 import {loadConsistentProjection,scheduleAutomaticRetry} from './projection-sync.js?v=auto-recovery-20261031';
 import {refreshStateView} from './view-state.js?v=quiet-refresh-20261031';
 import {PRINCIPLES} from './state-principles.js';
-import {renderWall} from './wall.js?v=fix-20261213';
+import {renderWall} from './wall.js?v=retro-only-20261213';
 import {renderRules} from './rules.js?v=rules-20261213';
 import {renderMilitaryPanel,renderMilitaryDiplomacy,renderMilitaryContract,renderMilitaryAdminQueue} from './military-ui.js?v=conquest-20261110fb';
 import {renderLocalEventAdmin} from './local-events.js?v=conquest-20261110f';
@@ -234,9 +233,7 @@ function closeLegend(){legendOpen=false;$('legend-drawer').hidden=true;updateDoc
 // возвращает легенду, если та была открыта до выделения.
 let legendBeforeSelection=false;
 function syncLegendWithSelection(){
-  // Касается только ретро-режима: в обычной теме легенда стоит сверху слева и
-  // карточке не мешает.
-  if(!document.body.classList.contains('retro-ui'))return;
+  // Легенда и карточка объекта делят левый нижний угол, карточка вытесняет легенду.
   if(!$('selection').hidden){
     if(!$('legend-drawer').hidden)legendBeforeSelection=true;
     $('legend-drawer').hidden=true;
@@ -317,17 +314,8 @@ function layoutPanels(){
   const drawer=$('drawer');
   const legend=$('legend-drawer');
   if(!legend.hidden){
-    if(document.body.classList.contains('retro-ui')){
-      // Ретро: легенда прижата к левому нижнему углу, размер задаёт retro.css.
-      legend.style.top='auto';legend.style.bottom='12px';legend.style.maxHeight='';
-    }else{
-      const top=shellTop;
-      let bottom=innerHeight-12;
-      const rect=legend.getBoundingClientRect(),overlaps=r=>rect.left<r.right+8&&rect.right>r.left-8;
-      if(!card.hidden&&overlaps(card.getBoundingClientRect()))bottom=Math.min(bottom,card.getBoundingClientRect().top-8);
-      if(overlaps(scale.getBoundingClientRect()))bottom=Math.min(bottom,scale.getBoundingClientRect().top-8);
-      legend.style.top=`${top}px`;legend.style.bottom='';legend.style.maxHeight=`${Math.max(120,bottom-top)}px`;
-    }
+    // Легенда прижата к левому нижнему углу, размер задаёт retro.css.
+    legend.style.top='auto';legend.style.bottom='12px';legend.style.maxHeight='';
   }
   if(drawer.hidden)return;
   const host=$('drawer-content'),sections=[...host.children];
@@ -529,7 +517,6 @@ const MASTER_TABS_ADMIN=[
   ['military','Военное'],
   ['economy','Экономика'],
   ['traits','Трейты'],
-  ['appearance','Интерфейс'],
   ['map','Карта'],
 ];
 const MASTER_TABS_JUDGE=[
@@ -608,14 +595,6 @@ function renderMasterTab(container,tab){
     return;
   }
   if(tab==='traits'){container.innerHTML='<section class="application-panel" data-master-traits></section>';void renderAdminTraits(container.querySelector('[data-master-traits]'));return;}
-  if(tab==='appearance'){
-    container.innerHTML='<section class="application-panel"><h3>Интерфейс</h3><p class="hint">Экспериментальная ретро-тема в духе Gruvbox: плотная сетка, рубленые рамки, без окон и рабочего стола. Видна только вам.</p><label class="inline-actions"><input type="checkbox" data-retro-toggle> Ретро-интерфейс (Gruvbox)</label><p class="hint">Настройка хранится в этом браузере. Остальные игроки видят обычное оформление.</p></section>';
-    const box=container.querySelector('[data-retro-toggle]');
-    box.checked=document.body.classList.contains('retro-ui');
-    box.onchange=()=>{document.body.classList.toggle('retro-ui',box.checked);
-try{localStorage.setItem(RETRO_KEY,box.checked?'1':'0');}catch{}syncRetroShell();showStatus(box.checked?'Ретро-интерфейс включён':'Ретро-интерфейс выключен',3000);};
-    return;
-  }
   if(tab==='map'){
     container.innerHTML='<section class="application-panel"><h3>Редактор карты</h3><p class="hint">Рисование провинций, маркеры и цвета остаются на карте, чтобы не терять контекст.</p><button type="button" id="master-open-map">Открыть карту и редактор</button></section><section class="application-panel" data-master-rollback></section>';
     container.querySelector('#master-open-map').onclick=()=>{showMap();setTimeout(()=>{if(!$('panel-admin').hidden)togglePanel('admin');},60);};
@@ -2253,7 +2232,7 @@ function renderStatesContent(host,selectedId=null,tab='Статистика',cre
   };
 }
 let retroShellStateRows=null;
-function retroShellEnabled(){return user?.role==='admin'&&document.body.classList.contains('retro-ui');}
+function retroShellEnabled(){return true;}
 function ensureRetroShell(){
   if($('retro-shell'))return;
   const shell=document.createElement('div');

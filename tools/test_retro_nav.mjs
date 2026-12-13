@@ -89,4 +89,11 @@ assert.ok(read('retro.css').includes('font-family:"Fauxlore Mono"') && read('ret
 assert.ok(fs.existsSync(new URL('../assets/fonts/ibm-plex-mono-400-cyrillic.woff2', import.meta.url)),
   'Файл шрифта с кириллицей не собран');
 
+// 11. Оформление одно: класс стоит в разметке, переключателя и обычной темы нет.
+assert.ok(index.includes('<body class="retro-ui"'), 'Класс оформления не выставлен в разметке');
+assert.ok(!ui.includes('fauxlore_retro'), 'Остался ключ переключателя темы');
+assert.ok(!ui.includes('data-retro-toggle'), 'Остался переключатель темы');
+assert.ok(!ui.includes("['appearance'"), 'Вкладка «Интерфейс» с переключателем осталась');
+assert.ok(!ui.includes('applyRetroTheme'), 'Осталась функция переключения темы');
+
 console.log('PASS: порядок разделов, боковое меню и лента Стены согласованы');

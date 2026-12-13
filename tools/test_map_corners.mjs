@@ -64,8 +64,8 @@ assert.ok(card, 'Нет ретро-размера карточки объект�
 assert.ok(card[0].includes('max-height:calc(100dvh - var(--app-header-height) - 24px)'),
   'Карточка объекта прокручивается вместо роста вверх');
 assert.ok(ui.includes('function syncLegendWithSelection()'), 'Нет согласования легенды с карточкой объекта');
-assert.ok(/if\(!document\.body\.classList\.contains\('retro-ui'\)\)return/.test(ui),
-  'Скрытие легенды при выделении не ограничено ретро-режимом');
+assert.ok(!ui.includes("classList.contains('retro-ui'))return"),
+  'Согласование легенды снова ограничено переключателем темы');
 assert.ok(ui.includes('syncLegendWithSelection();}'), 'Карта не вызывает согласование легенды при смене выделения');
 
 // 6. Шапка на всю ширину, но по высоте — под содержимое.

@@ -61,4 +61,17 @@ assert.ok(ui.includes("document.querySelector('#retro-main')?.scrollTo"), 'Пр�
 assert.ok(ui.includes('retro-nav button.active') && ui.includes('scrollIntoView'), 'Активный раздел не прокручивается в полосе');
 assert.ok(viewer.includes('vec4(.282353,.388235,.439216,1.)'), 'За границей карты снова чёрный фон');
 
+// 7. Телефон: разделы и вкладки Мастерской — выпадающий список, а не полоса кнопок.
+assert.ok(ui.includes('retro-section-select'), 'Нет выпадающего списка разделов для телефона');
+assert.ok(ui.includes("host.querySelector('.retro-section-select')?.addEventListener('change'"),
+  'Список разделов не переключает вкладку');
+assert.ok(shellCss.includes('.retro-nav-sections,') && shellCss.includes('.retro-nav-master{display:none}'),
+  'Полоса кнопок не скрывается на телефоне');
+assert.ok(/\.retro-section-select\{display:none\}/.test(shellCss), 'Список разделов виден и на широком экране');
+
+// 8. Шапка телефона: все утилиты расставлены, высота применяется к body.
+assert.ok(viewerCss.includes('#header-changelog{grid-column:3'), '«История» не расставлена в шапке телефона');
+assert.ok(viewerCss.includes('#header-master{grid-column:5'), '«Мастерская» не расставлена в шапке телефона');
+assert.ok(ui.includes('for(const node of [root,body])'), 'Высота шапки не применяется к body — каркас съезжает');
+
 console.log('PASS: порядок разделов, боковое меню и лента Стены согласованы');

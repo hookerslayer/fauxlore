@@ -582,13 +582,23 @@ body:not([data-view="map"]) #status{top:calc(var(--app-header-height) + 12px)}
 @media(max-width:767px){
   :root{--app-header-height:136px}
   body:not(.has-state-resources){--app-header-height:92px}
-  .app-header{grid-template-columns:auto minmax(0,1fr) auto auto;grid-template-rows:44px 48px 44px;gap:0 4px;padding:0 12px}
-  body:not(.has-state-resources) .app-header{grid-template-rows:44px 48px}
+  /* Шапка телефона: в первом ряду логотип, дата и все утилиты, во втором — разделы.
+     Раньше «История» и «Мастерская» не были расставлены и падали в третий ряд. */
+  .app-header{
+    display:grid;height:auto;
+    grid-template-columns:auto minmax(0,1fr) repeat(4,auto);
+    grid-template-rows:auto auto auto;
+    gap:2px 4px;padding:3px 10px;
+  }
   .app-brand{grid-column:1;grid-row:1}
   .app-utilities{display:contents}
-  .turn-badge{grid-column:2;grid-row:1;justify-self:end;align-self:center}
-  #header-notifications{grid-column:3;grid-row:1;align-self:center}
-  #header-profile{grid-column:4;grid-row:1;align-self:center}
+  .turn-badge{grid-column:2;grid-row:1;justify-self:end;align-self:center;min-width:0;max-width:100%;overflow:hidden}
+  .turn-badge button{max-width:100%;min-width:0}
+  #calendar-label{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #header-changelog{grid-column:3;grid-row:1;align-self:center}
+  #header-notifications{grid-column:4;grid-row:1;align-self:center}
+  #header-master{grid-column:5;grid-row:1;align-self:center}
+  #header-profile{grid-column:6;grid-row:1;align-self:center}
   .app-top-nav{grid-column:1 / -1;grid-row:2;gap:2px;border-top:1px solid var(--ui-border-subtle)}
   .header-resources{grid-column:1 / -1;grid-row:3;align-self:center;overflow-x:auto;scrollbar-width:none}
   .header-resources::-webkit-scrollbar{display:none}
@@ -691,6 +701,8 @@ dialog.military-formation-dialog .modal-shell{height:auto;max-height:calc(100dvh
 @media(max-width:760px){.military-movement-panel{left:12px;right:12px;bottom:66px;transform:none;flex-direction:column;gap:6px;max-width:none}.military-movement-panel>div:last-child{width:100%}}
 /* Wall feed */
 .wall-page{width:100%;max-width:1200px;margin:auto;display:grid;gap:14px}
+.wall-side{display:grid;gap:8px;align-content:start;min-width:0}
+.wall-topic-select{display:none}
 /* Стена как форум: темы в левом меню, посты свёрнуты внутри темы. */
 .wall-layout{display:grid;grid-template-columns:240px minmax(0,1fr);gap:16px;align-items:start}
 .wall-topic-nav{display:flex;flex-direction:column;gap:2px;min-width:0}
@@ -700,7 +712,7 @@ dialog.military-formation-dialog .modal-shell{height:auto;max-height:calc(100dvh
 .wall-topic:hover .wall-topic-name{color:var(--ui-accent)}
 .wall-topic.active{border-color:var(--ui-accent);background:var(--ui-accent-soft)}
 .wall-topic.active .wall-topic-name{color:var(--ui-accent)}
-.wall-topic-admin{margin-top:10px;padding-top:10px;border-top:1px solid var(--ui-border-subtle);display:grid;gap:6px}
+.wall-topic-admin{margin-top:10px;padding-top:10px;border-top:1px solid var(--ui-border-subtle);display:grid;gap:6px;justify-items:start}
 .wall-main{min-width:0;display:grid;gap:10px}
 .wall-topic-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .wall-topic-head h2{margin:0}
@@ -708,6 +720,9 @@ dialog.military-formation-dialog .modal-shell{height:auto;max-height:calc(100dvh
 @media(max-width:900px){
   .wall-layout{grid-template-columns:minmax(0,1fr)}
   .wall-topic-nav{flex-direction:row;overflow-x:auto;gap:6px;padding-bottom:6px}
+  .wall-topic-select{display:block;width:100%;min-height:40px;padding:8px 10px;font-size:14px;color:var(--ui-text);background:var(--ui-surface-raised);border:1px solid var(--ui-border);border-radius:6px}
+  .wall-topic-nav{display:none}
+  .wall-topic-admin{margin-top:0;padding-top:0;border-top:0}
   .wall-topic{flex:0 0 auto;width:auto;max-width:220px;min-height:42px;justify-content:center;padding:5px 9px}
   .wall-topic-name{font-size:12px;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
   .wall-topic-meta{display:none}
@@ -950,10 +965,6 @@ dialog.military-formation-dialog .modal-shell{height:auto;max-height:calc(100dvh
   .master-tabs{display:none}
   .master-tab-picker{display:grid;gap:6px;max-width:420px;font-size:12px;color:var(--ui-muted)}
   .master-tab-picker select{min-height:44px;width:100%;padding:8px 12px;font-size:14px;color:var(--ui-text);background:var(--ui-surface-raised);border:1px solid var(--ui-border);border-radius:6px}
-  .app-header{grid-template-columns:auto minmax(0,1fr) auto auto auto}
-  #header-notifications{grid-column:3}
-  #header-master{grid-column:4}
-  #header-profile{grid-column:5}
 }
 
 .wall-state-info{display:grid;gap:8px;margin:4px 0 8px}

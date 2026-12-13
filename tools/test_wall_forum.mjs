@@ -74,4 +74,11 @@ assert.ok(/\.wall-feed\{display:grid;gap:8px\}/.test(css), 'Разрывы ме�
 assert.ok(css.includes('.wall-feed>.wall-post+.wall-post{margin-top:0}'), 'Двойной отступ между постами не убран');
 assert.ok(index.includes('viewer.js?v='), 'Версия клиента не обновлена');
 
+// 8. Телефон: темы выбираются выпадающим списком, лента кнопок скрыта.
+assert.ok(wall.includes('class="wall-topic-select"'), 'Нет выпадающего списка тем для телефона');
+assert.ok(wall.includes("const topicSelect=host.querySelector('.wall-topic-select')"), 'Список тем не переключает тему');
+assert.ok(wall.includes("wall-topic-select\" aria-label=\"Тема Стены\""), 'У списка тем нет доступного имени');
+assert.ok(css.includes('.wall-topic-select{display:none}'), 'Список тем виден и на широком экране');
+assert.ok(/\.wall-topic-nav\{display:none\}/.test(css), 'На телефоне остаётся лента кнопок');
+
 console.log('PASS: Стена-форум: темы в меню, посты-аккордеоны и названия связаны');

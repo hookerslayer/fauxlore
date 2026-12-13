@@ -75,7 +75,9 @@ assert.ok(header[0].includes('height:auto'), 'Шапка осталась фик
 assert.ok(!header[0].includes('width:max-content'), 'Шапка сужена по длине вместо высоты');
 assert.ok(!header[0].includes('right:auto'), 'Шапку сдвинули по горизонтали');
 assert.ok(ui.includes('function syncHeaderHeight()'), 'Нет передачи реальной высоты шапки раскладке');
-assert.ok(ui.includes("classList.contains('retro-ui')?Math.ceil(header.getBoundingClientRect().height):0"),
-  'Высота шапки не измеряется в ретро-режиме');
+assert.ok(ui.includes('const height=Math.ceil(header.getBoundingClientRect().height)'),
+  'Высота шапки не измеряется по содержимому');
+assert.ok(ui.includes('for(const node of [root,body])'),
+  'Высота шапки не применяется к body — каркас и страница съезжают');
 
 console.log('PASS: ретро-шапка, знак, иконки, легенда и карточка согласованы');

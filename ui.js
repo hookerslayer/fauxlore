@@ -6,18 +6,24 @@ const RETRO_KEY='fauxlore_retro';
 // высота сообщается раскладке через --app-header-height: от неё зависят
 // док-панели карты, статус и верх страниц. Источник один — измерение шапки.
 function syncHeaderHeight(){
-  const header=document.querySelector('.app-header'),root=document.documentElement;
-  if(!header||!root)return;
-  const height=document.body?.classList.contains('retro-ui')?Math.ceil(header.getBoundingClientRect().height):0;
-  if(height>0)root.style.setProperty('--app-header-height',`${height}px`);
-  else root.style.removeProperty('--app-header-height');
+  const header=document.querySelector('.app-header'),root=document.documentElement,body=document.body;
+  if(!header||!root||!body)return;
+  // На телефоне шапка высотой по содержимому (два-три ряда), поэтому её реальная
+  // высота нужна в обеих темах: от неё считаются отступ страницы и ретро-каркаса.
+  // Значение ставим и на body — иначе медиазапрос с :not(.has-state-resources)
+  // перекрывает переменную для потомков каркаса.
+  const height=Math.ceil(header.getBoundingClientRect().height),value=height>0?`${height}px`:'';
+  for(const node of [root,body]){
+    if(!value){node.style.removeProperty('--app-header-height');continue;}
+    if(node.style.getPropertyValue('--app-header-height')!==value)node.style.setProperty('--app-header-height',value);
+  }
 }
 function applyRetroTheme(){try{document.body?.classList.toggle('retro-ui',localStorage.getItem(RETRO_KEY)==='1');}catch{}syncHeaderHeight();}
 applyRetroTheme();
 import {loadConsistentProjection,scheduleAutomaticRetry} from './projection-sync.js?v=auto-recovery-20261031';
 import {refreshStateView} from './view-state.js?v=quiet-refresh-20261031';
 import {PRINCIPLES} from './state-principles.js';
-import {renderWall} from './wall.js?v=mobile-20261213';
+import {renderWall} from './wall.js?v=mobile3-20261213';
 import {renderRules} from './rules.js?v=rules-20261213';
 import {renderMilitaryPanel,renderMilitaryDiplomacy,renderMilitaryContract,renderMilitaryAdminQueue} from './military-ui.js?v=conquest-20261110fb';
 import {renderLocalEventAdmin} from './local-events.js?v=conquest-20261110f';
@@ -2319,7 +2325,11 @@ function buildRetroSidebar(){
   if(mode==='none'){host.innerHTML='';return;}
   if(mode==='master'){
     const tabs=MASTER_TABS_ADMIN;
-    host.innerHTML=`<div class="retro-side-title">Мастерская</div><nav class="retro-nav retro-nav-master">${tabs.map(([key,label])=>`<button type="button" data-retro-master="${key}" class="${masterTab===key?'active':''}" ${masterTab===key?'aria-current="page"':''}><i class="retro-dot"></i>${escape(label)}</button>`).join('')}</nav>`;
+    host.innerHTML=`<div class="retro-side-title">Мастерская</div><select class="retro-section-select" aria-label="Раздел Мастерской">${tabs.map(([key,label])=>`<option value="${key}" ${masterTab===key?'selected':''}>${escape(label)}</option>`).join('')}</select><nav class="retro-nav retro-nav-master">${tabs.map(([key,label])=>`<button type="button" data-retro-master="${key}" class="${masterTab===key?'active':''}" ${masterTab===key?'aria-current="page"':''}><i class="retro-dot"></i>${escape(label)}</button>`).join('')}</nav>`;
+    // На телефоне вкладки Мастерской выбираются из выпадающего списка.
+    host.querySelector('.retro-section-select')?.addEventListener('change',event=>{
+      document.querySelector(`.master-tabs [data-master-tab="${event.target.value}"]`)?.click();
+    });
     host.querySelectorAll('[data-retro-master]').forEach(button=>{
       // Переключаем ту же вкладку, что и кнопка в странице: подтверждение
       // несохранённых правок и запись в адрес остаются одними и теми же.
@@ -2328,10 +2338,12 @@ function buildRetroSidebar(){
     return;
   }
   const sectionButtons=STATE_SECTIONS.map(name=>`<button type="button" data-retro-nav="${escape(name)}" class="${activeMenuSection===name?'active':''}"><i class="retro-dot"></i>${escape(name)}</button>`).join('');
+  const sectionOptions=STATE_SECTIONS.map(name=>`<option value="${escape(name)}" ${activeMenuSection===name?'selected':''}>${escape(name==='Статистика'?'Обзор':name)}</option>`).join('');
   const extra=[['map','Карта'],['wall','Стена'],['rules','Правила']];
   if(user?.role==='admin')extra.push(['master','Мастерская']);
-  host.innerHTML=`${user?.role==='admin'?'<div class="retro-side-title">Государство</div><select id="retro-state-select" aria-label="Государство"></select>':''}<div class="retro-side-title">Разделы государства</div><nav class="retro-nav retro-nav-sections">${sectionButtons}</nav><div class="retro-side-title">Сайт</div><nav class="retro-nav retro-nav-site">${extra.map(([action,label])=>`<button type="button" data-retro-nav="${action}"><i class="retro-dot"></i>${escape(label)}</button>`).join('')}</nav>`;
+  host.innerHTML=`${user?.role==='admin'?'<div class="retro-side-title">Государство</div><select id="retro-state-select" aria-label="Государство"></select>':''}<div class="retro-side-title">Разделы государства</div><select class="retro-section-select" aria-label="Раздел государства">${sectionOptions}</select><nav class="retro-nav retro-nav-sections">${sectionButtons}</nav><div class="retro-side-title">Сайт</div><nav class="retro-nav retro-nav-site">${extra.map(([action,label])=>`<button type="button" data-retro-nav="${action}"><i class="retro-dot"></i>${escape(label)}</button>`).join('')}</nav>`;
   host.querySelectorAll('[data-retro-nav]').forEach(button=>button.onclick=()=>retroNav(button.dataset.retroNav));
+  host.querySelector('.retro-section-select')?.addEventListener('change',event=>renderMenu(event.target.value));
   // Активный раздел в горизонтальной полосе на телефоне прокручиваем к центру.
   host.querySelector('.retro-nav button.active')?.scrollIntoView({block:'nearest',inline:'center'});
   void loadRetroShellStates();

@@ -249,6 +249,8 @@ dialog.menu-dialog .placeholder{align-content:start;overflow-y:auto;overscroll-b
 .trade-agreement-form>[type=submit]{justify-self:start}
 @media(max-width:620px){.trade-offer-grid{grid-template-columns:1fr}.trade-good-row{grid-template-columns:minmax(0,1fr) minmax(82px,.65fr) 28px}.trade-good-row small{grid-column:1/3}.trade-good-row [data-trade-remove]{grid-column:3;grid-row:1/3}}
 .state-detail,.state-facts{display:grid;gap:6px}
+/* Широкие таблицы прокручиваются внутри себя, а не растягивают страницу. */
+.state-detail>*{min-width:0}
 /* Принципы государства — компактная сетка 2×2 вместо четырёх строк на всю ширину. */
 .state-principles-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:8px}
 .state-principles-grid p{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin:0;padding:6px 8px;border:1px solid var(--ui-border);border-radius:4px;background:var(--ui-bg)}
@@ -301,7 +303,7 @@ dialog.menu-dialog .placeholder{align-content:start;overflow-y:auto;overscroll-b
 .government-card{margin-bottom:8px}
 .state-facts>p{display:flex;justify-content:space-between;gap:12px;padding:4px 0;border-bottom:1px solid #ffffff12}
 .state-facts>p span{color:var(--ui-muted)}
-.table-scroll{max-width:100%;overflow:auto;border:1px solid var(--ui-border);border-radius:var(--ui-radius)}
+.table-scroll{max-width:100%;min-width:0;overflow:auto;border:1px solid var(--ui-border);border-radius:var(--ui-radius)}
 .state-data-table{width:100%;border-collapse:collapse;font-size:11px;white-space:nowrap}
 .state-data-table th,.state-data-table td{padding:6px 8px;text-align:left;border-bottom:1px solid #ffffff14}
 .state-data-table th{position:sticky;top:0;background:#141b1e;color:var(--ui-muted);font-weight:600}
@@ -608,7 +610,7 @@ body:not([data-view="map"]) #status{top:calc(var(--app-header-height) + 12px)}
   .page-heading h1{font-size:21px;line-height:27px}
   .page-tabs{min-height:44px}
   .page-tabs button{min-height:44px}
-  .page-tabs,.page-content .state-subtabs{display:none}
+  .page-tabs,.page-content .state-section-tabs{display:none}
   .page-tab-picker:not([hidden]){display:grid;gap:6px;max-width:360px;font-size:12px;color:var(--ui-muted)}
   .page-tab-picker select{min-height:44px;width:100%;padding:8px 12px;font-size:14px;color:var(--ui-text);background:var(--ui-surface-raised);border:1px solid var(--ui-border);border-radius:6px}
   .page-content .state-dashboard-top,.page-content .state-dashboard-finances,.page-content .state-power-grid{grid-template-columns:1fr}
@@ -769,9 +771,10 @@ dialog.military-formation-dialog .modal-shell{height:auto;max-height:calc(100dvh
   .province-table-toolbar output{width:100%;margin:0}
   .page-content .provinces-data-table,.page-content .provinces-data-table.compact-columns{width:max-content;min-width:0;table-layout:auto}
   .page-content .provinces-data-table th,.page-content .provinces-data-table td{padding:5px 6px;white-space:nowrap}
-  .page-content .provinces-data-table th:first-child,.page-content .provinces-data-table td:first-child{width:138px;min-width:138px;max-width:138px}
-  .page-content .provinces-data-table [data-province-name]{width:120px;max-width:120px;min-width:0;padding:5px 6px}
-  .page-content .provinces-data-table .province-sort-button{white-space:nowrap}
+  .page-content .provinces-data-table th:first-child,.page-content .provinces-data-table td:first-child{width:150px;min-width:150px;max-width:150px}
+  .page-content .provinces-data-table [data-province-name]{width:132px;max-width:132px;min-width:0;padding:5px 6px}
+  /* Длинное «Название провинции» переносится, а не вылезает за плашку. */
+  .page-content .provinces-data-table .province-sort-button{white-space:normal;line-height:1.25}
   .military-overview-side{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
   .military-overview-side .state-dashboard-card{padding:9px}
   .military-hiring-table{width:100%;min-width:0}

@@ -74,4 +74,19 @@ assert.ok(viewerCss.includes('#header-changelog{grid-column:3'), '«Истори
 assert.ok(viewerCss.includes('#header-master{grid-column:5'), '«Мастерская» не расставлена в шапке телефона');
 assert.ok(ui.includes('for(const node of [root,body])'), 'Высота шапки не применяется к body — каркас съезжает');
 
+// 9. Вкладки военного дела не скрываются вместе с разделами государства.
+assert.ok(ui.includes('state-subtabs state-section-tabs'), 'Навигация разделов государства без своего класса');
+assert.ok(shellCss.includes('.retro-main .state-section-tabs'), 'Ретро не скрывает навигацию разделов государства');
+assert.ok(!shellCss.includes('.retro-main .state-subtabs'), 'Ретро скрывает все подвкладки, включая военное дело');
+
+// 10. Широкие таблицы прокручиваются внутри себя, шрифт един, матрица убрана.
+assert.ok(viewerCss.includes('.table-scroll{max-width:100%;min-width:0;'), 'Таблица снова растягивает страницу');
+assert.ok(viewerCss.includes('.state-detail>*{min-width:0}'), 'Сетка раздела не даёт таблицам сжиматься');
+assert.ok(viewerCss.includes('white-space:normal;line-height:1.25'), 'Шапка «Название провинции» снова вылезает за плашку');
+assert.ok(!ui.includes('renderDiplomacyMatrix') && !ui.includes('data-diplomacy-tab="matrix"'), 'Матрица отношений вернулась');
+assert.ok(read('retro.css').includes('font-family:"Fauxlore Mono"') && read('retro.css').includes('@font-face'),
+  'Нет локального шрифта для латиницы и кириллицы');
+assert.ok(fs.existsSync(new URL('../assets/fonts/ibm-plex-mono-400-cyrillic.woff2', import.meta.url)),
+  'Файл шрифта с кириллицей не собран');
+
 console.log('PASS: порядок разделов, боковое меню и лента Стены согласованы');

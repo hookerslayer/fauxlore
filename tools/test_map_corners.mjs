@@ -67,8 +67,10 @@ assert.ok(ui.includes('function syncLegendWithSelection()'), 'Нет согла�
 assert.ok(!ui.includes("classList.contains('retro-ui'))return"),
   'Согласование легенды снова ограничено переключателем темы');
 assert.ok(ui.includes('syncLegendWithSelection();}'), 'Карта не вызывает согласование легенды при смене выделения');
+assert.ok(ui.includes("legendButton.style.display=cardOpen?'none':''"), 'Кнопка легенды не скрывается под карточкой провинции');
 
 // 6. Шапка на всю ширину, но по высоте — под содержимое.
+assert.ok(/body\.retro-ui \.header-resource img\{[^}]*invert\(72%\)/.test(retro), 'Иконки ресурсов не окрашены акцентным цветом');
 const header = retro.match(/body\.retro-ui \.app-header\{[^}]*\}/);
 assert.ok(header, 'Нет ретро-правил шапки');
 assert.ok(header[0].includes('height:auto'), 'Шапка осталась фиксированной высоты');

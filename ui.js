@@ -22,7 +22,7 @@ syncHeaderHeight();
 import {loadConsistentProjection,scheduleAutomaticRetry} from './projection-sync.js?v=auto-recovery-20261031';
 import {refreshStateView} from './view-state.js?v=quiet-refresh-20261031';
 import {PRINCIPLES} from './state-principles.js';
-import {renderWall} from './wall.js?v=retro-only-20261213';
+import {renderWall} from './wall.js?v=icons-legend-20261213';
 import {renderRules} from './rules.js?v=rules-20261213';
 import {renderMilitaryPanel,renderMilitaryDiplomacy,renderMilitaryContract,renderMilitaryAdminQueue} from './military-ui.js?v=conquest-20261110fb';
 import {renderLocalEventAdmin} from './local-events.js?v=conquest-20261110f';
@@ -230,11 +230,14 @@ function closeDrawer(){current=null;$('drawer').hidden=true;updateDockState();qu
 function closeLegend(){legendOpen=false;$('legend-drawer').hidden=true;updateDockState();queueLayout();}
 // В ретро-режиме легенда и карточка объекта делят левый нижний угол, поэтому
 // одновременно видна только одна: карточка вытесняет легенду, а её закрытие
-// возвращает легенду, если та была открыта до выделения.
+// возвращает легенду, если та была открыта до выделения. Кнопка легенды в доке
+// на время карточки скрыта — иначе она висит поверх неё.
 let legendBeforeSelection=false;
 function syncLegendWithSelection(){
-  // Легенда и карточка объекта делят левый нижний угол, карточка вытесняет легенду.
-  if(!$('selection').hidden){
+  const cardOpen=!$('selection').hidden;
+  const legendButton=$('panel-legend');
+  if(legendButton)legendButton.style.display=cardOpen?'none':'';
+  if(cardOpen){
     if(!$('legend-drawer').hidden)legendBeforeSelection=true;
     $('legend-drawer').hidden=true;
   }else{

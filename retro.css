@@ -268,7 +268,7 @@ body.retro-ui .colony-list{border:1px solid #504945;background:#282828;padding:6
 
 /* Верхняя полоса ресурсов: плотнее */
 body.retro-ui .header-resources{gap:3px}
-body.retro-ui .header-resource img{width:13px;height:13px;filter:grayscale(1) brightness(1.4)}
+body.retro-ui .header-resource img{width:13px;height:13px;filter:invert(72%) sepia(61%) saturate(514%) hue-rotate(2deg) brightness(100%) contrast(98%)}
 
 /* Мелкая типографика */
 body.retro-ui h1,body.retro-ui h2{font-size:14px}

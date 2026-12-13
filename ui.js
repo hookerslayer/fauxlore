@@ -17,7 +17,7 @@ applyRetroTheme();
 import {loadConsistentProjection,scheduleAutomaticRetry} from './projection-sync.js?v=auto-recovery-20261031';
 import {refreshStateView} from './view-state.js?v=quiet-refresh-20261031';
 import {PRINCIPLES} from './state-principles.js';
-import {renderWall} from './wall.js?v=wall-hint-20261213';
+import {renderWall} from './wall.js?v=state-admin-20261213';
 import {renderRules} from './rules.js?v=rules-20261109c';
 import {renderMilitaryPanel,renderMilitaryDiplomacy,renderMilitaryContract,renderMilitaryAdminQueue} from './military-ui.js?v=conquest-20261110fb';
 import {renderLocalEventAdmin} from './local-events.js?v=conquest-20261110f';
@@ -560,10 +560,13 @@ function renderMasterTab(container,tab){
     return;
   }
   if(tab==='players'){
-    container.innerHTML='<section class="application-panel" data-master-users><h3>Пользователи и государства</h3><p class="hint">Загружаю…</p></section><section class="application-panel" data-master-judges><h3>Судьи</h3><p class="hint">Загружаю…</p></section>';
+    container.innerHTML='<section class="application-panel" data-master-users><h3>Пользователи и государства</h3><p class="hint">Загружаю…</p></section><section class="application-panel" data-master-unowned><h3>Государства без игрока</h3><p class="hint">Загружаю…</p></section><section class="application-panel" data-master-judges><h3>Судьи</h3><p class="hint">Загружаю…</p></section>';
+    const usersPanel=container.querySelector('[data-master-users]'),unownedPanel=container.querySelector('[data-master-unowned]'),judgesPanel=container.querySelector('[data-master-judges]');
     const snapshot=judgeAssignmentsApi('snapshot');
-    void renderAdminUsers(container.querySelector('[data-master-users]'),snapshot);
-    void renderJudgeAssignments(container.querySelector('[data-master-judges]'),snapshot);
+    const refreshStates=()=>{void renderAdminUsers(usersPanel);void renderUnownedStates(unownedPanel);};
+    void renderAdminUsers(usersPanel,snapshot,refreshStates);
+    void renderUnownedStates(unownedPanel,refreshStates);
+    void renderJudgeAssignments(judgesPanel,snapshot);
     return;
   }
   if(tab==='modifiers'){
@@ -593,8 +596,9 @@ function renderMasterTab(container,tab){
     return;
   }
   if(tab==='economy'){
-    container.innerHTML='<section class="application-panel" data-master-economy></section>';
+    container.innerHTML='<section class="application-panel" data-master-economy></section><section class="application-panel" data-master-development-limit></section>';
     void renderAdminResourceEditor(container.querySelector('[data-master-economy]'));
+    void renderAdminDevelopmentLimit(container.querySelector('[data-master-development-limit]'));
     return;
   }
   if(tab==='traits'){container.innerHTML='<section class="application-panel" data-master-traits></section>';void renderAdminTraits(container.querySelector('[data-master-traits]'));return;}
@@ -755,6 +759,39 @@ async function renderAdminResourceEditor(panel){
     });
   }catch(error){panel.innerHTML=`<h3>Ресурсы государств</h3><p class="form-message">${escape(error.message)}</p>`;}
 }
+// Базовый лимит развития государства: перенесён из «Государство → Обзор».
+// Итоговый лимит с модификаторами по-прежнему считает только сервер, клиент
+// показывает полученное значение и не дублирует формулу.
+async function renderAdminDevelopmentLimit(panel){
+  if(!panel)return;
+  try{
+    const stateList=await api('admin/states');
+    if(!panel.isConnected)return;
+    if(!stateList.length){panel.innerHTML='<h3>Базовый лимит развития</h3><p class="hint">Государств пока нет.</p>';return;}
+    panel.innerHTML=`<h3>Базовый лимит развития</h3><p class="hint">Базовая величина без модификаторов. Итоговый лимит развития с модификаторами рассчитывает сервер.</p><form class="admin-development-limit-form"><div class="inline-actions"><label>Государство <select name="state_id" required>${stateList.map(state=>`<option value="${Number(state.id)}">${escape(state.name)}</option>`).join('')}</select></label><label>Базовый лимит развития <input name="development_limit" type="number" min="0" max="2147483647" step="1" required></label><button type="submit" class="primary">Сохранить</button></div><p class="hint" data-development-limit-current>Загружаю показатели…</p><p class="form-message" role="status"></p></form>`;
+    const form=panel.querySelector('form'),select=form.elements.state_id,input=form.elements.development_limit,current=panel.querySelector('[data-development-limit-current]'),message=form.querySelector('[role="status"]');
+    const load=async()=>{
+      current.textContent='Загружаю показатели…';message.textContent='';
+      try{
+        const data=await api(`admin/states/${Number(select.value)}/indicators`);
+        if(!panel.isConnected)return;
+        const base=Number(data.development_limit_base??data.development_limit??0),total=Number(data.development_limit??0),changed=Number(data.development_limit_modifier||0);
+        input.value=base;
+        current.textContent=`Сейчас: базовый ${base.toLocaleString('ru-RU')} · с модификаторами ${total.toLocaleString('ru-RU')} ур.${changed?` (${changed>0?'+':'−'}${Number(Math.abs(changed)).toLocaleString('ru-RU')})`:''}`;
+      }catch(error){if(panel.isConnected)current.textContent=error.message;}
+    };
+    select.onchange=()=>void load();
+    await load();
+    form.onsubmit=async event=>{
+      event.preventDefault();const button=form.querySelector('[type="submit"]');button.disabled=true;
+      try{
+        await api(`admin/states/${Number(select.value)}/indicators`,{method:'PATCH',body:JSON.stringify({development_limit:Number(input.value)})});
+        await load();message.textContent='Сохранено';
+      }catch(error){message.textContent=error.message;}
+      finally{button.disabled=false;}
+    };
+  }catch(error){if(panel.isConnected)panel.innerHTML=`<h3>Базовый лимит развития</h3><p class="form-message">${escape(error.message)}</p>`;}
+}
 async function renderAdminMilitaryOrders(panel){
   if(!panel)return;
   try{
@@ -798,12 +835,48 @@ async function renderJudgeStatistics(panel){
   }catch(error){if(panel.isConnected)panel.innerHTML=`<p class="form-message">${escape(error.message)}</p>`;}
 }
 
-async function renderAdminUsers(panel,snapshot){
+// Единственное место удаления государства: Мастерская → Игроки. Подтверждение
+// и последствия те же, что были у кнопки в разделе «Государства».
+function masterDeleteStateButton(state){
+  return `<button type="button" class="danger-button" data-master-delete-state="${Number(state.id)}" data-state-name="${escape(state.name)}" aria-label="Удалить государство «${escape(state.name)}»">Удалить государство</button>`;
+}
+async function deleteStateFromMaster(button,refresh){
+  const stateId=Number(button.dataset.masterDeleteState),stateName=button.dataset.stateName||'';
+  if(!stateId)return false;
+  if(!confirm(`Удалить государство «${stateName}»? Его провинции станут нейтральными, назначения игрокам удалятся, маркеры останутся без государства.`))return false;
+  button.disabled=true;
   try{
-    const data=await snapshot;if(!panel.isConnected)return;
+    await api(`admin/states/${stateId}`,{method:'DELETE',body:'{}'});
+    stateRows=stateRows.filter(row=>Number(row.id)!==stateId);
+    categories=categories.filter(c=>!(c.layer==='states'&&Number(c.id)===stateId));
+    if(Number(lastAdminStateId)===stateId)lastAdminStateId=null;
+    emit('map:refresh');
+    showStatus(`Государство «${stateName}» удалено`,3500);
+    refresh?.();
+    return true;
+  }catch(error){button.disabled=false;showStatus(error.message,5000);return false;}
+}
+async function renderAdminUsers(panel,snapshot,refresh){
+  try{
+    const data=await (snapshot||judgeAssignmentsApi('snapshot'));if(!panel.isConnected)return;
     const rows=data.users||[];
-    panel.innerHTML=`<h3>Пользователи и государства</h3><div class="table-scroll"><table class="state-data-table"><thead><tr><th>Пользователь</th><th>Роль</th><th>Государства</th></tr></thead><tbody>${rows.map(user=>`<tr><td>${escape(user.nickname)}</td><td>${user.role==='admin'?'Администратор':'Игрок'}</td><td>${user.states?.length?user.states.map(state=>escape(state.name)).join(', '):'Не закреплено'}</td></tr>`).join('')||'<tr><td colspan="3">Пользователей пока нет.</td></tr>'}</tbody></table></div>`;
+    const body=rows.map(user=>{
+      const states=user.states||[],role=user.role==='admin'?'Администратор':'Игрок';
+      if(!states.length)return `<tr><td>${escape(user.nickname)}</td><td>${role}</td><td class="hint">Не закреплено</td><td class="hint">—</td></tr>`;
+      return states.map((state,index)=>`<tr>${index?'':`<td rowspan="${states.length}">${escape(user.nickname)}</td><td rowspan="${states.length}">${role}</td>`}<td>${escape(state.name)}</td><td>${masterDeleteStateButton(state)}</td></tr>`).join('');
+    }).join('');
+    panel.innerHTML=`<h3>Пользователи и государства</h3><p class="hint">Удаление государства освобождает его провинции и снимает назначения игроков.</p><div class="table-scroll"><table class="state-data-table"><thead><tr><th>Пользователь</th><th>Роль</th><th>Государство</th><th>Действие</th></tr></thead><tbody>${body||'<tr><td colspan="4">Пользователей пока нет.</td></tr>'}</tbody></table></div>`;
+    panel.querySelectorAll('[data-master-delete-state]').forEach(button=>button.onclick=()=>void deleteStateFromMaster(button,refresh));
   }catch(error){if(panel.isConnected)panel.innerHTML=`<h3>Пользователи и государства</h3><p class="form-message">${escape(error.message)}</p>`;}
+}
+async function renderUnownedStates(panel,refresh){
+  if(!panel)return;
+  try{
+    const rows=((await api('admin/states'))||[]).filter(row=>!(row.players||[]).length);
+    if(!panel.isConnected)return;
+    panel.innerHTML=`<h3>Государства без игрока</h3><p class="hint">NPC и государства без владельца. Государства игроков удаляются в таблице выше.</p><div class="table-scroll"><table class="state-data-table"><thead><tr><th>Государство</th><th>Тип</th><th>Провинций</th><th>Действие</th></tr></thead><tbody>${rows.map(row=>`<tr><td>${escape(row.name)}</td><td>${row.is_npc?'NPC':'Без владельца'}</td><td>${Number(row.province_count||0).toLocaleString('ru-RU')}</td><td>${masterDeleteStateButton(row)}</td></tr>`).join('')||'<tr><td colspan="4" class="hint">Все государства распределены между игроками.</td></tr>'}</tbody></table></div>`;
+    panel.querySelectorAll('[data-master-delete-state]').forEach(button=>button.onclick=()=>void deleteStateFromMaster(button,refresh));
+  }catch(error){if(panel.isConnected)panel.innerHTML=`<h3>Государства без игрока</h3><p class="form-message">${escape(error.message)}</p>`;}
 }
 
 async function renderJudgeAssignments(panel,snapshot=null){
@@ -983,7 +1056,7 @@ window.addEventListener('focus',()=>{if(user)void refreshUnreadNotificationCount
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&user)void refreshUnreadNotificationCount();});
 const sectionView=section=>section==='Стена'?'wall':section==='Правила и механики'?'rules':STATE_SECTIONS.includes(section)||section==='Государства'?'state':'utility';
 function hasUnsavedStateEdits(host){
-  return [...host.querySelectorAll('[data-province-name],[data-tax-estate],[data-group-status],[data-development-limit-form] input')].some(input=>!input.disabled&&input.dataset.originalValue!==undefined&&input.value.trim()!==input.dataset.originalValue);
+  return [...host.querySelectorAll('[data-province-name],[data-tax-estate],[data-group-status]')].some(input=>!input.disabled&&input.dataset.originalValue!==undefined&&input.value.trim()!==input.dataset.originalValue);
 }
 function confirmLeaveEdits(){
   const host=$('menu-section');
@@ -1817,7 +1890,7 @@ function renderStateDetails(host,state,tab,provinces,isAdmin,cachedIndicators=nu
     const estatesTable=estateStats.length
       ?`<div class="table-scroll"><table class="state-data-table"><thead><tr><th>Сословие</th><th>Статус</th><th>Население</th><th>Влияние</th><th>Лояльность</th><th title="${stabilityHint}">Стабилизация</th><th>Ставка, G/житель</th></tr></thead><tbody>${estateStats.map(item=>`<tr><td>${escape(item.name)}</td><td data-politics-status="estate:${escape(item.name)}">${estateStatus(item.name)}</td><td data-estate-population="${escape(item.name)}">…</td><td data-estate-influence="${escape(item.name)}">—</td><td data-politics-loyalty="estate:${escape(item.name)}">…</td><td data-politics-stability="estate:${escape(item.name)}" title="${stabilityHint}">—</td><td><input class="tax-rate-inline" type="number" min="0" max="10000" step="1" disabled data-tax-estate="${escape(item.name)}" aria-label="Ставка налога сословия ${escape(item.name)}"></td></tr>`).join('')}</tbody></table></div>`
       :'<div class="table-scroll"><table class="state-data-table"><tbody><tr><td class="hint">У государства пока нет населения.</td></tr></tbody></table></div>';
-    detail=`<div data-turn-limits class="state-turn-limits"><p class="hint">Загружаю лимиты хода…</p></div><div class="state-identity"><div class="state-emblem-frame"><div class="state-emblem-placeholder" data-emblem-placeholder>Символика<br>не загружена</div><img class="state-emblem-image" data-state-emblem alt="Символика государства" hidden>${isAdmin?`<button type="button" class="state-emblem-edit" data-emblem-toggle aria-label="Редактировать символику" title="Редактировать символику"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16.5V20h3.5L18 6 4 16.5Z"/><path d="m12.5 8 3.5 3.5M14 4l2-2 6 6-2 2"/></svg></button><div class="state-emblem-menu" data-emblem-menu hidden><button type="button" data-emblem-change>Загрузить / сменить</button><button type="button" class="danger-button" data-emblem-delete hidden>Удалить символику</button></div><input type="file" data-emblem-file accept="image/jpeg,image/png,image/webp" hidden>`:''}</div><div class="state-identity-facts"><div><small>Текущий правитель</small><strong data-current-ruler>Загружаю…</strong><small>Форма правления</small><strong>${escape(state.form_name||'Не задана')}</strong></div><div><small>Официальная раса</small><strong>${escape(state.official_race||'—')}</strong><small>Официальная религия</small><strong>${escape(state.official_religion||'—')}</strong></div></div></div><div class="state-dashboard-top"><section class="state-dashboard-card"><h4>Состояние государства</h4><div class="state-condition-list"><div><small>Лимит развития</small><strong data-indicator="development_limit">…</strong></div><div><small>Совокупное развитие</small><strong data-indicator="total_development">…</strong></div><div><small>Города</small><strong data-city-count>…</strong></div><div><small>Нагрузка на управление</small><strong data-management-overload>…</strong></div><div><small>Стабильность государства</small><strong data-state-stability>—</strong></div><div><small>Эффективность налогообложения</small><strong data-effective-tax-efficiency>—</strong></div><div class="state-condition-percent"><small>Коррупция</small><strong data-indicator-percent="corruption">…</strong><small data-corruption-last-change></small></div><div class="state-condition-percent"><small>Преступность</small><strong data-indicator-percent="crime">…</strong><small data-crime-last-change></small></div></div><details class="state-formulas" data-state-formulas><summary>Формулы и источники</summary><div class="state-formulas-body" data-state-formulas-body><p class="hint">Загружаю…</p></div></details><p class="hint" data-indicator-warning></p>${isAdmin?`<form data-development-limit-form class="inline-actions"><label>Базовый лимит развития <input name="development_limit" type="number" min="0" max="2147483647" step="1" required style="width:8em"></label><button type="submit">Сохранить</button><span class="form-message" role="status"></span><small class="hint" data-development-limit-effect></small></form>`:''}</section><section class="state-dashboard-card"><h4>Население</h4><div class="table-scroll"><table class="state-data-table state-population-table"><thead><tr><th>Показатель</th><th>Численность</th></tr></thead><tbody><tr><td>Городское</td><td><span data-indicator="urban_population">…</span></td></tr><tr><td>Сельское</td><td><span data-indicator="rural_population">…</span></td></tr><tr><td>Общее</td><td data-indicator="population">…</td></tr><tr><td>Урбанизация</td><td data-indicator-percent="urbanization">…</td></tr><tr><td>Влияние на прирост (порог <span data-urbanization-threshold>15</span>%)</td><td data-urbanization-effect>…</td></tr><tr><td>Влияние преступности на прирост</td><td data-crime-population-effect>…</td></tr><tr><td>Расчётный прирост</td><td data-indicator="population_growth">…</td></tr></tbody></table></div></section></div><div class="state-dashboard-finances" data-state-finances><section class="state-dashboard-card"><h4>Казна</h4><div class="hint">Загружаю…</div></section><section class="state-dashboard-card"><h4>Престиж</h4><div class="hint">Загружаю…</div></section></div><h4>Сословия</h4>${estatesTable}${groupTable('Расы',groupStats('races',state.official_race),'race')}${groupTable('Религии',groupStats('religions',state.official_religion),'religion')}<p class="hint">Вес сословия учитывает его долю населения в каждой провинции; оккупант получает 50% веса. Влияние считается по четырём сословиям. Лояльность учитывает влияние, амбиции статуса и отклонение налоговой нагрузки от базовой. </p><p class="hint">Налоговая ставка сословия: 3 ОП за изменённую ставку. Статус расы или религии: 10 ОП за изменённую группу. Ставки и статусы меняются не чаще раза за ход; администратору бесплатно.</p><div class="inline-actions"><button type="button" class="primary" data-tax-save-all disabled>Сохранить</button><span class="hint" data-tax-cost></span></div><p class="form-message" data-tax-save-message role="status"></p>`;
+    detail=`<div data-turn-limits class="state-turn-limits"><p class="hint">Загружаю лимиты хода…</p></div><div class="state-identity"><div class="state-emblem-frame"><div class="state-emblem-placeholder" data-emblem-placeholder>Символика<br>не загружена</div><img class="state-emblem-image" data-state-emblem alt="Символика государства" hidden>${isAdmin?`<button type="button" class="state-emblem-edit" data-emblem-toggle aria-label="Редактировать символику" title="Редактировать символику"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16.5V20h3.5L18 6 4 16.5Z"/><path d="m12.5 8 3.5 3.5M14 4l2-2 6 6-2 2"/></svg></button><div class="state-emblem-menu" data-emblem-menu hidden><button type="button" data-emblem-change>Загрузить / сменить</button><button type="button" class="danger-button" data-emblem-delete hidden>Удалить символику</button></div><input type="file" data-emblem-file accept="image/jpeg,image/png,image/webp" hidden>`:''}</div><div class="state-identity-facts"><div><small>Текущий правитель</small><strong data-current-ruler>Загружаю…</strong><small>Форма правления</small><strong>${escape(state.form_name||'Не задана')}</strong></div><div><small>Официальная раса</small><strong>${escape(state.official_race||'—')}</strong><small>Официальная религия</small><strong>${escape(state.official_religion||'—')}</strong></div></div></div><div class="state-dashboard-top"><section class="state-dashboard-card"><h4>Состояние государства</h4><div class="state-condition-list"><div><small>Лимит развития</small><strong data-indicator="development_limit">…</strong></div><div><small>Совокупное развитие</small><strong data-indicator="total_development">…</strong></div><div><small>Города</small><strong data-city-count>…</strong></div><div><small>Нагрузка на управление</small><strong data-management-overload>…</strong></div><div><small>Стабильность государства</small><strong data-state-stability>—</strong></div><div><small>Эффективность налогообложения</small><strong data-effective-tax-efficiency>—</strong></div><div class="state-condition-percent"><small>Коррупция</small><strong data-indicator-percent="corruption">…</strong><small data-corruption-last-change></small></div><div class="state-condition-percent"><small>Преступность</small><strong data-indicator-percent="crime">…</strong><small data-crime-last-change></small></div></div><p class="hint" data-indicator-warning></p></section><section class="state-dashboard-card"><h4>Население</h4><div class="table-scroll"><table class="state-data-table state-population-table"><thead><tr><th>Показатель</th><th>Численность</th></tr></thead><tbody><tr><td>Городское</td><td><span data-indicator="urban_population">…</span></td></tr><tr><td>Сельское</td><td><span data-indicator="rural_population">…</span></td></tr><tr><td>Общее</td><td data-indicator="population">…</td></tr><tr><td>Урбанизация</td><td data-indicator-percent="urbanization">…</td></tr><tr><td>Влияние на прирост (порог <span data-urbanization-threshold>15</span>%)</td><td data-urbanization-effect>…</td></tr><tr><td>Влияние преступности на прирост</td><td data-crime-population-effect>…</td></tr><tr><td>Расчётный прирост</td><td data-indicator="population_growth">…</td></tr></tbody></table></div></section></div><div class="state-dashboard-finances" data-state-finances><section class="state-dashboard-card"><h4>Казна</h4><div class="hint">Загружаю…</div></section><section class="state-dashboard-card"><h4>Престиж</h4><div class="hint">Загружаю…</div></section></div><h4>Сословия</h4>${estatesTable}${groupTable('Расы',groupStats('races',state.official_race),'race')}${groupTable('Религии',groupStats('religions',state.official_religion),'religion')}<p class="hint">Вес сословия учитывает его долю населения в каждой провинции; оккупант получает 50% веса. Влияние считается по четырём сословиям. Лояльность учитывает влияние, амбиции статуса и отклонение налоговой нагрузки от базовой. </p><p class="hint">Налоговая ставка сословия: 3 ОП за изменённую ставку. Статус расы или религии: 10 ОП за изменённую группу. Ставки и статусы меняются не чаще раза за ход; администратору бесплатно.</p><div class="inline-actions"><button type="button" class="primary" data-tax-save-all disabled>Сохранить</button><span class="hint" data-tax-cost></span></div><p class="form-message" data-tax-save-message role="status"></p>`;
   }
   if(tab==='Экономика')detail='<div data-state-economy><p class="hint">Загружаю финансовые показатели…</p></div>';
   else if(tab==='Власть и династия')detail=`<div class="state-power-grid ${isAdmin?'admin':''}"><div class="state-power-overview"><div class="government-card"><small>Форма правления</small><strong>${escape(state.form_name||'Не задана')}</strong></div><div class="state-facts">${Object.entries(principles).sort(([a],[b])=>['authority','structure','economy','military'].indexOf(a)-['authority','structure','economy','military'].indexOf(b)).map(([key,value])=>`<p><span>${escape(principleLabels[key]||key)}</span><strong>${escape(value)}</strong></p>`).join('')||'<p class="hint">Принципы государства не заданы.</p>'}</div></div><div data-succession-panel><p class="hint">Загружаю сведения о передаче власти…</p></div></div><div class="state-power-content" data-family-table></div>`;
@@ -1831,7 +1904,7 @@ function renderStateDetails(host,state,tab,provinces,isAdmin,cachedIndicators=nu
   else if(tab==='Рейтинг')detail='<div data-state-ratings><p class="hint">Загружаю рейтинг…</p></div>';
   else if(tab==='Производство')detail='<div data-state-production><p class="hint">Загружаю производство…</p></div>';
   if(!detail)detail=`<div class="empty-page"><span class="badge">В РАЗРАБОТКЕ</span><h2>${escape(tab)}</h2><p>Содержание раздела пока не опубликовано.</p></div>`;
-  host.innerHTML=`<div class="state-menu stack">${isAdmin?'<button id="state-back" type="button">← Все государства</button>':''}${!isAdmin?`<div class="state-heading"><h3>${escape(state.name)}</h3></div>`:''}${isAdmin?`<nav class="state-subtabs" aria-label="Разделы государства">${STATE_SECTIONS.map(name=>`<button type="button" data-state-tab="${escape(name)}" class="${name===tab?'active':''}">${name==='Статистика'?'Обзор':escape(name)}</button>`).join('')}</nav>`:''}<section class="state-detail"><h3>${escape(tab==='Статистика'?'Обзор':tab)}</h3>${detail}</section>${isAdmin?'<button id="state-delete" class="danger-button" type="button">Удалить государство</button>':''}</div>`;
+  host.innerHTML=`<div class="state-menu stack">${isAdmin?'<button id="state-back" type="button">← Все государства</button>':''}${!isAdmin?`<div class="state-heading"><h3>${escape(state.name)}</h3></div>`:''}${isAdmin?`<nav class="state-subtabs" aria-label="Разделы государства">${STATE_SECTIONS.map(name=>`<button type="button" data-state-tab="${escape(name)}" class="${name===tab?'active':''}">${name==='Статистика'?'Обзор':escape(name)}</button>`).join('')}</nav>`:''}<section class="state-detail"><h3>${escape(tab==='Статистика'?'Обзор':tab)}</h3>${detail}</section></div>`;
   if(tab==='Модификаторы')void renderStateModifierTab(host,state,provinces,isAdmin);
   if(tab==='Статистика')void renderTurnLimits(host.querySelector('[data-turn-limits]'),Number(state.id));
   if(tab==='Статистика'){const cityProvince=provinces.find(p=>p.city_limit!=null);const cityTarget=host.querySelector('[data-city-count]');if(cityTarget)cityTarget.textContent=cityProvince?`${Number(cityProvince.city_count||0)} / ${Number(cityProvince.city_limit)}`:'—';}
@@ -1985,41 +2058,13 @@ const spousePanel=[...familyHost.querySelectorAll(':scope > section.application-
       const crimePenalty=(1-data.crime_population_growth_multiplier)*100;
       host.querySelector('[data-crime-population-effect]').textContent=`${crimePenalty>0?'−':''}${crimePenalty.toLocaleString('ru-RU',{maximumFractionDigits:2})}%`;
       host.querySelector('[data-management-overload]').textContent=data.total_development==null?'—':`${Number(data.overload).toLocaleString('ru-RU')} (${data.overload_ratio==null?'нулевой лимит':`${(data.overload_ratio*100).toLocaleString('ru-RU',{maximumFractionDigits:2})}%`})`;
-      const fmtNum=value=>Number(value||0).toLocaleString('ru-RU',{maximumFractionDigits:2});
-      const formulaHost=host.querySelector('[data-state-formulas-body]');
-      if(formulaHost){
-        const limitBase=Number(data.development_limit_base??data.development_limit);
-        const limitModifier=Number(data.development_limit_modifier||0);
-        const blocks=data.stability_blocks||{};
-        formulaHost.innerHTML=`<ul class="state-formula-list">
-          <li><b>Лимит развития</b> = базовая величина ${fmtNum(limitBase)} ${limitModifier?'+ модификаторы '+`${limitModifier>0?'+':'−'}${fmtNum(Math.abs(limitModifier))}`:'без модификаторов'} = <strong>${fmtNum(data.development_limit)}</strong> ур.</li>
-          <li><b>Совокупное развитие</b> = сумма развития всех провинций государства = <strong>${data.total_development==null?'—':fmtNum(data.total_development)}</strong>.</li>
-          <li><b>Нагрузка на управление</b> = max(0, развитие − лимит) = <strong>${fmtNum(data.overload)}</strong>${data.overload_ratio==null?' (нулевой лимит)':` (${(Number(data.overload_ratio)*100).toLocaleString('ru-RU',{maximumFractionDigits:1})}% от лимита)`}.</li>
-          <li><b>Стабильность</b> = (сословия ${pct(Number(blocks.estate||0))} + расы ${pct(Number(blocks.race||0))} + религии ${pct(Number(blocks.religion||0))}) / 3 + модификаторы = <strong>${pct(data.stability)}</strong>.</li>
-          <li><b>Преступность</b> = базовое значение с учётом постоянных модификаторов = <strong>${pct(data.crime)}</strong>.</li>
-          <li><b>Коррупция</b> = базовое значение с учётом постоянных модификаторов = <strong>${pct(data.corruption)}</strong>.</li>
-        </ul><p class="hint">Источники: принципы государства, присутствующие расы и религии, решения судьи, события и баланс ресурсов. Сила и срок каждого эффекта — во вкладке «Модификаторы»; полные правила — в разделе «Правила и механики».</p>`;
-      }
       host.querySelector('[data-indicator-warning]').textContent=[data.population===0?'У государства нет населения; урбанизация 0%.':'',data.missing_development_count?`Не задано развитие провинций: ${data.missing_development_count}. Сумма неполная.`:''].filter(Boolean).join(' ');
       const last=data.last_turn;
-      host.querySelectorAll('.state-condition-list strong').forEach(value=>{
-        value.tabIndex=0;value.setAttribute('role','button');value.title='Показать формулы и источники';
-        const reveal=()=>{const box=host.querySelector('[data-state-formulas]');if(!box)return;box.open=true;box.scrollIntoView({block:'nearest'});};
-        value.onclick=reveal;value.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();reveal();}};
-      });
       const bonus=host.querySelector('[data-corruption-loyalty-bonus]');if(bonus)bonus.textContent=`+${(data.corruption_loyalty_bonus*100).toLocaleString('ru-RU',{maximumFractionDigits:3})} п.п.`;
       if(last?.corruption_change_pp!=null)host.querySelector('[data-corruption-last-change]').textContent=`За последний ход: ${last.corruption_change_pp>0?'+':''}${Number(last.corruption_change_pp).toLocaleString('ru-RU',{maximumFractionDigits:5})} п.п.`;
       if(last?.crime_change_pp!=null)host.querySelector('[data-crime-last-change]').textContent=`За последний ход: ${last.crime_change_pp>0?'+':''}${Number(last.crime_change_pp).toLocaleString('ru-RU')} п.п.`;
-      const input=host.querySelector('[name="development_limit"]');if(input&&(input.dataset.originalValue===undefined||input.value===input.dataset.originalValue)){input.value=data.development_limit_base??data.development_limit;input.dataset.originalValue=input.value;}
-      const limitEffect=host.querySelector('[data-development-limit-effect]');if(limitEffect){const m=Number(data.development_limit_modifier)||0;limitEffect.textContent=`С учётом модификаторов: ${number(data.development_limit)} ур.${m?` (${m>0?'+':'−'}${number(Math.abs(m))})`:''}`;}
     };
     (cachedIndicators?Promise.resolve(cachedIndicators):api(indicatorPath)).then(applyIndicators).catch(error=>{if(overviewRoot?.isConnected&&host.querySelector('.state-detail')===overviewRoot){const warning=host.querySelector('[data-indicator-warning]');if(warning)warning.textContent=`Не удалось загрузить показатели: ${error.message}`;}});
-    host.querySelector('[data-development-limit-form]')?.addEventListener('submit',async event=>{
-      event.preventDefault();const form=event.currentTarget,button=form.querySelector('button'),message=form.querySelector('[role="status"]');
-      button.disabled=true;
-      try{const submitted=form.elements.development_limit.value;await api(indicatorPath,{method:'PATCH',body:JSON.stringify({development_limit:Number(submitted)})});form.elements.development_limit.dataset.originalValue=submitted;applyIndicators(await api(indicatorPath));message.textContent='Сохранено';}
-      catch(error){message.textContent=error.message;}finally{button.disabled=false;}
-    });
     const rulerTarget=host.querySelector('[data-current-ruler]');
     api(`${isAdmin?'admin':'my'}/states/${Number(state.id)}/characters`).then(characters=>{
       if(!rulerTarget?.isConnected)return;
@@ -2113,12 +2158,6 @@ const spousePanel=[...familyHost.querySelectorAll(':scope > section.application-
   if(isAdmin){
     host.querySelector('#state-back').onclick=()=>{if(confirmLeaveEdits())renderStatesContent(host);};
     host.querySelectorAll('[data-state-tab]').forEach(button=>button.onclick=()=>{if(confirmLeaveEdits())renderStatesContent(host,state.id,button.dataset.stateTab);});
-    host.querySelector('#state-delete').onclick=async()=>{
-      if(!confirm(`Удалить государство «${state.name}»? Его провинции станут нейтральными, назначения игрокам удалятся, маркеры останутся без государства.`))return;
-      const button=host.querySelector('#state-delete');button.disabled=true;
-      try{await api(`admin/states/${state.id}`,{method:'DELETE',body:'{}'});stateRows=stateRows.filter(row=>row.id!==state.id);categories=categories.filter(c=>!(c.layer==='states'&&c.id===state.id));renderStatesContent(host);emit('map:refresh');showStatus(`Государство «${state.name}» удалено`,3500);}
-      catch(error){button.disabled=false;showStatus(error.message,5000);}
-    };
   }
 }
 

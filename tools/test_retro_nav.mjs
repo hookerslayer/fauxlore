@@ -12,13 +12,13 @@ const viewerCss = read('viewer.css');
 const shellCss = read('retro-shell.css');
 const build = read('tools/build_supabase_site.py');
 
-// 1. Один порядок разделов: шапка карты — источник, каркас повторяет его.
+// 1. Один порядок разделов: шапка карты — источник, каркас не дублирует свою полосу.
 const headerOrder = [...index.matchAll(/data-top-view="([a-z]+)"/g)].map(match => match[1]);
 assert.deepEqual(headerOrder, ['map', 'wall', 'state', 'rules'], 'Порядок разделов в шапке карты изменился');
-const toolbarLine = ui.split('\n').find(line => line.includes('const items=[') && line.includes("'map'"));
-assert.ok(toolbarLine, 'Не найдена сборка верхней строки ретро-каркаса');
-const toolbarOrder = [...toolbarLine.matchAll(/\['([a-z]+)',/g)].map(match => match[1]).slice(0, 4);
-assert.deepEqual(toolbarOrder, headerOrder, 'Кнопки ретро-каркаса идут в другом порядке, чем в шапке карты');
+assert.ok(!ui.includes('retro-appbar') && !ui.includes('retro-navbar'), 'У ретро-каркаса снова своя верхняя полоса');
+assert.ok(!shellCss.includes('.retro-appbar'), 'Стили отдельной полосы каркаса остались');
+assert.ok(!shellCss.includes('body.retro-shell-on .app-header{display:none}'), 'Шапка снова скрывается в ретро-режиме');
+assert.ok(shellCss.includes('inset:var(--app-header-height) 0 0'), 'Каркас не начинается под общей шапкой');
 
 // 2. Боковое меню: государство, Мастерская или ничего.
 assert.ok(/function retroSidebarMode\(\)/.test(ui), 'Нет выбора режима бокового меню');

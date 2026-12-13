@@ -3,7 +3,7 @@ import {setupWallEditor,renderWallDocument} from './wall-editor.js?v=wall-list-f
 import {wallApi,adminModifiersApi,wallVerdictManyApi} from './supabase-api.js?v=wall-cat-costume-20261202';
 
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const date=value=>new Date(value).toLocaleString('ru-RU');
+const date=value=>{const moment=new Date(value);if(Number.isNaN(moment.getTime()))return '';return `${moment.toLocaleDateString('ru-RU')} ${moment.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}`;};
 const avatar=(source,name)=>source?`<img class="wall-avatar" src="${escape(source)}" alt="">`:`<span class="wall-avatar wall-avatar-fallback">${escape((name||'?')[0])}</span>`;
 const options=(rows,label='name')=>rows.map(row=>`<option value="${Number(row.id)}">${escape(row[label])}</option>`).join('');
 const commentReactionButton=(reaction,count,active)=>`<button type="button" class="wall-comment-reaction${active?' active':''}" data-comment-reaction="${reaction}" aria-label="${reaction==='like'?'Нравится':'Не нравится'}" aria-pressed="${active?'true':'false'}"><span class="wall-thumb wall-thumb-${reaction}" aria-hidden="true"></span><span data-reaction-count>${Number(count)||0}</span></button>`;

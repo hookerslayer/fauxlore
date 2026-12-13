@@ -17,8 +17,8 @@ applyRetroTheme();
 import {loadConsistentProjection,scheduleAutomaticRetry} from './projection-sync.js?v=auto-recovery-20261031';
 import {refreshStateView} from './view-state.js?v=quiet-refresh-20261031';
 import {PRINCIPLES} from './state-principles.js';
-import {renderWall} from './wall.js?v=overview-order-20261213';
-import {renderRules} from './rules.js?v=rules-20261109c';
+import {renderWall} from './wall.js?v=ui-polish4-20261213';
+import {renderRules} from './rules.js?v=rules-20261213';
 import {renderMilitaryPanel,renderMilitaryDiplomacy,renderMilitaryContract,renderMilitaryAdminQueue} from './military-ui.js?v=conquest-20261110fb';
 import {renderLocalEventAdmin} from './local-events.js?v=conquest-20261110f';
 import {makeSortable,filterRows} from './table-tools.js?v=conquest-20261110f';
@@ -838,7 +838,7 @@ async function renderJudgeStatistics(panel){
 // Единственное место удаления государства: Мастерская → Игроки. Подтверждение
 // и последствия те же, что были у кнопки в разделе «Государства».
 function masterDeleteStateButton(state){
-  return `<button type="button" class="danger-button" data-master-delete-state="${Number(state.id)}" data-state-name="${escape(state.name)}" aria-label="Удалить государство «${escape(state.name)}»">Удалить государство</button>`;
+  return `<button type="button" class="master-delete-state" data-master-delete-state="${Number(state.id)}" data-state-name="${escape(state.name)}" aria-label="Удалить государство «${escape(state.name)}»">Удалить государство</button>`;
 }
 async function deleteStateFromMaster(button,refresh){
   const stateId=Number(button.dataset.masterDeleteState),stateName=button.dataset.stateName||'';
@@ -874,7 +874,8 @@ async function renderUnownedStates(panel,refresh){
   try{
     const rows=((await api('admin/states'))||[]).filter(row=>!(row.players||[]).length);
     if(!panel.isConnected)return;
-    panel.innerHTML=`<h3>Государства без игрока</h3><p class="hint">NPC и государства без владельца. Государства игроков удаляются в таблице выше.</p><div class="table-scroll"><table class="state-data-table"><thead><tr><th>Государство</th><th>Тип</th><th>Провинций</th><th>Действие</th></tr></thead><tbody>${rows.map(row=>`<tr><td>${escape(row.name)}</td><td>${row.is_npc?'NPC':'Без владельца'}</td><td>${Number(row.province_count||0).toLocaleString('ru-RU')}</td><td>${masterDeleteStateButton(row)}</td></tr>`).join('')||'<tr><td colspan="4" class="hint">Все государства распределены между игроками.</td></tr>'}</tbody></table></div>`;
+    if(!rows.length){panel.innerHTML='<h3>Государства без игрока</h3><p class="hint">Все государства распределены между игроками.</p>';return;}
+    panel.innerHTML=`<h3>Государства без игрока</h3><p class="hint">NPC и государства без владельца. Государства игроков удаляются в таблице выше.</p><div class="table-scroll"><table class="state-data-table"><thead><tr><th>Государство</th><th>Тип</th><th>Провинций</th><th>Действие</th></tr></thead><tbody>${rows.map(row=>`<tr><td>${escape(row.name)}</td><td>${row.is_npc?'NPC':'Без владельца'}</td><td>${Number(row.province_count||0).toLocaleString('ru-RU')}</td><td>${masterDeleteStateButton(row)}</td></tr>`).join('')}</tbody></table></div>`;
     panel.querySelectorAll('[data-master-delete-state]').forEach(button=>button.onclick=()=>void deleteStateFromMaster(button,refresh));
   }catch(error){if(panel.isConnected)panel.innerHTML=`<h3>Государства без игрока</h3><p class="form-message">${escape(error.message)}</p>`;}
 }
@@ -980,11 +981,10 @@ async function renderRegistrationSettings(host){
 }
 async function renderAdminApplications(host){
   host.innerHTML='<p class="hint">Загружаю анкеты…</p>';
-  try{const rows=await api('admin/applications');if(!host.isConnected)return;host.innerHTML=`<div class="application-review stack"><h3>Анкеты игроков</h3>${rows.length?rows.map(x=>`<article class="application-panel"><h3>${escape(x.state_name)}</h3><p>Автор: ${escape(x.applicant_nickname)} · ${escape(x.applicant_email)}</p><p>${escape(x.ruler_title)} ${escape(x.ruler_name)} · ${x.ruler_gender}, ${x.ruler_age} лет</p><p>${Object.values(x.principles).map(escape).join(' · ')}</p><p>Столица: ${escape(x.capital_name)} · провинция ${x.capital_province_id}</p><p>Территории: ${x.province_ids.map(id=>escape(allProvinces.find(p=>p.id===Number(id))?.name||`ID ${id}`)).join(', ')}</p><img class="application-emblem-preview" src="data:${x.emblem_type};base64,${x.emblem_base64}" alt="Символика"><details><summary>История (${x.history.length} символов)</summary><p>${escape(x.history)}</p></details><textarea data-reason="${x.id}" maxlength="1000" placeholder="Причина отказа" rows="2"></textarea><div class="application-actions"><button class="primary" data-accept="${x.id}">Принять</button><button class="danger-button" data-reject="${x.id}">Отклонить</button></div></article>`).join(''):'<p class="hint">Нет заявок на рассмотрении.</p>'}<button id="application-back">Назад в мастерскую</button></div>`;
+  try{const rows=await api('admin/applications');if(!host.isConnected)return;host.innerHTML=`<div class="application-review stack"><h3>Анкеты игроков</h3>${rows.length?rows.map(x=>`<article class="application-panel"><h3>${escape(x.state_name)}</h3><p>Автор: ${escape(x.applicant_nickname)} · ${escape(x.applicant_email)}</p><p>${escape(x.ruler_title)} ${escape(x.ruler_name)} · ${x.ruler_gender}, ${x.ruler_age} лет</p><p>${Object.values(x.principles).map(escape).join(' · ')}</p><p>Столица: ${escape(x.capital_name)} · провинция ${x.capital_province_id}</p><p>Территории: ${x.province_ids.map(id=>escape(allProvinces.find(p=>p.id===Number(id))?.name||`ID ${id}`)).join(', ')}</p><img class="application-emblem-preview" src="data:${x.emblem_type};base64,${x.emblem_base64}" alt="Символика"><details><summary>История (${x.history.length} символов)</summary><p>${escape(x.history)}</p></details><textarea data-reason="${x.id}" maxlength="1000" placeholder="Причина отказа" rows="2"></textarea><div class="application-actions"><button class="primary" data-accept="${x.id}">Принять</button><button class="danger-button" data-reject="${x.id}">Отклонить</button></div></article>`).join(''):'<p class="hint">Нет заявок на рассмотрении.</p>'}</div>`;
     host.querySelectorAll('[data-accept]').forEach(b=>b.onclick=async()=>{if(!confirm('Принять анкету и создать государство?'))return;b.disabled=true;try{await api(`admin/applications/${b.dataset.accept}`,{method:'PATCH',body:JSON.stringify({status:'Принято'})});emit('map:refresh');showStatus('Государство создано',3000);renderAdminApplications(host);}catch(e){b.disabled=false;showStatus(e.message,5000);}});
     host.querySelectorAll('[data-reject]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await api(`admin/applications/${b.dataset.reject}`,{method:'PATCH',body:JSON.stringify({status:'Отклонено',rejection_reason:host.querySelector(`[data-reason="${b.dataset.reject}"]`).value})});emit('map:refresh');showStatus('Анкета отклонена',2500);renderAdminApplications(host);}catch(e){b.disabled=false;showStatus(e.message,5000);}});
-    host.querySelector('#application-back').onclick=()=>renderMenu('Мастерская');
-  }catch(error){host.innerHTML=`<p class="form-message">${escape(error.message)}</p><button id="application-back">Назад в мастерскую</button>`;host.querySelector('#application-back').onclick=()=>renderMenu('Мастерская');}
+  }catch(error){host.innerHTML=`<p class="form-message">${escape(error.message)}</p>`;}
 }
 function goToNotification(item){
   const provinces=(item?.target_provinces||[]).map(Number).filter(Number.isFinite);
@@ -1010,11 +1010,16 @@ function goToNotification(item){
     const deltaText=(value,unit='')=>value==null?'—':`${value>0?'+':value<0?'−':''}${money(Math.abs(value))}${unit}`;
     const spark=(key,label,unit='')=>{
       const values=history.map(row=>Number(row[key]||0));
-      if(values.length<2)return `<div class="turn-spark"><small>${label}</small><strong>${values.length?values[0].toLocaleString('ru-RU'):'—'}${unit}</strong><span class="hint">мало данных для графика</span></div>`;
+      // Значение карточки — последний снимок хода, а не текущее состояние:
+      // подпись с номером хода убирает путаницу с панелью государства.
+      const lastTurn=Number(history[history.length-1]?.turn);
+      const caption=`${label}${Number.isFinite(lastTurn)?` · снимок хода ${lastTurn}`:''}`;
+      const fmt=value=>Number(value||0).toLocaleString('ru-RU',{maximumFractionDigits:2});
+      if(values.length<2)return `<div class="turn-spark"><small>${caption}</small><strong>${values.length?fmt(values[0]):'—'}${unit}</strong><span class="hint">мало данных для графика</span></div>`;
       const width=140,height=34,min=Math.min(...values),max=Math.max(...values),span=max-min||1;
       const points=values.map((value,index)=>`${(index/(values.length-1)*width).toFixed(1)},${(height-(value-min)/span*height).toFixed(1)}`).join(' ');
       const first=values[0],last=values[values.length-1],change=last-first;
-      return `<div class="turn-spark"><small>${label}</small><svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" aria-hidden="true"><polyline points="${points}" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><strong>${last.toLocaleString('ru-RU')}${unit}</strong><span class="hint">${change>0?'+':change<0?'−':''}${Math.abs(change).toLocaleString('ru-RU')}${unit} за ${values.length} ход.</span></div>`;
+      return `<div class="turn-spark"><small>${caption}</small><svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" aria-hidden="true"><polyline points="${points}" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><strong>${fmt(last)}${unit}</strong><span class="hint">${change>0?'+':change<0?'−':''}${fmt(Math.abs(change))}${unit} за ${values.length} ход.</span></div>`;
     };
     const events=report?.events||{};
     const list=(items,render)=>items.length?`<ul class="turn-report-list">${items.map(render).join('')}</ul>`:'<p class="hint">Событий этого типа нет.</p>';
@@ -1264,7 +1269,7 @@ async function renderStateEconomy(host,stateId,isAdmin,onRefresh=()=>{},cachedIn
     const tradeGoldIn=finance.trade_gold_in,tradeGoldOut=finance.trade_gold_out;
     const upkeep=finance.upkeep,colonyUpkeep=finance.colony_upkeep;
     const zoneIncomeByEstate=tradeProjection.zone_income_by_estate||{},estateBudget=finance.estate_budget;
-    const money=value=>`${roundMoney(value).toLocaleString('ru-RU')} G`,prestige=value=>`${roundMoney(value).toLocaleString('ru-RU')} ОП`;
+    const money=value=>`${roundMoney(value).toLocaleString('ru-RU').replace('-','−')} G`,prestige=value=>`${roundMoney(value).toLocaleString('ru-RU').replace('-','−')} ОП`;
     const treasuryIncomeRows=finance.treasury_income_rows,treasuryExpenseRows=finance.treasury_expense_rows;
     const prestigeIncomeRows=finance.prestige_income_rows,prestigeExpenseRows=finance.prestige_expense_rows;
     const sumRows=rows=>roundMoney(rows.reduce((sum,[,value])=>sum+(Number(value)||0),0));
@@ -1618,10 +1623,10 @@ async function renderTradeDashboard(host,stateId,productionRows=[],stateName='')
       api(`${prefix}/states/${stateId}/trade-zone-share`)
     ]);
     if(!host.isConnected)return;
-    const money=value=>`${Number(value||0).toLocaleString('ru-RU')} G`;
-    const unitPrice=value=>`${Number(value||0).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})} G`;
+    const money=value=>`${Number(value||0).toLocaleString('ru-RU').replace('-','−')} G`;
+    const unitPrice=value=>`${Number(value||0).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2}).replace('-','−')} G`;
     const priceTrend=value=>value==='up'?'<span class="price-trend-up" title="Ожидается рост цены" aria-label="Ожидается рост цены">↑</span>':value==='down'?'<span class="price-trend-down" title="Ожидается снижение цены" aria-label="Ожидается снижение цены">↓</span>':'<span class="price-trend-stable" title="Цена почти не изменится" aria-label="Цена почти не изменится">→</span>';
-    const qty=value=>Number(value||0).toLocaleString('ru-RU',{maximumFractionDigits:2});
+    const qty=value=>Number(value||0).toLocaleString('ru-RU',{maximumFractionDigits:2}).replace('-','−');
     const table=(headers,rows,empty)=>rows.length?`<div class="table-scroll"><table class="state-data-table"><thead><tr>${headers.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`:`<p class="hint">${empty}</p>`;
     const currentByResource=new Map((overview.current_resources||[]).map(row=>[row.resource_name,row]));
     const displayResources=(projection.resources||[]).map(row=>{
@@ -1645,11 +1650,11 @@ async function renderTradeDashboard(host,stateId,productionRows=[],stateName='')
     const zonePanels=visibleZones.map(zone=>{
       const resourceRows=(zone.resources||[]).map(r=>{const balance=Number(r.local_supply||0)-Number(r.demand||0);return `<tr><td>${escape(r.resource_name)}</td><td>${qty(r.local_supply)}</td><td>${qty(r.demand)}</td><td class="${balance>0?'balance-positive':balance<0?'balance-negative':''}">${qty(balance)}</td><td>${unitPrice(r.dynamic_price)}</td><td>${priceTrend(r.price_trend)}</td><td>${money(r.local_turnover)}</td></tr>`;});
       const participants=(zone.participants||[]).map(p=>`<tr><td>${escape(p.state_name)}</td><td>${qty(p.influence)}</td><td>${(Number(p.share||0)*100).toLocaleString('ru-RU',{maximumFractionDigits:1})}%</td><td>${p.local_income==null?'—':money(p.local_income)}</td><td><strong>${p.local_income==null?'—':money(p.local_income)}</strong></td></tr>`);
-      return `<section data-trade-view="zone-${Number(zone.id)}" hidden><h4>${escape(zone.name)}</h4><p class="hint">Прогноз следующего хода по провинциям, контролируемым государствами. Баланс = выпуск − потребление. Доход участника = оборот зоны × его доля торгового влияния.</p>${table(['Ресурс','Местное производство','Потребление','Баланс','Цена зоны','Тенденция','Оборот'],resourceRows,'У контролируемых провинций зоны пока нет ресурсных показателей.')}${table(['Государство','Влияние','Доля дохода','Прибыль зоны','Всего прибыль'],participants,'Государств с торговым влиянием в зоне пока нет.')}</section>`;
+      return `<section data-trade-view="zone-${Number(zone.id)}" hidden><h4>${escape(zone.name)}</h4><p class="hint">Прогноз следующего хода по провинциям, контролируемым государствами. Баланс = выпуск − потребление. Доход участника = оборот зоны × его доля торгового влияния.</p>${table(['Ресурс','Местное производство','Потребление','Баланс','Цена зоны','<span title="Ожидается рост или снижение динамической цены за ход">Тенденция</span>','Оборот'],resourceRows,'У контролируемых провинций зоны пока нет ресурсных показателей.')}${table(['Государство','Влияние','Доля дохода','Прибыль зоны','Всего прибыль'],participants,'Государств с торговым влиянием в зоне пока нет.')}</section>`;
     }).join('');
     host.innerHTML=`<div class="trade-dashboard"><div class="trade-subtabs" role="tablist" aria-label="Разделы торговли"><button type="button" role="tab" data-trade-panel="internal" aria-selected="true">Внутренняя торговля</button>${zoneTabs}</div>
       <section data-trade-view="internal"><div class="trade-top-cards"><form class="application-panel trade-duty-form"><h4>Внутренняя пошлина</h4><label class="field"><span>Ставка, % · ${Number(duty.cost)} ОП за изменение</span><input name="rate" type="number" min="0" max="30" step="0.5" value="${Number(duty.rate)}" ${duty.changed_this_turn?'disabled':''}></label><p class="hint">Доход Казны = обеспеченное внутреннее потребление × динамическая цена × ставка. Влияние на лояльность горожан: ${Number(duty.loyalty_change_pp||0).toLocaleString('ru-RU')} п.п. за ход.</p><button type="submit" ${duty.changed_this_turn?'disabled':''}>Сохранить ставку</button></form></div>
-      <h4>Ресурсы и внутренняя торговля</h4><p class="hint">Показывается текущий прогноз: производство и потребление, поставки по действующим договорам; доля излишка, остающаяся внутри государства, задаётся ползунком. Баланс до рынка = производство − потребление; «Доступно для договора» — остаток после собственного потребления и уже принятых договоров, до автоэкспорта в зону. Постоянные модификаторы дефицита/профицита определяются по текущему прогнозу.</p><div data-trade-resources-block><label class="table-filter"><input type="checkbox" data-trade-deficit> Только дефицит</label>${table(['Ресурс','Производство','Потребление','Баланс до рынка','Доступно для договора','Остаётся, %','Базовая цена','Динамическая цена','Тенденция','Импорт: договор / зоны','Экспорт: договор / зоны','Прибыль'],resourceRows,'Ресурсов пока нет.')}</div>
+      <h4>Ресурсы и внутренняя торговля</h4><p class="hint">Показывается текущий прогноз: производство и потребление, поставки по действующим договорам; доля излишка, остающаяся внутри государства, задаётся ползунком. Баланс до рынка = производство − потребление; «Доступно для договора» — остаток после собственного потребления и уже принятых договоров, до автоэкспорта в зону. Постоянные модификаторы дефицита/профицита определяются по текущему прогнозу.</p><div data-trade-resources-block><label class="table-filter"><input type="checkbox" data-trade-deficit> Только дефицит</label>${table(['Ресурс','Производство','Потребление','Баланс до рынка','Доступно для договора','Остаётся, %','Базовая цена','Динамическая цена','<span title="Ожидается рост или снижение динамической цены за ход">Тенденция</span>','Импорт: договор / зоны','Экспорт: договор / зоны','Прибыль'],resourceRows,'Ресурсов пока нет.')}</div>
       <h4>Торговые договоры</h4>${table(['Стороны','Статус','Условия отправителя','Условия получателя','Маршрут'],agreementRows,'Торговых договоров пока нет.')}
       <h4>Пошлины транзитёра по маршрутам</h4>${table(['Договор и маршрут','Стороны','Статус','Ставка, %'],(transit.routes||[]).map(route=>`<tr><td>${tradeRouteNames(route.route_province_ids||[])}</td><td>${escape(route.from_state)} → ${escape(route.to_state)}</td><td>${escape(route.status==='accepted'?'Действует':'Ожидает ответа')}</td><td><form class="route-toll-form" data-agreement-id="${Number(route.agreement_id)}"><input name="rate" type="number" min="0" max="100" step="0.01" value="${Number(route.rate)}" aria-label="Ставка пошлины по маршруту"><button type="submit">Сохранить</button></form></td></tr>`),'Нет чужих договоров, проходящих через ваши провинции.')}${table(['Ход','Стороны','Ресурс / G','Отправлено','Полученная пошлина'],transitRows,'Через ваши территории ещё не проходили договорные поставки.')}</section>
       ${zonePanels}</div>`;
@@ -1893,7 +1898,7 @@ function renderStateDetails(host,state,tab,provinces,isAdmin,cachedIndicators=nu
     detail=`<div class="state-identity"><div class="state-emblem-frame"><div class="state-emblem-placeholder" data-emblem-placeholder>Символика<br>не загружена</div><img class="state-emblem-image" data-state-emblem alt="Символика государства" hidden>${isAdmin?`<button type="button" class="state-emblem-edit" data-emblem-toggle aria-label="Редактировать символику" title="Редактировать символику"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16.5V20h3.5L18 6 4 16.5Z"/><path d="m12.5 8 3.5 3.5M14 4l2-2 6 6-2 2"/></svg></button><div class="state-emblem-menu" data-emblem-menu hidden><button type="button" data-emblem-change>Загрузить / сменить</button><button type="button" class="danger-button" data-emblem-delete hidden>Удалить символику</button></div><input type="file" data-emblem-file accept="image/jpeg,image/png,image/webp" hidden>`:''}</div><div class="state-identity-facts"><div><small>Текущий правитель</small><strong data-current-ruler>Загружаю…</strong><small>Форма правления</small><strong>${escape(state.form_name||'Не задана')}</strong></div><div><small>Официальная раса</small><strong>${escape(state.official_race||'—')}</strong><small>Официальная религия</small><strong>${escape(state.official_religion||'—')}</strong></div></div></div><div data-turn-limits class="state-turn-limits"><p class="hint">Загружаю лимиты хода…</p></div><div class="state-dashboard-top"><section class="state-dashboard-card"><h4>Состояние государства</h4><div class="state-condition-list"><div><small>Лимит развития</small><strong data-indicator="development_limit">…</strong></div><div><small>Совокупное развитие</small><strong data-indicator="total_development">…</strong></div><div><small>Города</small><strong data-city-count>…</strong></div><div><small>Нагрузка на управление</small><strong data-management-overload>…</strong></div><div><small>Стабильность государства</small><strong data-state-stability>—</strong></div><div><small>Эффективность налогообложения</small><strong data-effective-tax-efficiency>—</strong></div><div class="state-condition-percent"><small>Коррупция</small><strong data-indicator-percent="corruption">…</strong><small data-corruption-last-change></small></div><div class="state-condition-percent"><small>Преступность</small><strong data-indicator-percent="crime">…</strong><small data-crime-last-change></small></div></div><p class="hint" data-indicator-warning></p></section><section class="state-dashboard-card"><h4>Население</h4><div class="table-scroll"><table class="state-data-table state-population-table"><thead><tr><th>Показатель</th><th>Численность</th></tr></thead><tbody><tr><td>Городское</td><td><span data-indicator="urban_population">…</span></td></tr><tr><td>Сельское</td><td><span data-indicator="rural_population">…</span></td></tr><tr><td>Общее</td><td data-indicator="population">…</td></tr><tr><td>Урбанизация</td><td data-indicator-percent="urbanization">…</td></tr><tr><td>Влияние на прирост (порог <span data-urbanization-threshold>15</span>%)</td><td data-urbanization-effect>…</td></tr><tr><td>Влияние преступности на прирост</td><td data-crime-population-effect>…</td></tr><tr><td>Расчётный прирост</td><td data-indicator="population_growth">…</td></tr></tbody></table></div></section></div><div class="state-dashboard-finances" data-state-finances><section class="state-dashboard-card"><h4>Казна</h4><div class="hint">Загружаю…</div></section><section class="state-dashboard-card"><h4>Престиж</h4><div class="hint">Загружаю…</div></section></div><h4>Сословия</h4>${estatesTable}${groupTable('Расы',groupStats('races',state.official_race),'race')}${groupTable('Религии',groupStats('religions',state.official_religion),'religion')}<p class="hint">Вес сословия учитывает его долю населения в каждой провинции; оккупант получает 50% веса. Влияние считается по четырём сословиям. Лояльность учитывает влияние, амбиции статуса и отклонение налоговой нагрузки от базовой. </p><p class="hint">Налоговая ставка сословия: 3 ОП за изменённую ставку. Статус расы или религии: 10 ОП за изменённую группу. Ставки и статусы меняются не чаще раза за ход; администратору бесплатно.</p><div class="inline-actions"><button type="button" class="primary" data-tax-save-all disabled>Сохранить</button><span class="hint" data-tax-cost></span></div><p class="form-message" data-tax-save-message role="status"></p>`;
   }
   if(tab==='Экономика')detail='<div data-state-economy><p class="hint">Загружаю финансовые показатели…</p></div>';
-  else if(tab==='Власть и династия')detail=`<div class="state-power-grid ${isAdmin?'admin':''}"><div class="state-power-overview"><div class="government-card"><small>Форма правления</small><strong>${escape(state.form_name||'Не задана')}</strong></div><div class="state-facts">${Object.entries(principles).sort(([a],[b])=>['authority','structure','economy','military'].indexOf(a)-['authority','structure','economy','military'].indexOf(b)).map(([key,value])=>`<p><span>${escape(principleLabels[key]||key)}</span><strong>${escape(value)}</strong></p>`).join('')||'<p class="hint">Принципы государства не заданы.</p>'}</div></div><div data-succession-panel><p class="hint">Загружаю сведения о передаче власти…</p></div></div><div class="state-power-content" data-family-table></div>`;
+  else if(tab==='Власть и династия')detail=`<div class="state-power-grid ${isAdmin?'admin':''}"><div class="state-power-overview"><div class="government-card"><small>Форма правления</small><strong>${escape(state.form_name||'Не задана')}</strong></div><div class="state-principles-grid">${Object.entries(principles).sort(([a],[b])=>['authority','structure','economy','military'].indexOf(a)-['authority','structure','economy','military'].indexOf(b)).map(([key,value])=>`<p><span>${escape(principleLabels[key]||key)}</span><strong>${escape(value)}</strong></p>`).join('')||'<p class="hint">Принципы государства не заданы.</p>'}</div></div><div data-succession-panel><p class="hint">Загружаю сведения о передаче власти…</p></div></div><div class="state-power-content" data-family-table><p class="hint">Загружаю правителя, семью и браки…</p></div>`;
   else if(tab==='Провинции')detail=`<p class="hint">Территорий государства: ${Number(state.province_count??ownedProvinces.length).toLocaleString('ru-RU')}; оккупировано у других государств: ${provinces.filter(p=>p.occupation===state.name&&p.layers?.states?.name!==state.name).length}. Рекрутский прирост — пополнение за ход, лимит — вместимость набора. Оккупант получает 50% экономических показателей провинции. Нажмите заголовок, чтобы отсортировать таблицу.</p><div class="table-scroll provinces-table-scroll"><table class="state-data-table provinces-data-table"><thead><tr>${['Название провинции','ID','Раса','Религия','Тип пров.','Торговый статус','Ресурсы','Население','Рост населения','Ценность','КМ, %','Налоги','Торг. влияние','Производство, G','Прирост рекр.','Лимит рекр.','Ассимиляция расы','Ассимиляция религии','Развитие, ур.','Рост развития, ур./ход'].map((label,index)=>`<th><button type="button" class="province-sort-button" data-sort-column="${index}" aria-label="Сортировать по столбцу ${label}">${label}<span aria-hidden="true"> ↕</span></button></th>`).join('')}</tr></thead><tbody>${provinces.length?provinces.map(p=>{const economy={populationGrowth:null,taxes:null,tradeInfluence:null,production:null,recruitGrowth:null,recruitLimit:null},value=null,occupied=p.occupation===state.name&&p.layers?.states?.name!==state.name;return `<tr class="${occupied?'occupied-province-row':''}"><td>${escape(p.name||'—')}${occupied?' · Оккупирована':''}</td><td>${p.id}</td><td>${escape(p.layers?.races?.name||'—')}</td><td>${escape(p.layers?.religions?.name||'—')}</td><td>${escape(p.province_class||p.province_type||'—')}</td><td>${escape(p.trade_status||'Отсутствует')}</td><td>${(p.slots||[]).some(Boolean)?p.slots.slice(0,3).map((name,index)=>name?`${index+1}. ${escape(name)}`:null).filter(Boolean).join(' · '):'—'}</td><td>${Number(p.population||0).toLocaleString('ru-RU')}</td><td>${economy.populationGrowth===null?'—':economy.populationGrowth.toLocaleString('ru-RU')}</td><td>${value===null?'—':value.toLocaleString('ru-RU')}</td><td>${Number(p.control??100).toLocaleString('ru-RU')}%</td><td>${economy.taxes===null?'—':economy.taxes.toLocaleString('ru-RU')}</td><td>${economy.tradeInfluence===null?'—':economy.tradeInfluence.toLocaleString('ru-RU')}</td><td>${economy.production===null?'—':economy.production.toLocaleString('ru-RU')}</td><td>${economy.recruitGrowth===null?'—':economy.recruitGrowth.toLocaleString('ru-RU')}</td><td>${economy.recruitLimit===null?'—':economy.recruitLimit.toLocaleString('ru-RU')}</td><td>${Number(p.race_assimilation_turns)>0?`${Number(p.race_assimilation_turns)} ход.`:'—'}</td><td>${Number(p.religion_assimilation_turns)>0?`${Number(p.religion_assimilation_turns)} ход.`:'—'}</td><td>${p.development==null?'—':Number(p.development).toLocaleString('ru-RU')}</td><td data-development-growth>—</td></tr>`}).join(''):'<tr><td colspan="20" class="hint">У государства пока нет провинций.</td></tr>'}</tbody></table></div>`;
   else if(tab==='Экономика')detail=`<div data-state-economy><p class="hint">Загружаю финансовые показатели…</p></div>`;
   else if(tab==='Дипломатия')detail=`<div data-state-diplomacy><p class="hint">Загружаю дипломатические предложения…</p></div>`;
@@ -1946,7 +1951,9 @@ function renderStateDetails(host,state,tab,provinces,isAdmin,cachedIndicators=nu
         const actions=document.createElement('div');actions.className='inline-actions province-name-actions';actions.innerHTML='<button type="button" data-province-name-save disabled>Сохранить названия</button><p class="form-message" data-province-name-message role="status"></p>';
         scroll.after(actions);
         const inputs=[...table.querySelectorAll('[data-province-name]')],save=actions.querySelector('[data-province-name-save]');
-        const refreshSave=()=>{save.disabled=!inputs.some(input=>input.value.trim()!==input.dataset.originalValue);};
+        // Кнопка сохранения появляется только когда есть изменённые названия.
+        const refreshSave=()=>{const changed=inputs.some(input=>input.value.trim()!==input.dataset.originalValue);save.disabled=!changed;save.hidden=!changed;};
+        refreshSave();
         inputs.forEach(input=>input.addEventListener('input',refreshSave));
         save.onclick=async()=>{
           const changed=inputs.filter(input=>input.value.trim()!==input.dataset.originalValue);
@@ -2268,9 +2275,8 @@ function ensureRetroShell(){
   if($('retro-shell'))return;
   const shell=document.createElement('div');
   shell.id='retro-shell';shell.hidden=true;
-  shell.innerHTML=`<div class="retro-appbar"><span class="retro-brand">Fauxlore</span><div class="retro-navbar" id="retro-navbar"></div><div class="retro-appbar-right"><time id="retro-clock"></time></div></div><div class="retro-body"><aside class="retro-sidebar" id="retro-sidebar"></aside><main class="retro-main" id="retro-main"></main></div>`;
+  shell.innerHTML='<div class="retro-body"><aside class="retro-sidebar" id="retro-sidebar"></aside><main class="retro-main" id="retro-main"></main></div>';
   document.body.append(shell);
-  shell.querySelectorAll('[data-retro-action]').forEach(button=>button.onclick=()=>retroNav(button.dataset.retroAction));
 }
 function retroNav(action){
   if(action==='reload'){location.reload();return;}
@@ -2281,14 +2287,6 @@ function retroNav(action){
   if(action==='master'){renderMenu('Мастерская');return;}
   if(action==='history'){openChangelog();return;}
   if(STATE_SECTIONS.includes(action)){renderMenu(action);return;}
-}
-function buildRetroToolbar(){
-  const host=$('retro-navbar');if(!host)return;
-  // Порядок разделов совпадает с шапкой карты: Карта · Стена · Государство · Правила.
-  const items=[['map','Карта'],['wall','Стена'],['state','Государство'],['rules','Правила'],'sep',['history','История']];
-  if(user?.role==='admin')items.push(['master','Мастерская']);
-  host.innerHTML=items.map(item=>item==='sep'?'<span class="retro-tool-sep"></span>':`<button type="button" data-retro-action="${item[0]}"><i class="retro-tool-ico"></i><span>${escape(item[1])}</span></button>`).join('');
-  host.querySelectorAll('[data-retro-action]').forEach(button=>button.onclick=()=>retroNav(button.dataset.retroAction));
 }
 async function loadRetroShellStates(){
   if(!user||user.role!=='admin')return;
@@ -2332,12 +2330,6 @@ function buildRetroSidebar(){
   void loadRetroShellStates();
 }
 function updateRetroShellChrome(){
-  const view=document.body.dataset.view;
-  document.querySelectorAll('#retro-navbar [data-retro-action]').forEach(button=>{
-    const action=button.dataset.retroAction;
-    const active=action===view||(action==='state'&&view==='state')||(action==='rules'&&view==='rules')||(action==='wall'&&view==='wall');
-    button.classList.toggle('active',active);
-  });
   document.querySelectorAll('#retro-sidebar [data-retro-nav]').forEach(button=>{
     button.classList.toggle('active',button.dataset.retroNav===activeMenuSection);
   });
@@ -2346,8 +2338,6 @@ function updateRetroShellChrome(){
     button.classList.toggle('active',active);
     if(active)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');
   });
-  const clock=$('retro-clock');
-  if(clock)clock.textContent=$('calendar-label')?.textContent||'';
 }
 function syncRetroShell(){
   ensureRetroShell();
@@ -2361,7 +2351,7 @@ function syncRetroShell(){
   }
   if(page.parentElement!==main)main.append(page);
   shell.hidden=false;document.body.classList.add('retro-shell-on');
-  buildRetroToolbar();buildRetroSidebar();updateRetroShellChrome();
+  buildRetroSidebar();updateRetroShellChrome();
 }
 
 export function initUI(notify){

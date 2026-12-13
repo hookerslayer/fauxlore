@@ -227,6 +227,10 @@ dialog.menu-dialog .placeholder{align-content:start;overflow-y:auto;overscroll-b
 .state-detail .inline-actions{display:flex;gap:8px;flex-wrap:wrap}
 .state-detail .tax-rate-inline{width:96px;min-height:30px;padding:4px 7px;font-size:11px}
 .state-detail [data-province-name]{width:150px;max-width:100%;min-height:30px;padding:4px 7px;font-size:11px}
+/* Имя провинции — текст, рамка появляется при наведении и фокусе. */
+.state-detail input[data-province-name]{background:transparent;border-color:transparent}
+.state-detail input[data-province-name]:hover{border-color:var(--ui-border)}
+.state-detail input[data-province-name]:focus{background:var(--ui-bg);border-color:var(--ui-accent)}
 .trade-distance-card small,.trade-distance-card span{color:var(--ui-muted)}
 .trade-distance-card strong{color:var(--ui-accent);font-size:16px}
 .trade-agreement-form{max-width:100%}
@@ -245,6 +249,11 @@ dialog.menu-dialog .placeholder{align-content:start;overflow-y:auto;overscroll-b
 .trade-agreement-form>[type=submit]{justify-self:start}
 @media(max-width:620px){.trade-offer-grid{grid-template-columns:1fr}.trade-good-row{grid-template-columns:minmax(0,1fr) minmax(82px,.65fr) 28px}.trade-good-row small{grid-column:1/3}.trade-good-row [data-trade-remove]{grid-column:3;grid-row:1/3}}
 .state-detail,.state-facts{display:grid;gap:6px}
+/* Принципы государства — компактная сетка 2×2 вместо четырёх строк на всю ширину. */
+.state-principles-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:8px}
+.state-principles-grid p{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin:0;padding:6px 8px;border:1px solid var(--ui-border);border-radius:4px;background:var(--ui-bg)}
+.state-principles-grid span{color:var(--ui-muted);font-size:11px}
+@media(max-width:767px){.state-principles-grid{grid-template-columns:1fr}}
 .state-detail{padding:8px;border:1px solid var(--ui-border);border-radius:var(--ui-radius)}
 .state-identity{display:grid;grid-template-columns:180px minmax(0,1fr);gap:18px;align-items:center;margin-bottom:8px;padding:10px;border:1px solid var(--ui-border);border-radius:var(--ui-radius);background:#ffffff06}
 .state-emblem-frame{position:relative;width:180px;aspect-ratio:3/2;overflow:visible;border:1px solid var(--ui-border);border-radius:6px;background:#111719}
@@ -329,13 +338,21 @@ dialog.menu-dialog .placeholder{align-content:start;overflow-y:auto;overscroll-b
 .price-trend-up{color:#83d39a;font-weight:750}.price-trend-down{color:#f08b83;font-weight:750}.price-trend-stable{color:var(--ui-muted)}
 .province-sort-button{display:inline-flex;align-items:center;gap:2px;min-height:0;padding:0;border:0;border-radius:0;background:transparent;color:inherit;font:inherit;text-align:left;white-space:inherit;cursor:pointer}
 .province-sort-button:hover{color:var(--ui-accent);background:transparent;border-color:transparent}
-.province-sort-button span{color:var(--ui-muted);font-size:.9em}
+.province-sort-button span{color:var(--ui-muted);font-size:.9em;opacity:0}
+.province-sort-button:hover span,
+th[aria-sort="ascending"] .province-sort-button span,
+th[aria-sort="descending"] .province-sort-button span{opacity:1}
 .provinces-data-table{min-width:1500px;font-size:13px;table-layout:auto}
 .provinces-data-table th,.provinces-data-table td{padding:4px 5px}
 .provinces-data-table th,.provinces-data-table td{white-space:normal;overflow-wrap:normal;word-break:normal;hyphens:none}
 @media(min-width:1700px){.provinces-data-table{min-width:0;font-size:12px}.provinces-data-table th,.provinces-data-table td{padding:4px 5px}}
 .danger-button{color:#f0a092;border-color:#8e493e}
+/* Удаление государства в таблице игроков: спокойная текстовая кнопка, красный — только при наведении. */
+.master-delete-state{width:auto;min-height:0;padding:1px 6px;border-color:transparent;background:transparent;color:var(--ui-muted);font-size:12px}
+.master-delete-state:hover:not(:disabled){border-color:#8e493e;background:transparent;color:#f0a092}
 .application-panel{display:grid;gap:8px;padding:10px;border:1px solid var(--ui-border);border-radius:var(--ui-radius);background:var(--ui-bg)}
+/* Кнопка в панели по размеру текста, а не во всю ширину сетки. */
+.application-panel>button,.application-panel form.stack>button,.application-panel .stack>button{width:fit-content;max-width:100%;justify-self:start;align-self:start}
 .application-panel>h4{margin:0}
 .modifier-table{min-width:920px}
 .modifier-table th,.modifier-table td{white-space:nowrap}
@@ -666,7 +683,7 @@ dialog.military-formation-dialog .modal-shell{height:auto;max-height:calc(100dvh
 .diplomacy-page{gap:12px}.diplomacy-tabs{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--ui-border);padding-bottom:8px}.diplomacy-tabs button{width:auto;min-height:36px;padding:7px 12px}.diplomacy-tabs button.active{border-color:var(--ui-accent);color:var(--ui-accent);background:var(--ui-accent-soft)}.diplomacy-state-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(310px,100%),1fr));gap:8px}.diplomacy-state-row{display:grid;grid-template-columns:36px minmax(0,1fr) auto;align-items:center;gap:10px;text-align:left;min-width:0;padding:9px 10px;background:rgba(5,8,9,.55)}.diplomacy-state-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.diplomacy-flag{display:inline-block;width:34px;height:23px;flex:none;border:1px solid var(--ui-border);border-radius:3px;background-color:var(--state-color,#687064);background-image:linear-gradient(135deg,transparent 45%,#ffffff44 46%,#ffffff44 54%,transparent 55%);background-position:center;background-size:cover}.diplomacy-flag.has-emblem{background-image:none;background-position:center;background-size:cover}.diplomacy-flag.large{width:54px;height:38px;border-radius:5px}.diplomacy-country-summary{display:flex;align-items:center;gap:12px}.diplomacy-country-summary>div{display:grid;gap:6px}.diplomacy-actions{display:flex;gap:8px;flex-wrap:wrap}.diplomacy-actions button{width:auto}.diplomacy-proposal-card>header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0;border:0}.diplomacy-participants{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}.diplomacy-participants span{padding:4px 7px;border:1px solid var(--ui-border);border-radius:5px;font-size:12px;color:var(--ui-text-secondary)}.diplomacy-participant-picker{display:flex;flex-wrap:wrap;gap:8px;border:1px solid var(--ui-border);border-radius:var(--ui-radius);padding:10px}.diplomacy-participant-picker legend{padding:0 4px;color:var(--ui-text-secondary);font-size:12px}.diplomacy-participant-picker label{display:flex;align-items:center;gap:6px;padding:5px 8px;border:1px solid var(--ui-border-subtle);border-radius:5px}dialog.diplomacy-dialog{width:min(560px,calc(100vw - 24px));height:auto;max-height:calc(100dvh - 40px);margin:auto;overflow:hidden}dialog.diplomacy-dialog .modal-shell{height:auto;max-height:calc(100dvh - 40px)}dialog.diplomacy-dialog .diplomacy-modal-content{padding:14px;overflow:auto;display:grid;gap:12px}dialog.diplomacy-dialog .application-panel{margin:0}.diplomacy-modal-content ul{padding-left:20px;margin:0;display:grid;gap:7px}.diplomacy-military{margin-top:4px}.selection-relations{display:grid;gap:5px;padding:0 12px 8px}.selection-state-link{display:flex;align-items:center;gap:7px;min-width:0}.selection-state-link .diplomacy-flag{width:25px;height:17px}.selection-state-link button{width:auto;min-height:26px;padding:3px 6px;border-color:transparent;background:transparent;color:var(--ui-accent);text-align:left;white-space:normal}.selection-state-link button:hover{text-decoration:underline}.selection-relations:empty{display:none}
 @media(max-width:767px){.diplomacy-state-list{grid-template-columns:1fr}.diplomacy-state-row{min-height:44px}dialog.diplomacy-dialog{width:calc(100vw - 24px);max-height:calc(100dvh - 24px)}dialog.diplomacy-dialog .modal-shell{height:auto;max-height:calc(100dvh - 24px)}}
 @media(max-width:767px){dialog.diplomacy-dialog{height:auto}}
-.diplomacy-state-list{grid-template-columns:minmax(0,1fr);gap:6px}.diplomacy-state-list .diplomacy-state-row{width:min(100%,560px);min-height:42px}.diplomacy-contract-table{min-width:460px}.diplomacy-contract-table th,.diplomacy-contract-table td{padding:7px 9px}.diplomacy-contract-table th:first-child{width:42%}.diplomacy-contract-table th:nth-child(2){width:34%}.diplomacy-contract-table th:last-child{width:24%}
+.diplomacy-state-list{grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:6px}.diplomacy-state-list .diplomacy-state-row{width:100%;min-height:42px}.diplomacy-contract-table{min-width:460px}.diplomacy-contract-table th,.diplomacy-contract-table td{padding:7px 9px}.diplomacy-contract-table th:first-child{width:42%}.diplomacy-contract-table th:nth-child(2){width:34%}.diplomacy-contract-table th:last-child{width:24%}
 
 .military-legend{display:grid;gap:8px;margin:8px 0}.military-legend>div{display:flex;align-items:center;gap:9px}.military-token{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border:1px solid #9aa28e;border-radius:50%;background:#fff;color:#111;font-style:normal}.military-token img{width:16px;height:16px;object-fit:contain;filter:invert(1)}.military-map-popover{position:fixed;z-index:1200;width:min(320px,calc(100vw - 20px));max-height:min(70vh,480px);overflow:auto;padding:0}.military-map-popover>header{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-bottom:1px solid var(--ui-border)}.military-map-popover>header h2{margin:0;font-size:15px}.military-map-popover-content{display:grid;gap:8px;padding:12px}.military-map-popover-content p{margin:0}.military-map-owner{display:flex;align-items:center;gap:8px}.military-map-owner .legend-swatch{width:12px;height:12px;border-radius:50%;flex:none}.military-map-popover-content ul{display:grid;gap:4px;margin:0;padding-left:20px}.military-map-total{padding-top:7px;border-top:1px solid var(--ui-border);font-weight:700}.province-garrison-summary{margin-top:8px;padding:8px;border:1px solid var(--ui-border);border-radius:var(--ui-radius);background:#0003}.province-garrison-summary h3{margin:0 0 5px;font-size:12px;color:var(--ui-text)}.province-garrison-summary p{margin:3px 0}.province-garrison-summary ul{display:grid;gap:2px;margin:4px 0;padding-left:18px}.province-garrison-total{padding-top:5px;border-top:1px solid #ffffff12;font-weight:650;color:var(--ui-text)}
 
@@ -966,8 +983,13 @@ dialog.military-formation-dialog .modal-shell{height:auto;max-height:calc(100dvh
 }
 .province-upgrade-button{margin:10px 0 0;padding:8px 12px;border:1px solid #7f9b6a;border-radius:6px;background:#26301f;color:#e8e4d8;cursor:pointer;font:inherit}
 .province-upgrade-button:disabled{opacity:.55;cursor:default}
-.trade-share-cell{min-width:158px;vertical-align:middle}
-.trade-share-cell input[type=range]{width:100px;max-width:42vw;vertical-align:middle;accent-color:#d6bf72}
+.trade-share-cell{min-width:150px;vertical-align:middle;white-space:nowrap}
+/* Доля ресурса: тонкая полоса и маленький квадратный ползунок вместо тяжёлого стандартного. */
+.trade-share-cell input[type=range]{-webkit-appearance:none;appearance:none;width:84px;height:14px;margin:0 4px 0 0;background:transparent;vertical-align:middle;cursor:pointer}
+.trade-share-cell input[type=range]::-webkit-slider-runnable-track{height:3px;background:#504945;border:0}
+.trade-share-cell input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:9px;height:13px;margin-top:-5px;background:#fabd2f;border:1px solid #1d2021;border-radius:0}
+.trade-share-cell input[type=range]::-moz-range-track{height:3px;background:#504945;border:0}
+.trade-share-cell input[type=range]::-moz-range-thumb{width:9px;height:13px;background:#fabd2f;border:1px solid #1d2021;border-radius:0}
 .trade-share-cell output{display:inline-block;min-width:38px;margin-left:6px;color:#d6bf72;font-variant-numeric:tabular-nums}
 @media(max-width:760px){.trade-share-cell{min-width:180px}.trade-share-cell input[type=range]{width:120px;max-width:46vw}}
 .neutral-fortress-admin{display:grid;gap:9px;margin-top:12px;padding-top:12px;border-top:1px solid #ffffff24}

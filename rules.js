@@ -60,9 +60,6 @@ function rememberChapter(key) {
 
 export async function renderRules(host) {
   host.innerHTML = `<section class="rules-reader">
-    <header class="rules-reader-header">
-      <div><h2>Материалы проекта</h2><p>Действующие правила Fauxlore</p></div>
-    </header>
     <div class="rules-reader-layout">
       <nav class="rules-reader-nav" aria-label="Главы правил"></nav>
       <label class="rules-reader-picker"><span>Раздел правил</span><select aria-label="Раздел правил"></select></label>

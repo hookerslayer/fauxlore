@@ -9655,6 +9655,10 @@ $$;
 -- Name: state_development_growth_rows(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
+--
+-- Name: state_development_growth_rows(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
 CREATE FUNCTION fauxlore.state_development_growth_rows(target_state integer)
  RETURNS TABLE(province_id integer, development integer, development_fraction numeric, growth numeric)
  LANGUAGE sql
@@ -9697,27 +9701,37 @@ with mods as (
   where p.kind = 'land'
 ), calc as (
   select o.*,
-    fauxlore.state_permanent_modifier_total_ctx(
+    fauxlore.state_permanent_modifier_total_ctx_source(
       target_state,
       array['development','urban_development','regional_development','forest_development','livestock_development',
         'metal_development','precious_development','ephemera_development'],
-      o.id,
-      o.resource_name,
+      o.id, o.resource_name,
       case when n.flag then l.nobles end,
       case when n.flag then l.key_min end,
-      case when n.flag then l.key_count end
-    ) as raw_growth
+      case when n.flag then l.key_count end,
+      null) as all_growth,
+    fauxlore.state_permanent_modifier_total_ctx_source(
+      target_state,
+      array['development','urban_development','regional_development','forest_development','livestock_development',
+        'metal_development','precious_development','ephemera_development'],
+      o.id, o.resource_name,
+      case when n.flag then l.nobles end,
+      case when n.flag then l.key_min end,
+      case when n.flag then l.key_count end,
+      'race') as race_growth
   from owned o cross join needs n cross join loyalty l
+), split as (
+  select c.*, c.all_growth - c.race_growth as base_growth from calc c
 )
-select c.id,
-       c.development,
-       c.development_fraction,
-       case when c.raw_growth = 0 then 0
-         else least(c.raw_growth,
-           coalesce(least(coalesce(case when c.province_class in ('Поселение','Городок') then caps.cap_regional end, 1e12),
-             caps.cap_development), c.raw_growth))
-       end as growth
-from calc c cross join caps
+select s.id,
+       s.development,
+       s.development_fraction,
+       case when s.base_growth = 0 then 0
+         else least(s.base_growth,
+           coalesce(least(coalesce(case when s.province_class in ('Поселение','Городок') then caps.cap_regional end, 1e12),
+             caps.cap_development), s.base_growth))
+       end + s.race_growth as growth
+from split s cross join caps
 $$;
 --
 -- Name: state_emblem_api(text, text, jsonb, uuid); Type: FUNCTION; Schema: fauxlore; Owner: -
@@ -10217,16 +10231,14 @@ $$;
 
 
 --
--- Name: state_permanent_modifier_total(integer, text[], integer, text); Type: FUNCTION; Schema: fauxlore; Owner: -
+-- Name: state_permanent_modifier_total_ctx_source(integer, text[], integer, text, numeric, numeric, integer, text); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.state_permanent_modifier_total_ctx(target_state integer, modifier_keys text[], target_province integer DEFAULT NULL::integer, target_resource text DEFAULT NULL::text, nobles_loyalty numeric DEFAULT NULL::numeric, key_loyalty_min numeric DEFAULT NULL::numeric, key_loyalty_count integer DEFAULT NULL::integer)
- RETURNS numeric
- LANGUAGE plpgsql
- STABLE SECURITY DEFINER
- SET search_path TO ''
-AS $$
-
+CREATE FUNCTION fauxlore.state_permanent_modifier_total_ctx_source(target_state integer, modifier_keys text[], target_province integer DEFAULT NULL::integer, target_resource text DEFAULT NULL::text, nobles_loyalty numeric DEFAULT NULL::numeric, key_loyalty_min numeric DEFAULT NULL::numeric, key_loyalty_count integer DEFAULT NULL::integer, source_kind_filter text DEFAULT NULL::text) RETURNS numeric
+    LANGUAGE plpgsql
+    STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
 declare row_value jsonb; province_row record; local_race text; local_religion text; total numeric:=0;
   scope_value text; condition_value text;
 begin
@@ -10243,6 +10255,7 @@ begin
   end if;
   for row_value in select value from jsonb_array_elements(fauxlore.state_permanent_modifiers(target_state)) value
     where value->>'key'=any(modifier_keys)
+      and (source_kind_filter is null or value->>'source_kind'=source_kind_filter)
   loop
     scope_value:=row_value->>'scope'; condition_value:=coalesce(row_value->>'condition','');
     if row_value->>'target_trade_zone_id' is not null and (target_province is null or not exists(
@@ -10286,7 +10299,21 @@ begin
     total:=total+coalesce((row_value->>'value')::numeric,0);
   end loop;
   return total;
-end 
+end
+$$;
+
+--
+-- Name: state_permanent_modifier_total_ctx(integer, text[], integer, text, numeric, numeric, integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.state_permanent_modifier_total_ctx(target_state integer, modifier_keys text[], target_province integer DEFAULT NULL::integer, target_resource text DEFAULT NULL::text, nobles_loyalty numeric DEFAULT NULL::numeric, key_loyalty_min numeric DEFAULT NULL::numeric, key_loyalty_count integer DEFAULT NULL::integer) RETURNS numeric
+    LANGUAGE sql
+    STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select fauxlore.state_permanent_modifier_total_ctx_source(
+    target_state, modifier_keys, target_province, target_resource,
+    nobles_loyalty, key_loyalty_min, key_loyalty_count, null)
 $$;
 
 CREATE FUNCTION fauxlore.state_permanent_modifier_total(target_state integer, modifier_keys text[], target_province integer DEFAULT NULL::integer, target_resource text DEFAULT NULL::text)
@@ -24423,6 +24450,13 @@ REVOKE ALL ON FUNCTION fauxlore.state_permanent_modifier_total(target_state inte
 --
 
 REVOKE ALL ON FUNCTION fauxlore.state_permanent_modifier_total_base(target_state integer, modifier_keys text[], target_province integer, target_resource text) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION state_permanent_modifier_total_ctx_source(integer, text[], integer, text, numeric, numeric, integer, text); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.state_permanent_modifier_total_ctx_source(target_state integer, modifier_keys text[], target_province integer, target_resource text, nobles_loyalty numeric, key_loyalty_min numeric, key_loyalty_count integer, source_kind_filter text) FROM PUBLIC;
 
 
 --

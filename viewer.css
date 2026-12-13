@@ -357,6 +357,7 @@ th[aria-sort="descending"] .province-sort-button span{opacity:1}
 .application-panel>button,.application-panel form.stack>button,.application-panel .stack>button{width:fit-content;max-width:100%;justify-self:start;align-self:start}
 .application-panel>h4{margin:0}
 .modifier-table{min-width:920px}
+.modifier-cap{display:inline-block;margin-left:4px;padding:0 5px;border:1px solid var(--ui-border);border-radius:999px;color:var(--ui-muted);font-size:10px;letter-spacing:.04em;text-transform:uppercase;vertical-align:1px}
 .modifier-table th,.modifier-table td{white-space:nowrap}
 .modifier-table td:first-child{white-space:normal}
 .application-form{max-width:680px;margin-inline:auto}

@@ -808,6 +808,24 @@ dialog.military-formation-dialog .modal-shell{height:auto;max-height:calc(100dvh
 }
 @media(max-width:420px){.military-overview-side{grid-template-columns:1fr 1fr}.military-overview-side .state-dashboard-card{font-size:12px}}
 .rules-reader{display:grid;gap:12px;min-width:0}
+.rules-search{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px;border:1px solid var(--ui-border);border-radius:8px;background:var(--ui-bg)}
+.rules-search input[type=search]{flex:1 1 240px;min-width:0;width:auto}
+.rules-search select{flex:0 0 auto;width:auto;min-width:170px}
+.rules-search-status{color:var(--ui-muted);font-size:12px;white-space:nowrap}
+.rules-results{display:grid;gap:8px;min-width:0}
+.rules-results[hidden]{display:none!important}
+.rules-result{display:grid;gap:4px;width:100%;padding:10px 12px;border:1px solid var(--ui-border);border-radius:8px;background:var(--ui-bg);color:var(--ui-text);text-align:left;font:inherit;cursor:pointer}
+.rules-result:hover{border-color:var(--ui-accent)}
+.rules-result-chapter{color:var(--ui-accent);font-size:12px;font-weight:600}
+.rules-result-snippet{color:var(--ui-muted);font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+.rules-result mark,.rules-reader-article mark.rules-match{background:var(--ui-accent);color:#151815;padding:0 2px}
+.rules-reader-layout[hidden]{display:none!important}
+@media(max-width:600px){
+  .rules-search{gap:6px}
+  .rules-search input[type=search]{flex:1 1 100%}
+  .rules-search select{flex:1 1 auto}
+  .rules-search-status{width:100%}
+}
 .rules-reader-header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;border:1px solid var(--ui-border);border-radius:8px;background:var(--ui-bg)}
 .rules-reader-header h2{margin:0;color:var(--ui-text);font:500 20px/1.25 Georgia,"Times New Roman",serif}
 .rules-reader-header p{margin:4px 0 0;color:var(--ui-muted);font-size:12px}

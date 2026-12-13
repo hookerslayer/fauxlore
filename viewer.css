@@ -472,7 +472,7 @@ body{background:var(--ui-canvas)}
 .page-content .state-dashboard-card h4{margin:0 0 8px}
 .page-content .application-panel>h4,.page-content .application-panel h4{margin:0}
 .page-content .state-identity{gap:16px}
-.page-content .state-identity{grid-template-columns:180px minmax(320px,1fr) minmax(250px,360px);align-items:center}
+.page-content .state-identity{grid-template-columns:180px minmax(320px,1fr) minmax(250px,360px);align-items:center;margin-bottom:0}
 .page-content .state-identity-facts{grid-template-columns:minmax(200px,1.2fr) minmax(150px,.8fr);gap:16px}
 .page-content .state-identity [data-state-finances]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0}
 .page-content .state-identity [data-state-finances] .state-dashboard-card{padding:0 0 0 12px;border:0;border-left:1px solid var(--ui-border);border-radius:0;background:transparent}

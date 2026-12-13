@@ -708,7 +708,8 @@ dialog.military-formation-dialog .modal-shell{height:auto;max-height:calc(100dvh
 @media(max-width:900px){
   .wall-layout{grid-template-columns:minmax(0,1fr)}
   .wall-topic-nav{flex-direction:row;overflow-x:auto;gap:6px;padding-bottom:6px}
-  .wall-topic{flex:0 0 auto;width:auto;max-width:240px}
+  .wall-topic{flex:0 0 auto;width:auto;max-width:220px;min-height:42px;justify-content:center;padding:5px 9px}
+  .wall-topic-name{font-size:12px;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
   .wall-topic-meta{display:none}
 }
 .wall-title-field{margin-bottom:8px}

@@ -17,7 +17,7 @@ applyRetroTheme();
 import {loadConsistentProjection,scheduleAutomaticRetry} from './projection-sync.js?v=auto-recovery-20261031';
 import {refreshStateView} from './view-state.js?v=quiet-refresh-20261031';
 import {PRINCIPLES} from './state-principles.js';
-import {renderWall} from './wall.js?v=ui-polish4-20261213';
+import {renderWall} from './wall.js?v=mobile-20261213';
 import {renderRules} from './rules.js?v=rules-20261213';
 import {renderMilitaryPanel,renderMilitaryDiplomacy,renderMilitaryContract,renderMilitaryAdminQueue} from './military-ui.js?v=conquest-20261110fb';
 import {renderLocalEventAdmin} from './local-events.js?v=conquest-20261110f';
@@ -1153,7 +1153,9 @@ function renderMenu(section='Статистика',fromHistory=false){
     tabSelect.onchange=()=>{if(confirmLeaveEdits())renderMenu(tabSelect.value);else tabSelect.value=section;};
   }else{tabs.replaceChildren();tabSelect.replaceChildren();}
   content.replaceChildren();
+  // В ретро-каркасе страница прокручивается не #app-page, а .retro-main.
   $('app-page').scrollTop=0;
+  document.querySelector('#retro-main')?.scrollTo({top:0,left:0});
   const nextHash=section==='Мастерская'?routeHash('Мастерская',null,masterTab):routeHash(section,section==='Государства'?(pendingStateNavigation?.stateId||lastAdminStateId):null,pendingStateNavigation?.tab||lastAdminStateTab);
   if(!fromHistory&&location.hash!==nextHash)history.pushState({section},'',nextHash);
   document.title=`${isState?(section==='Статистика'?'Обзор':section):section} — Sixième Terre`;
@@ -2248,6 +2250,9 @@ function renderStatesContent(host,selectedId=null,tab='Статистика',cre
   if(location.hash!==nextHash)history.pushState({section:'Государства'},'',nextHash);
   if(state){
     const local=allProvinces.filter(p=>p.kind==='land'&&(Number(p.layers?.states?.id)===state.id||p.occupation===state.name));
+    // Смена вкладки/государства всегда открывает страницу с начала.
+    document.querySelector('#retro-main')?.scrollTo({top:0,left:0});
+    $('app-page').scrollTop=0;
     renderStateDetails(host,state,tab,local,true);
     return;
   }
@@ -2304,7 +2309,7 @@ async function loadRetroShellStates(){
 // (эти разделы уже есть в верхней строке).
 function retroSidebarMode(){
   if(activeMenuSection==='Мастерская')return 'master';
-  if(activeMenuSection==='Стена'||activeMenuSection==='Правила и механики')return 'none';
+  if(activeMenuSection==='Стена'||activeMenuSection==='Правила и механики'||activeMenuSection==='Профиль')return 'none';
   return 'state';
 }
 function buildRetroSidebar(){
@@ -2314,7 +2319,7 @@ function buildRetroSidebar(){
   if(mode==='none'){host.innerHTML='';return;}
   if(mode==='master'){
     const tabs=MASTER_TABS_ADMIN;
-    host.innerHTML=`<div class="retro-side-title">Мастерская</div><nav class="retro-nav">${tabs.map(([key,label])=>`<button type="button" data-retro-master="${key}" class="${masterTab===key?'active':''}" ${masterTab===key?'aria-current="page"':''}><i class="retro-dot"></i>${escape(label)}</button>`).join('')}</nav>`;
+    host.innerHTML=`<div class="retro-side-title">Мастерская</div><nav class="retro-nav retro-nav-master">${tabs.map(([key,label])=>`<button type="button" data-retro-master="${key}" class="${masterTab===key?'active':''}" ${masterTab===key?'aria-current="page"':''}><i class="retro-dot"></i>${escape(label)}</button>`).join('')}</nav>`;
     host.querySelectorAll('[data-retro-master]').forEach(button=>{
       // Переключаем ту же вкладку, что и кнопка в странице: подтверждение
       // несохранённых правок и запись в адрес остаются одними и теми же.
@@ -2325,8 +2330,10 @@ function buildRetroSidebar(){
   const sectionButtons=STATE_SECTIONS.map(name=>`<button type="button" data-retro-nav="${escape(name)}" class="${activeMenuSection===name?'active':''}"><i class="retro-dot"></i>${escape(name)}</button>`).join('');
   const extra=[['map','Карта'],['wall','Стена'],['rules','Правила']];
   if(user?.role==='admin')extra.push(['master','Мастерская']);
-  host.innerHTML=`${user?.role==='admin'?'<div class="retro-side-title">Государство</div><select id="retro-state-select" aria-label="Государство"></select>':''}<div class="retro-side-title">Разделы государства</div><nav class="retro-nav">${sectionButtons}</nav><div class="retro-side-title">Сайт</div><nav class="retro-nav">${extra.map(([action,label])=>`<button type="button" data-retro-nav="${action}"><i class="retro-dot"></i>${escape(label)}</button>`).join('')}</nav>`;
+  host.innerHTML=`${user?.role==='admin'?'<div class="retro-side-title">Государство</div><select id="retro-state-select" aria-label="Государство"></select>':''}<div class="retro-side-title">Разделы государства</div><nav class="retro-nav retro-nav-sections">${sectionButtons}</nav><div class="retro-side-title">Сайт</div><nav class="retro-nav retro-nav-site">${extra.map(([action,label])=>`<button type="button" data-retro-nav="${action}"><i class="retro-dot"></i>${escape(label)}</button>`).join('')}</nav>`;
   host.querySelectorAll('[data-retro-nav]').forEach(button=>button.onclick=()=>retroNav(button.dataset.retroNav));
+  // Активный раздел в горизонтальной полосе на телефоне прокручиваем к центру.
+  host.querySelector('.retro-nav button.active')?.scrollIntoView({block:'nearest',inline:'center'});
   void loadRetroShellStates();
 }
 function updateRetroShellChrome(){

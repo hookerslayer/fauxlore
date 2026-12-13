@@ -90,3 +90,19 @@ body.retro-shell-on .master-tab-picker{display:none}
 @media(max-width:900px){
   .retro-body{grid-template-columns:170px minmax(0,1fr)}
 }
+/* Телефон: боковое меню становится горизонтальной полосой под шапкой,
+   разделы листаются вбок, а пункты «Сайт» скрыты — они уже есть в шапке. */
+@media(max-width:760px){
+  .retro-body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+  .retro-sidebar{
+    display:flex;align-items:center;gap:6px;
+    overflow-x:auto;overflow-y:hidden;
+    border-right:0;border-bottom:2px solid #504945;padding:4px 6px;
+  }
+  .retro-sidebar .retro-side-title,
+  .retro-sidebar .retro-nav-site{display:none}
+  .retro-sidebar select{width:auto;min-width:128px;margin:0;flex:none}
+  .retro-sidebar .retro-nav{flex:none;flex-direction:row;gap:2px}
+  .retro-sidebar .retro-nav button{min-height:32px;padding:4px 9px;white-space:nowrap}
+  .retro-main{padding:4px}
+}

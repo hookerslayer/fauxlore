@@ -270,3 +270,15 @@ body.retro-ui .sr-only{position:absolute}
   body.retro-ui .app-top-nav button{padding:2px 6px;font-size:10px}
   body.retro-ui .application-panel{padding:6px}
 }
+/* Телефон: крупнее области нажатия и плотнее поля. */
+@media(max-width:600px){
+  body.retro-ui{font-size:12px}
+  body.retro-ui .app-page{padding:4px}
+  body.retro-ui button,
+  body.retro-ui input,
+  body.retro-ui select{min-height:32px}
+  body.retro-ui .icon-button{min-height:32px;height:32px;width:32px}
+  body.retro-ui .application-panel{padding:6px;gap:6px}
+  body.retro-ui th,body.retro-ui td{padding:4px 6px}
+  body.retro-ui .state-identity{padding:6px;gap:8px}
+}

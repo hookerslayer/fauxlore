@@ -1,4 +1,4 @@
-import {initUI,hydrateUI,api,loadInitialMap,settings,LAYERS,TERRAIN_FIELD_CONFIG,isAdmin,isAdminEditing,isAdminPainting,canRenameProvince,canRenameMarker,consistentProvinceProjectionApi} from './ui.js?v=ui-polish4-20261213';
+import {initUI,hydrateUI,api,loadInitialMap,settings,LAYERS,TERRAIN_FIELD_CONFIG,isAdmin,isAdminEditing,isAdminPainting,canRenameProvince,canRenameMarker,consistentProvinceProjectionApi} from './ui.js?v=mobile-20261213';
 import {localEventsApi} from './supabase-api.js?v=wall-cat-costume-20261202';
 import {showLocalEvent,positionLocalEvent,closeLocalEvent} from './local-events.js?v=conquest-20261110f';
 import {militaryMapApi,militaryOrderApi,upgradeProvinceCityApi} from './supabase-api.js?v=wall-cat-costume-20261202';
@@ -156,7 +156,8 @@ function setupGL() {
     vec2 screen=vec2(gl_FragCoord.x/uDpr.x,(uViewport.y-gl_FragCoord.y)/uDpr.y);
     ivec2 p=ivec2(floor(uPick?uPickPoint:(screen-uOffset)/uScale));
     if(any(lessThan(vec2(p),uRegion.xy))||any(greaterThanEqual(vec2(p),uRegion.zw))){
-      color=uPick?vec4(0.,0.,0.,1.):vec4(.063,.063,.063,1.);return;
+      // За границей карты — цвет моря, иначе на телефоне сверху и снизу чёрные поля.
+      color=uPick?vec4(0.,0.,0.,1.):vec4(.282353,.388235,.439216,1.);return;
     }
     ivec4 bytes=bytesAt(p); int id=(bytes.r<<16)|(bytes.g<<8)|bytes.b;
     if(uPick){color=vec4(vec3(bytes.rgb)/255.,1.);return;}

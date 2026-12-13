@@ -23,7 +23,8 @@ assert.ok(shellCss.includes('inset:var(--app-header-height) 0 0'), 'Каркас
 // 2. Боковое меню: государство, Мастерская или ничего.
 assert.ok(/function retroSidebarMode\(\)/.test(ui), 'Нет выбора режима бокового меню');
 assert.ok(/activeMenuSection==='Мастерская'\)return 'master'/.test(ui), 'Мастерская не переводит меню в режим вкладок');
-assert.ok(/activeMenuSection==='Стена'\|\|activeMenuSection==='Правила и механики'\)return 'none'/.test(ui),
+const sidebarMode = ui.split('function retroSidebarMode')[1]?.split('\n}')[0] || '';
+assert.ok(/Стена/.test(sidebarMode) && /Правила и механики/.test(sidebarMode) && /'none'/.test(sidebarMode),
   'На Стене и в Правилах боковое меню не отключается');
 assert.ok(ui.includes("classList.toggle('retro-no-sidebar'"), 'Каркас не сообщает об отсутствии бокового меню');
 assert.ok(shellCss.includes('#retro-shell.retro-no-sidebar .retro-sidebar{display:none}'),
@@ -49,5 +50,15 @@ assert.ok(!fs.existsSync(new URL('../wall-cat.js', import.meta.url)), 'Файл 
 for (const [name, text] of Object.entries({ 'ui.js': ui, 'wall.js': wall, 'viewer.css': viewerCss, 'build': build })) {
   assert.ok(!/wall-cat\.js|mountWallCat|'wall:cat'|\.wall-cat/.test(text), `В ${name} остались следы кота`);
 }
+
+// 6. Телефон: меню — горизонтальная полоса, прокрутка сбрасывается, у карты нет чёрных полей.
+const viewer = read('viewer.js');
+assert.ok(shellCss.includes('@media(max-width:760px)'), 'Нет мобильных правил ретро-каркаса');
+assert.ok(/\.retro-sidebar\{[\s\S]{0,160}display:flex/.test(shellCss), 'Боковое меню не становится полосой на телефоне');
+assert.ok(shellCss.includes('overflow-x:auto;overflow-y:hidden'), 'Полоса разделов не прокручивается вбок');
+assert.ok(ui.includes('retro-nav-sections') && ui.includes('retro-nav-site'), 'Полоса не различает разделы и пункты сайта');
+assert.ok(ui.includes("document.querySelector('#retro-main')?.scrollTo"), 'Прокрутка не сбрасывается при смене раздела');
+assert.ok(ui.includes('retro-nav button.active') && ui.includes('scrollIntoView'), 'Активный раздел не прокручивается в полосе');
+assert.ok(viewer.includes('vec4(.282353,.388235,.439216,1.)'), 'За границей карты снова чёрный фон');
 
 console.log('PASS: порядок разделов, боковое меню и лента Стены согласованы');

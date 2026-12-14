@@ -4,10 +4,10 @@ import {estatePopulation, BASE_ESTATE_TAX_RATES, developmentMultiplier, province
 // technical-information tables in docs/economy.md. Derived values are never
 // written back into province source data.
 export const ECONOMY_RESOURCES = [
-  ['Базовые','Зерно',1,.4,.5],['Базовые','Лес',1,.2,.3],['Базовые','Морепродукты',2,.25,.15],['Базовые','Животноводство',3,.15,.15],
-  ['Промышленные','Соль',4,.35,.2],['Промышленные','Хлопок',4,.25,.15],['Промышленные','Металлы',5,.2,.15],['Промышленные','Мех',5,.2,.05],['Промышленные','Красители',6,.15,.05],
-  ['Промышленные','Табак',6,.1,.05],['Промышленные','Селитра',7,.05,.05],['Роскошь','Фрукты',7,.1,.08],['Роскошь','Сахар',6,.1,.04],['Роскошь','Чай',6,.08,.03],
-  ['Роскошь','Кофе',7,.08,.03],['Роскошь','Шёлк',8,.07,.03],['Роскошь','Жемчуг',9,.05,.02],['Особые','Драгоценные металлы',10,.1,.05],['Особые','Эфемера',10,.1,.01],
+  ['Базовые','Зерно',1,.4,.2836],['Базовые','Лес',1,.2,.0886],['Базовые','Морепродукты',2,.25,.2178],['Базовые','Животноводство',3,.15,.1843],
+  ['Промышленные','Соль',4,.35,.0193],['Промышленные','Хлопок',4,.25,.0083],['Промышленные','Металлы',5,.2,.0270],['Промышленные','Мех',5,.2,.0029],['Промышленные','Красители',6,.15,.0082],
+  ['Промышленные','Табак',6,.1,.0006],['Промышленные','Селитра',7,.05,.0058],['Роскошь','Фрукты',7,.1,.1312],['Роскошь','Сахар',6,.1,.0031],['Роскошь','Чай',6,.08,.0027],
+  ['Роскошь','Кофе',7,.08,.0033],['Роскошь','Шёлк',8,.07,.0021],['Роскошь','Жемчуг',9,.05,.0041],['Особые','Драгоценные металлы',10,.1,.0043],['Особые','Эфемера',10,.1,.0028],
 ].map(([category,name,value,production,consumption])=>({category,name,value,production,consumption,showInProduction:true}));
 
 export const PROVINCE_MODIFIERS = {
@@ -32,7 +32,7 @@ export const ESTATE_RECRUIT_MODIFIERS={'Знать':1.2,'Духовенство'
 export const ESTATE_NAMES=['Знать','Духовенство','Горожане','Крестьяне'];
 export const ESTATE_AMBITIONS={'Ключевое':.4,'Значимое':.2,'Бесправное':0};
 export const ESTATE_INFLUENCE_FACTORS={'Ключевое':3,'Значимое':1.5,'Бесправное':.25};
-export const DEFAULT_ECONOMY_CONFIG={resources:ECONOMY_RESOURCES,estateTaxRates:BASE_ESTATE_TAX_RATES,provinceModifiers:PROVINCE_MODIFIERS,tradeStatusModifiers:TRADE_STATUS_MODIFIERS,raceGrowthModifiers:{Люди:1,Дварфы:.8,Полуэльфы:.75,Эльфы:.35,Зверолюди:.6},recruitGrowthModifiers:RECRUIT_GROWTH_MODIFIERS,recruitLimitModifiers:RECRUIT_LIMIT_MODIFIERS,estateRecruitModifiers:ESTATE_RECRUIT_MODIFIERS,provinceValueWeights:PROVINCE_VALUE_WEIGHTS,estateTaxGreed:{'Ключевое|Знать':.35,'Ключевое|Духовенство':.3,'Ключевое|Горожане':.3,'Ключевое|Крестьяне':.2,'Значимое|Знать':.2,'Значимое|Духовенство':.15,'Значимое|Горожане':.15,'Значимое|Крестьяне':.1,'Бесправное|Знать':.05,'Бесправное|Духовенство':.05,'Бесправное|Горожане':.05,'Бесправное|Крестьяне':0},taxLoyaltySensitivity:.5,occupationMultiplier:.5};
+export const DEFAULT_ECONOMY_CONFIG={resources:ECONOMY_RESOURCES,estateTaxRates:BASE_ESTATE_TAX_RATES,provinceModifiers:PROVINCE_MODIFIERS,tradeStatusModifiers:TRADE_STATUS_MODIFIERS,raceGrowthModifiers:{Люди:1,Дварфы:.8,Полуэльфы:.75,Эльфы:.35,Зверолюди:.6},recruitGrowthModifiers:RECRUIT_GROWTH_MODIFIERS,recruitLimitModifiers:RECRUIT_LIMIT_MODIFIERS,estateRecruitModifiers:ESTATE_RECRUIT_MODIFIERS,provinceValueWeights:PROVINCE_VALUE_WEIGHTS,estateTaxGreed:{'Ключевое|Знать':.35,'Ключевое|Духовенство':.3,'Ключевое|Горожане':.3,'Ключевое|Крестьяне':.2,'Значимое|Знать':.2,'Значимое|Духовенство':.15,'Значимое|Горожане':.15,'Значимое|Крестьяне':.1,'Бесправное|Знать':.05,'Бесправное|Духовенство':.05,'Бесправное|Горожане':.05,'Бесправное|Крестьяне':0},taxLoyaltySensitivity:.5,occupationMultiplier:.5,productionBase:1.88};
 let activeConfig=DEFAULT_ECONOMY_CONFIG;
 export const DEFAULT_STATE_EFFECTS={crimeTaxPenalty:.25,crimePopulationPenalty:.5,crimeRecruitBonus:.5,corruptionTaxPenalty:1,corruptionLoyaltyDivisor:6,corruptionLoyaltyCap:.15,overloadCorruptionPerRatio:1,overloadCorruptionCapPP:3,corruptionRecoveryCapPP:1,corruptionGrowthCapPP:3,urbanizationThreshold:.15,urbanizationPenaltySlope:.5,urbanizationPenaltyCap:.5};
 export function setEconomyConfig(config){if(config&&typeof config==='object')activeConfig={...DEFAULT_ECONOMY_CONFIG,...config,
@@ -81,9 +81,9 @@ function provincePermanentModifier(province,stateContext,key,resourceName=null){
     if(hasRace('Эльфы'))value+=.20;
     if(hasReligion('Правоверие'))value+=.15;
   }else if(key==='production'){
-    if(principles.economy==='Крепостничество')value+=.50;
-    if(principles.economy==='Работорговля')value+=1;
-    if(principles.economy==='Корсарство')value-=.20;
+    if(principles.economy==='Крепостничество')value+=.35;
+    if(principles.economy==='Работорговля')value+=.5;
+    if(principles.economy==='Корсарство')value-=.10;
     if(principles.structure==='Ленное право'&&['Регион','Поселение','Городок'].includes(type))value+=.10;
     if((principles.structure==='Консорциум'||principles.economy==='Гильдии')&&['Городская','Столичная','Городок','Город','Столица'].includes(type))value+=.20;
     if(hasRace('Дварфы')&&['Металлы','Драгоценные металлы'].includes(resource))value+=.20;
@@ -196,11 +196,14 @@ export function calculateProvinceEconomy(province, beneficiary=province?.layers?
   if(crime===null)missing.push('crime-rate');
   const terrainFactor=terrainProductionFactor(province);
   const slotFactors=PROVINCE_SLOT_FACTORS[provinceClass]||[0,0,0];
+  const slotTotal=slotNames.reduce((sum,_name,index)=>sum+(slotFactors[index]??0),0);
+  const productionBase=Number(activeConfig.productionBase??1.88);
   const slotLines=slotNames.map((name,index)=>{
     const resource=resourceByName(name);
     if(!resource||control===null||crime===null||development===null)return null;
     const slotFactor=slotFactors[index]??0;
-    const amount=floorToInteger(population*resource.production*slotFactor*productionControl*(1-crime)*share*(1+provincePermanentModifier(province,stateContext,'production',name))*groupStatusEffect(province,'race','production')*groupStatusEffect(province,'religion','production')*development*terrainFactor*soilProductionFactor(province,name,index+1));
+    const slotShare=slotTotal>0?slotFactor/slotTotal:0;
+    const amount=floorToInteger(population*productionBase*slotShare*productionControl*(1-crime/2)*share*(1+provincePermanentModifier(province,stateContext,'production',name))*groupStatusEffect(province,'race','production')*groupStatusEffect(province,'religion','production')*development*terrainFactor*soilProductionFactor(province,name,index+1));
     return {slot:index+1,name,resource,amount,value:floorToInteger(amount*resource.value)};
   }).filter(Boolean);
   const production=slotLines.length?floorToInteger(slotLines.reduce((sum,line)=>sum+line.value,0)):null;
@@ -403,12 +406,11 @@ export function calculateStateProduction(provinces, beneficiary,stateContext=nul
     for(const entry of linesByProvince)for(const line of entry.economy.slotLines||[])if(line.name===resource.name)amounts.push(line.amount);
     const production=amounts.length?amounts.reduce((sum,amount)=>sum+amount,0):0;
     const principles=stateContext?.principles||{};
-    let consumptionModifier=(['Гильдии','Адмиралтейство'].includes(principles.economy)?.10:0)
-      +(hasReligion('Стратерианство')?-.20:0)
+    let consumptionModifier=(hasReligion('Стратерианство')?-.20:0)
       +(principles.authority==='Клир'?(resource.name==='Драгоценные металлы'?.50:-.10):0)
       +(principles.authority==='Династия'&&resource.name==='Драгоценные металлы'?.10:0)
       +(hasRace('Эльфы')&&resource.name==='Драгоценные металлы'?.20:0);
-    const consumption=floorToInteger(population/10*resource.consumption*Math.max(0,1+consumptionModifier));
+    const consumption=floorToInteger(population*resource.consumption*Math.max(0,1+consumptionModifier));
     return {resource:resource.name,category:resource.category,population,production,consumption,balance:production-consumption,
       unresolved:linesByProvince.some(entry=>entry.economy.production===null)};
   });
@@ -528,7 +530,7 @@ export function calculateTradeZoneForecast(provinces,previousPrices=new Map()){
       const production=zoneRows.reduce((sum,row)=>sum+(row.economy?.slotLines||[])
         .filter(line=>line.name===resource.name)
         .reduce((lineSum,line)=>lineSum+line.amount,0),0);
-      let demand=0;for(const pop of states.values())demand+=floorToInteger(pop/10*resource.consumption);
+      let demand=0;for(const pop of states.values())demand+=floorToInteger(pop*resource.consumption);
       const zonePrices=previousPrices.get?.(id)||previousPrices[id]||new Map();
       const previousValue=Number(zonePrices.get?.(resource.name)??zonePrices[resource.name]??resource.value);
       const previousPrice=previousValue>0?previousValue:resource.value;

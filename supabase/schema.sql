@@ -2477,7 +2477,7 @@ begin
   ),
   consumption as (
     select zp.state_id,zp.zone_id,rc.r->>'name' resource_name,
-      floor(zp.population/10*(rc.r->>'consumption')::numeric*greatest(0,1+fauxlore.state_permanent_modifier_total(zp.state_id,array['consumption','other_consumption','precious_consumption'],null,rc.r->>'name')))::numeric(14,2) amount
+      floor(zp.population*(rc.r->>'consumption')::numeric*greatest(0,1+fauxlore.state_permanent_modifier_total(zp.state_id,array['consumption','other_consumption','precious_consumption'],null,rc.r->>'name')))::numeric(14,2) amount
     from zone_population zp cross join cfg cross join lateral jsonb_array_elements(cfg.config->'resources') rc(r)
     where (rc.r->>'consumption')::numeric>0
   ),
@@ -3238,13 +3238,14 @@ $$;
 -- Name: crime_step(numeric, numeric); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.crime_step(coverage numeric, stability numeric) RETURNS jsonb
-    LANGUAGE sql IMMUTABLE
-    SET search_path TO ''
-    AS $$
-with steps as (select case when coverage>=95 then 0 when coverage>=80 then 1 when coverage>=60 then 2 when coverage>=40 then 4 else 6 end food,
-  case when stability>=.75 then -1 when stability>=.5 then 0 when stability>=.25 then 1 else 2 end politics)
-select jsonb_build_object('food_step_pp',food,'stability_step_pp',politics,'crime_step_pp',greatest(-1,least(6,food+politics))) from steps
+create or replace function fauxlore.crime_step(coverage numeric, stability numeric)
+returns jsonb language sql immutable set search_path to '' as $$
+with steps as (
+  select case when coverage>=95 then 0 when coverage>=85 then 1 when coverage>=70 then 2 else 3 end food,
+    case when stability>=.75 then -1 when stability>=.5 then 0 when stability>=.25 then 1 else 2 end politics
+)
+select jsonb_build_object('food_step_pp',food,'stability_step_pp',politics,
+  'crime_step_pp',greatest(-1,least(3,food+politics))) from steps
 $$;
 
 
@@ -3706,6 +3707,9 @@ begin
   select * into prior from fauxlore.operations where account_id=a.id and fauxlore.operations.request_id=economy_config_api.request_id;
   if found then if prior.fingerprint<>fp then raise sqlstate '22023' using message='Идентификатор команды уже использован'; end if; return prior.result; end if;
   next_config:=body->'config';
+  if jsonb_typeof(next_config->'productionBase') is distinct from 'number'
+      or (next_config->>'productionBase')::numeric < 0.1 or (next_config->>'productionBase')::numeric > 100 then
+    raise sqlstate '22023' using message='Базовый выпуск на жителя должен быть числом от 0,1 до 100'; end if;
   if jsonb_typeof(next_config->'stateEffects') is distinct from 'object' then raise sqlstate '22023' using message='Нужны коэффициенты состояния'; end if;
   if (select array_agg(k order by k) from jsonb_object_keys(next_config->'stateEffects') k) is distinct from
     (select array_agg(k order by k) from jsonb_object_keys(old_config->'stateEffects') k) then raise sqlstate '22023' using message='Изменён состав коэффициентов состояния'; end if;
@@ -3756,6 +3760,8 @@ begin
   end if;
   insert into fauxlore.economy_parameter_history(account_id,before_config,after_config) values(a.id,old_config,next_config);
   update fauxlore.economy_parameters set config=next_config,updated_at=now() where singleton=true;
+  update fauxlore._settings set value_json = to_jsonb((value_json#>>'{}')::bigint + 1) where key = 'data_revision';
+  delete from fauxlore.state_resource_modifier_cache;
   result:=jsonb_build_object('config',next_config);
   insert into fauxlore.operations(account_id,request_id,fingerprint,result) values(a.id,request_id,fp,result);
   return result;
@@ -7500,12 +7506,9 @@ $$;
 -- Name: province_slot_output(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.province_slot_output(province_key integer)
- RETURNS TABLE(slot smallint, resource_name text, amount numeric)
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO ''
-AS $$
+create or replace function fauxlore.province_slot_output(province_key integer)
+returns table(slot smallint, resource_name text, amount numeric)
+language sql stable security definer set search_path to '' as $$
   with cfg as (select config from fauxlore.economy_parameters where singleton=true),
   prov as (
     select p.id,p.population,p.development,p.occupation,p.landform,p.relief,p.soil,
@@ -7536,34 +7539,36 @@ AS $$
     join fauxlore.map_categories c on c.layer='resources' and c.id=s.resource_id
     cross join prov
     where s.province_id=province_key
+  ),
+  weighted as (
+    select slots.*, sum(slots.slot_factor) over () as slot_total
+    from slots
   )
-  select slots.slot, slots.resource_name,
-    floor(greatest(slots.population,0)::numeric*(rc.r->>'production')::numeric*slots.slot_factor*
-      least(coalesce(fauxlore.effective_province_control(slots.id,null),100),slots.control_cap)/100*
-      greatest(0,coalesce(slots.development,100))::numeric/100*
-      coalesce(fauxlore.group_status_effect(slots.controller_id,'race',
-        (select category_id from fauxlore.province_values where province_id=slots.id and layer='races'),'production'),1)*
-      coalesce(fauxlore.group_status_effect(slots.controller_id,'religion',
-        (select category_id from fauxlore.province_values where province_id=slots.id and layer='religions'),'production'),1)*
-      (1-fauxlore.effective_social_rate(slots.owner_id,'crime',slots.crime))*
-      greatest(0,1+fauxlore.state_permanent_modifier_total(slots.controller_id,
+  select weighted.slot, weighted.resource_name,
+    floor(greatest(weighted.population,0)::numeric*
+      coalesce((cfg.config->>'productionBase')::numeric,1.88)*
+      case when weighted.slot_total>0 then weighted.slot_factor/weighted.slot_total else 0 end*
+      least(coalesce(fauxlore.effective_province_control(weighted.id,null),100),weighted.control_cap)/100*
+      greatest(0,coalesce(weighted.development,100))::numeric/100*
+      coalesce(fauxlore.group_status_effect(weighted.controller_id,'race',
+        (select category_id from fauxlore.province_values where province_id=weighted.id and layer='races'),'production'),1)*
+      coalesce(fauxlore.group_status_effect(weighted.controller_id,'religion',
+        (select category_id from fauxlore.province_values where province_id=weighted.id and layer='religions'),'production'),1)*
+      (1-0.5*fauxlore.effective_social_rate(weighted.owner_id,'crime',weighted.crime))*
+      greatest(0,1+fauxlore.state_permanent_modifier_total(weighted.controller_id,
         array['production','urban_production','regional_production','metal_production','ephemera_production'],
-        slots.id,slots.resource_name))*
-      case when slots.occupation is not null and lower(slots.occupation)<>lower(coalesce((select name from fauxlore.map_categories where layer='states' and id=slots.owner_id),''))
+        weighted.id,weighted.resource_name))*
+      case when weighted.occupation is not null and lower(weighted.occupation)<>lower(coalesce((select name from fauxlore.map_categories where layer='states' and id=weighted.owner_id),''))
         then coalesce((cfg.config->>'occupationMultiplier')::numeric,.5) else 1 end*
-      case slots.climate_name when 'Холодный' then .8 when 'Тропический' then 1.2 else 1 end*
-      case slots.relief when 'hills' then .95 when 'mountains' then .85 when 'high_mountains' then .75 else 1 end*
-      case slots.landform when 'forest' then .85 when 'marsh' then .6 when 'ephemeral_wastes' then 0 else 1 end*
-      case when slots.slot=1 and slots.resource_name not in ('Морепродукты','Животноводство')
-        then case slots.soil when 'chernozem' then 1.65 when 'poor' then .8 when 'stony' then .6 else 1 end
+      case weighted.climate_name when 'Холодный' then .8 when 'Тропический' then 1.2 else 1 end*
+      case weighted.relief when 'hills' then .95 when 'mountains' then .85 when 'high_mountains' then .75 else 1 end*
+      case weighted.landform when 'forest' then .85 when 'marsh' then .6 when 'ephemeral_wastes' then 0 else 1 end*
+      case when weighted.slot=1 and weighted.resource_name not in ('Морепродукты','Животноводство')
+        then case weighted.soil when 'chernozem' then 1.65 when 'poor' then .8 when 'stony' then .6 else 1 end
         else 1 end)::numeric as amount
-  from slots
+  from weighted
   cross join cfg
-  cross join lateral (
-    select r from jsonb_array_elements(cfg.config->'resources') r
-    where r->>'name'=slots.resource_name limit 1
-  ) rc
-  order by slots.slot
+  order by weighted.slot
 $$;
 
 
@@ -7571,12 +7576,9 @@ $$;
 -- Name: province_slot_output_base(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.province_slot_output_base(province_key integer)
- RETURNS TABLE(slot smallint, resource_name text, amount numeric)
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO ''
-AS $$
+create or replace function fauxlore.province_slot_output_base(province_key integer)
+returns table(slot smallint, resource_name text, amount numeric)
+language sql stable security definer set search_path to '' as $$
   with cfg as (select config from fauxlore.economy_parameters where singleton=true),
   prov as (
     select p.id,p.population,p.development,p.occupation,p.landform,p.relief,p.soil,
@@ -7607,34 +7609,36 @@ AS $$
     join fauxlore.map_categories c on c.layer='resources' and c.id=s.resource_id
     cross join prov
     where s.province_id=province_key
+  ),
+  weighted as (
+    select slots.*, sum(slots.slot_factor) over () as slot_total
+    from slots
   )
-  select slots.slot, slots.resource_name,
-    floor(greatest(slots.population,0)::numeric*(rc.r->>'production')::numeric*slots.slot_factor*
-      least(coalesce(fauxlore.effective_province_control_base(slots.id,null),100),slots.control_cap)/100*
-      greatest(0,coalesce(slots.development,100))::numeric/100*
-      coalesce(fauxlore.group_status_effect(slots.controller_id,'race',
-        (select category_id from fauxlore.province_values where province_id=slots.id and layer='races'),'production'),1)*
-      coalesce(fauxlore.group_status_effect(slots.controller_id,'religion',
-        (select category_id from fauxlore.province_values where province_id=slots.id and layer='religions'),'production'),1)*
-      (1-fauxlore.effective_social_rate_base(slots.owner_id,'crime',slots.crime))*
-      greatest(0,1+fauxlore.state_permanent_modifier_total_base(slots.controller_id,
+  select weighted.slot, weighted.resource_name,
+    floor(greatest(weighted.population,0)::numeric*
+      coalesce((cfg.config->>'productionBase')::numeric,1.88)*
+      case when weighted.slot_total>0 then weighted.slot_factor/weighted.slot_total else 0 end*
+      least(coalesce(fauxlore.effective_province_control_base(weighted.id,null),100),weighted.control_cap)/100*
+      greatest(0,coalesce(weighted.development,100))::numeric/100*
+      coalesce(fauxlore.group_status_effect(weighted.controller_id,'race',
+        (select category_id from fauxlore.province_values where province_id=weighted.id and layer='races'),'production'),1)*
+      coalesce(fauxlore.group_status_effect(weighted.controller_id,'religion',
+        (select category_id from fauxlore.province_values where province_id=weighted.id and layer='religions'),'production'),1)*
+      (1-0.5*fauxlore.effective_social_rate_base(weighted.owner_id,'crime',weighted.crime))*
+      greatest(0,1+fauxlore.state_permanent_modifier_total_base(weighted.controller_id,
         array['production','urban_production','regional_production','metal_production','ephemera_production'],
-        slots.id,slots.resource_name))*
-      case when slots.occupation is not null and lower(slots.occupation)<>lower(coalesce((select name from fauxlore.map_categories where layer='states' and id=slots.owner_id),''))
+        weighted.id,weighted.resource_name))*
+      case when weighted.occupation is not null and lower(weighted.occupation)<>lower(coalesce((select name from fauxlore.map_categories where layer='states' and id=weighted.owner_id),''))
         then coalesce((cfg.config->>'occupationMultiplier')::numeric,.5) else 1 end*
-      case slots.climate_name when 'Холодный' then .8 when 'Тропический' then 1.2 else 1 end*
-      case slots.relief when 'hills' then .95 when 'mountains' then .85 when 'high_mountains' then .75 else 1 end*
-      case slots.landform when 'forest' then .85 when 'marsh' then .6 when 'ephemeral_wastes' then 0 else 1 end*
-      case when slots.slot=1 and slots.resource_name not in ('Морепродукты','Животноводство')
-        then case slots.soil when 'chernozem' then 1.65 when 'poor' then .8 when 'stony' then .6 else 1 end
+      case weighted.climate_name when 'Холодный' then .8 when 'Тропический' then 1.2 else 1 end*
+      case weighted.relief when 'hills' then .95 when 'mountains' then .85 when 'high_mountains' then .75 else 1 end*
+      case weighted.landform when 'forest' then .85 when 'marsh' then .6 when 'ephemeral_wastes' then 0 else 1 end*
+      case when weighted.slot=1 and weighted.resource_name not in ('Морепродукты','Животноводство')
+        then case weighted.soil when 'chernozem' then 1.65 when 'poor' then .8 when 'stony' then .6 else 1 end
         else 1 end)::numeric as amount
-  from slots
+  from weighted
   cross join cfg
-  cross join lateral (
-    select r from jsonb_array_elements(cfg.config->'resources') r
-    where r->>'name'=slots.resource_name limit 1
-  ) rc
-  order by slots.slot
+  order by weighted.slot
 $$;
 
 
@@ -10648,21 +10652,10 @@ $$;
 -- Name: state_resource_balances(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.state_resource_balances(target_state integer)
- RETURNS TABLE(resource_name text, amount numeric, status text)
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO ''
-AS $$
-  with cfg as (
-    select config from fauxlore.economy_parameters where singleton=true
-  ),
-  owned_population as (
-    select coalesce(sum(p.population),0)::numeric population
-    from fauxlore.provinces p
-    join fauxlore.province_values owner on owner.province_id=p.id and owner.layer='states' and owner.category_id=target_state
-    where p.kind='land'
-  ),
+create or replace function fauxlore.state_resource_balances(target_state integer)
+returns table(resource_name text, amount numeric, status text)
+language sql stable security definer set search_path to '' as $fn$
+  with cfg as (select config from fauxlore.economy_parameters where singleton=true),
   output as (
     select o.resource_name, sum(o.amount)::numeric amount
     from fauxlore.provinces p
@@ -10680,44 +10673,37 @@ AS $$
       t.contract_import + t.zone_import - t.contract_export - t.zone_export as amount
     from fauxlore.state_trade_flows(target_state) t
   ),
+  consumption as (
+    select c.resource_name, c.consumption
+    from fauxlore.state_resource_consumption(target_state,true) c
+  ),
   amounts as (
     select resource->>'name' resource_name,
-      (coalesce(output.amount,0)
-        - floor(owned_population.population/10*(resource->>'consumption')::numeric*
-          greatest(0,1+fauxlore.state_permanent_modifier_total_base(
-            target_state,array['consumption','other_consumption','precious_consumption'],null,resource->>'name')))
-        + coalesce(trade.amount,0))::numeric amount
+      (coalesce(output.amount,0) - coalesce(cons.consumption,0) + coalesce(trade.amount,0))::numeric amount,
+      coalesce(cons.consumption,0)::numeric consumption
     from cfg
-    cross join owned_population
     cross join lateral jsonb_array_elements(cfg.config->'resources') resource
     left join output on output.resource_name=resource->>'name'
     left join trade on trade.resource_name=resource->>'name'
+    left join consumption cons on cons.resource_name=resource->>'name'
   )
   select resource_name, amount,
-    case when amount<=-100 then 'deficit' when amount>=500 then 'surplus' else 'normal' end status
+    case when consumption<=0 then 'normal'
+      when amount < -consumption/2 then 'deficit'
+      when amount >= consumption/2 then 'surplus'
+      else 'normal' end status
   from amounts
-$$;
+$fn$;
 
 
 --
 -- Name: state_resource_forecast(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.state_resource_forecast(target_state integer)
- RETURNS TABLE(resource_name text, production numeric, consumption numeric, available numeric, keep_percent numeric, zone_export numeric)
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO ''
-AS $$
-  with cfg as (
-    select config from fauxlore.economy_parameters where singleton=true
-  ),
-  owned_population as (
-    select coalesce(sum(p.population),0)::numeric population
-    from fauxlore.provinces p
-    join fauxlore.province_values owner on owner.province_id=p.id and owner.layer='states' and owner.category_id=target_state
-    where p.kind='land'
-  ),
+create or replace function fauxlore.state_resource_forecast(target_state integer)
+returns table(resource_name text, production numeric, consumption numeric, available numeric, keep_percent numeric, zone_export numeric)
+language sql stable security definer set search_path to '' as $fn$
+  with cfg as (select config from fauxlore.economy_parameters where singleton=true),
   output as (
     select o.resource_name, sum(o.amount)::numeric production
     from fauxlore.provinces p
@@ -10746,22 +10732,24 @@ AS $$
     select t.resource_name, (t.contract_import + t.zone_import)::numeric amount
     from fauxlore.state_trade_flows(target_state) t
   ),
+  consumption as (
+    select c.resource_name, c.consumption
+    from fauxlore.state_resource_consumption(target_state,false) c
+  ),
   amounts as (
     select resource_row->>'name' resource_name,
       coalesce(output.production,0)::numeric production,
-      floor(owned_population.population/10*(resource_row->>'consumption')::numeric*
-        greatest(0,1+fauxlore.state_permanent_modifier_total(
-          target_state,array['consumption','other_consumption','precious_consumption'],null,resource_row->>'name')))::numeric consumption,
+      coalesce(cons.consumption,0)::numeric consumption,
       coalesce(contract_out.quantity,0)::numeric contract_out,
       coalesce(imports.amount,0)::numeric imported,
       coalesce((select keep_percent from fauxlore.state_resource_trade_policies
         where state_id=target_state and resource_name=resource_row->>'name'),100)::numeric keep
     from cfg
-    cross join owned_population
     cross join lateral jsonb_array_elements(cfg.config->'resources') resource_row
     left join output on output.resource_name=resource_row->>'name'
     left join contract_out on contract_out.resource_name=resource_row->>'name'
     left join imports on imports.resource_name=resource_row->>'name'
+    left join consumption cons on cons.resource_name=resource_row->>'name'
   ),
   residuals as (
     select resource_name, production, consumption, keep,
@@ -10773,10 +10761,97 @@ AS $$
     keep::numeric keep_percent,
     (residual-residual*keep/100)::numeric zone_export
   from residuals
-$$;
+$fn$;
 
 
 --
+create or replace function fauxlore.state_resource_consumption(target_state integer, use_base boolean)
+returns table(resource_name text, consumption numeric)
+language sql stable security definer set search_path to '' as $$
+  with cfg as (select config from fauxlore.economy_parameters where singleton=true),
+  owned_population as (
+    select coalesce(sum(p.population),0)::numeric population
+    from fauxlore.provinces p
+    join fauxlore.province_values owner on owner.province_id=p.id and owner.layer='states' and owner.category_id=target_state
+    where p.kind='land'
+  )
+  select resource->>'name' resource_name,
+    floor(owned_population.population*(resource->>'consumption')::numeric*
+      greatest(0,1+case when use_base then fauxlore.state_permanent_modifier_total_base(
+        target_state,array['consumption','other_consumption','precious_consumption'],null,resource->>'name')
+        else fauxlore.state_permanent_modifier_total(
+        target_state,array['consumption','other_consumption','precious_consumption'],null,resource->>'name') end))::numeric consumption
+  from cfg
+  cross join owned_population
+  cross join lateral jsonb_array_elements(cfg.config->'resources') resource
+$$;
+
+
+create or replace function fauxlore.state_resource_modifier_rows(target_state integer)
+returns jsonb language plpgsql volatile security definer set search_path to '' as $fn$
+declare
+  current_revision text;
+  cached jsonb;
+  computed jsonb;
+begin
+  if target_state is null then return '[]'::jsonb; end if;
+
+  select coalesce((select value_json#>>'{}' from fauxlore._settings where key='data_revision'),'')||':'||
+         coalesce((select value_json#>>'{}' from fauxlore._settings where key='live_revision'),'')
+    into current_revision;
+
+  select rows into cached
+  from fauxlore.state_resource_modifier_cache
+  where state_id=target_state and revision=current_revision;
+  if cached is not null then return cached; end if;
+
+  with consumption as (
+    select c.resource_name, c.consumption
+    from fauxlore.state_resource_consumption(target_state,true) c
+  ),
+  total as (
+    select coalesce(sum(consumption),0)::numeric total from consumption
+  ),
+  scored as (
+    select b.resource_name, b.status, e.modifier_key, e.effect, e.value, e.unit, e.scope, e.sort_order,
+      case when b.status='deficit'
+        then least(1, greatest(0, (0.5 - (b.amount + c.consumption) / nullif(c.consumption,0)) / 0.5))
+        else least(1, greatest(0, ((b.amount + c.consumption) / nullif(c.consumption,0) - 1.5) / 0.5)) end as depth,
+      case when c.consumption<=0 or total.total<=0 then 0
+        else least(1, c.consumption / (0.05 * total.total)) end as relevance
+    from fauxlore.state_resource_balances(target_state) b
+    join consumption c on c.resource_name=b.resource_name
+    join fauxlore.resource_balance_effects e on e.resource_name=b.resource_name and e.status=b.status
+    left join fauxlore.state_profiles sp on sp.state_id=target_state
+    left join fauxlore.map_categories rel on rel.layer='religions' and rel.id=sp.official_religion_id
+    cross join total
+    where e.exclude_religion is null or coalesce(rel.name,'')<>e.exclude_religion
+  ),
+  scaled as (
+    select resource_name, status, modifier_key, effect, unit, scope, sort_order,
+      case when unit in ('ур.','провинции','ОП/ход')
+        then round(value*depth*relevance) else round(value*depth*relevance,6) end as scaled_value
+    from scored
+    where depth>0 and relevance>0
+  )
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'source_kind','resource','source',resource_name,'key',modifier_key,'effect',effect,
+    'value',scaled_value,'unit',unit,'scope',scope,'condition','','status','Активен',
+    'duration',case status when 'deficit' then 'Пока дефицит' else 'Пока профицит' end,
+    'target_province_id',null::integer,'target_trade_zone_id',null::integer)
+    order by resource_name, sort_order), '[]'::jsonb)
+  into computed
+  from scaled
+  where scaled_value<>0;
+
+  insert into fauxlore.state_resource_modifier_cache(state_id,revision,rows,updated_at)
+  values(target_state,current_revision,computed,now())
+  on conflict(state_id) do update
+    set revision=excluded.revision,rows=excluded.rows,updated_at=excluded.updated_at;
+  return computed;
+end $fn$;
+
+
 -- Name: state_resource_forecast_api(text, text, jsonb, uuid); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 

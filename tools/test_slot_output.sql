@@ -7,6 +7,8 @@ do $check$
 declare
   bad integer;
   sample integer[];
+  before_total numeric;
+  after_total numeric;
 begin
   select count(*) into bad
   from fauxlore.province_resources_slot s
@@ -67,6 +69,20 @@ begin
   if bad>0 then raise exception 'Неверные коэффициенты ресурсов: %', bad; end if;
 
   select count(*) into bad
+  from fauxlore.economy_parameters p
+  where p.singleton=true and (p.config->>'productionBase') is null;
+  if bad>0 then raise exception 'Не задан базовый выпуск на жителя'; end if;
+
+  select count(*) into bad
+  from fauxlore.economy_parameters p
+  cross join lateral (
+    select sum((r->>'consumption')::numeric) total
+    from jsonb_array_elements(p.config->'resources') r
+  ) c
+  where p.singleton=true and abs(c.total-1)>0.0001;
+  if bad>0 then raise exception 'Сумма долей потребления не равна 1'; end if;
+
+  select count(*) into bad
   from fauxlore.provinces p
   join fauxlore.province_type_rules r on r.province_type=p.province_class
   cross join lateral fauxlore.province_slot_output(p.id) o
@@ -88,6 +104,21 @@ begin
   if position('province_production_bonus' in pg_get_functiondef('fauxlore.province_slot_output(integer)'::regprocedure))>0
      or position('province_production_bonus' in pg_get_functiondef('fauxlore.province_slot_output_base(integer)'::regprocedure))>0 then
     raise exception 'Дублирующий бонус всё ещё применяется в расчёте ячеек';
+  end if;
+
+  select sum(o.amount) into before_total
+  from unnest(sample) id
+  cross join lateral fauxlore.province_slot_output(id) o;
+  update fauxlore.economy_parameters ep
+  set config = jsonb_set(ep.config, '{resources}', (
+    select jsonb_agg(case when r->>'name'='Зерно' then jsonb_set(r,'{production}',to_jsonb(9)) else r end order by ord)
+    from jsonb_array_elements(ep.config->'resources') with ordinality t(r,ord)))
+  where ep.singleton=true;
+  select sum(o.amount) into after_total
+  from unnest(sample) id
+  cross join lateral fauxlore.province_slot_output(id) o;
+  if after_total<>before_total then
+    raise exception 'Коэффициент ресурса всё ещё влияет на выпуск: % <> %', before_total, after_total;
   end if;
 
   raise notice 'Slot output checks passed on % sample provinces', cardinality(sample);

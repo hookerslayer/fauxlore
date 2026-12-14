@@ -26,9 +26,13 @@ begin
 
   select count(*) into bad
   from fauxlore.map_categories s
+  cross join lateral fauxlore.state_resource_consumption(s.id,true) c
   cross join lateral fauxlore.state_resource_balances(s.id) b
-  where s.layer='states'
-    and b.status<>(case when b.amount<=-100 then 'deficit' when b.amount>=500 then 'surplus' else 'normal' end);
+  where s.layer='states' and c.resource_name=b.resource_name
+    and b.status<>(case when c.consumption<=0 then 'normal'
+      when b.amount < -c.consumption/2 then 'deficit'
+      when b.amount >= c.consumption/2 then 'surplus'
+      else 'normal' end);
   if bad>0 then raise exception 'Неверный порог статуса ресурса: %', bad; end if;
 
   select count(*) into bad

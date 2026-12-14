@@ -43,9 +43,12 @@ begin
   select count(*) into statuses from fauxlore.state_resource_balances(example_state);
   if statuses=0 then raise exception 'Нет статусов ресурсов для государства %',example_state; end if;
 
-  select count(*) into bad_status from fauxlore.state_resource_balances(example_state)
-    where (status='deficit' and amount>-100) or (status='surplus' and amount<500)
-      or (status='normal' and (amount<=-100 or amount>=500));
+  select count(*) into bad_status
+  from fauxlore.state_resource_balances(example_state) b
+  join fauxlore.state_resource_consumption(example_state,true) c using(resource_name)
+  where (b.status='deficit' and (c.consumption<=0 or b.amount>=-c.consumption/2))
+     or (b.status='surplus' and (c.consumption<=0 or b.amount<c.consumption/2))
+     or (b.status='normal' and c.consumption>0 and (b.amount<-c.consumption/2 or b.amount>=c.consumption/2));
   if bad_status>0 then raise exception 'Порог статуса нарушен у % строк',bad_status; end if;
 
   select count(*) into full_count from jsonb_array_elements(fauxlore.state_permanent_modifiers(example_state));

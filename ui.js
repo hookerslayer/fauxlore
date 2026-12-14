@@ -22,8 +22,8 @@ syncHeaderHeight();
 import {loadConsistentProjection,scheduleAutomaticRetry} from './projection-sync.js?v=auto-recovery-20261031';
 import {refreshStateView} from './view-state.js?v=quiet-refresh-20261031';
 import {PRINCIPLES} from './state-principles.js';
-import {renderWall} from './wall.js?v=pencil-20261213';
-import {renderRules} from './rules.js?v=pencil-20261213';
+import {renderWall} from './wall.js?v=application-limit-20261214';
+import {renderRules} from './rules.js?v=application-limit-20261214';
 import {renderMilitaryPanel,renderMilitaryDiplomacy,renderMilitaryContract,renderMilitaryAdminQueue} from './military-ui.js?v=conquest-20261110fb';
 import {renderLocalEventAdmin} from './local-events.js?v=conquest-20261110f';
 import {makeSortable,filterRows} from './table-tools.js?v=conquest-20261110f';
@@ -924,7 +924,7 @@ async function renderApplicationForm(host){
   form.querySelector('[name=history]').oninput=e=>{d.history=e.target.value;host.querySelector('#history-count').value=e.target.value.length;};
   form.querySelectorAll('input,select').forEach(el=>el.addEventListener('change',()=>{if(el.name)d[el.name]=el.type==='checkbox'?el.checked:el.value;if(el.name in PRINCIPLES)d.principles[el.name]=el.value;if(el.name==='state_color')d.state_color=el.value;}));
   emblemInput.onchange=async e=>{const file=e.target.files?.[0];if(!file)return;if(file.size>2097152||!['image/jpeg','image/png','image/webp'].includes(file.type)){host.querySelector('#application-form-message').textContent='Нужен JPG, PNG или WebP до 2 МБ.';e.target.value='';return;}d.emblem_data=await readImageData(file);d.emblem_file_name=file.name;renderApplicationForm(host);};
-  form.querySelector('#pick-application-provinces').onclick=()=>{applicationPickMode='provinces';emit('application:pick',{mode:'provinces',ids:d.province_ids});showMap();showStatus('Выберите '+applicationSettings.province_limit+' '+pluralRu(applicationSettings.province_limit,'провинцию','провинции','провинций')+' свободных сухопутных провинций. Повторный щелчок снимает выбор.',0);};
+  form.querySelector('#pick-application-provinces').onclick=()=>{applicationPickMode='provinces';const pickMessage='Выберите '+applicationSettings.province_limit+' '+pluralRu(applicationSettings.province_limit,'провинцию','провинции','провинций')+' свободных сухопутных провинций. Повторный щелчок снимает выбор.';emit('application:pick',{mode:'provinces',ids:d.province_ids,message:pickMessage});showMap();showStatus(pickMessage,0);};
   form.querySelector('#pick-application-capital').onclick=()=>{applicationPickMode='capital';emit('application:pick',{mode:'capital',ids:d.province_ids});showMap();showStatus('Укажите точку столицы внутри одной из выбранных провинций.',0);};
   form.querySelector('#cancel-application').onclick=()=>{applicationDraft=null;applicationPickMode=null;emit('application:pick',null);emit('application:clear-selection');renderProfile(host);};
   form.onsubmit=async e=>{e.preventDefault();const data=Object.fromEntries(new FormData(form));Object.assign(d,data,{principles:Object.fromEntries(Object.keys(PRINCIPLES).map(key=>[key,data[key]]))});
@@ -2713,11 +2713,13 @@ window.addEventListener('application:province-picked',e=>{
   if(!applicationDraft||!applicationPickMode)return;
   const province=e.detail;
   if(applicationPickMode==='capital'){applicationDraft.capital_province_id=Number(province.id);applicationDraft.capital_x=Number(province.x);applicationDraft.capital_y=Number(province.y);applicationPickMode=null;emit('application:pick',null);showStatus('Точка столицы сохранена в анкете.',2500);renderMenu('Профиль');return;}
-  const id=Number(province.id),ids=applicationDraft.province_ids;
-  applicationDraft.province_ids=ids.includes(id)?ids.filter(value=>Number(value)!==id):[...ids,id].slice(0,10);
+  const id=Number(province.id),ids=applicationDraft.province_ids,limit=Number(applicationSettings.province_limit)||15;
+  if(ids.includes(id))applicationDraft.province_ids=ids.filter(value=>Number(value)!==id);
+  else if(ids.length>=limit){showStatus('Можно выбрать не более '+limit+' провинций',3000);return;}
+  else applicationDraft.province_ids=[...ids,id];
   if(!applicationDraft.province_ids.includes(Number(applicationDraft.capital_province_id))){applicationDraft.capital_province_id=null;applicationDraft.capital_x=null;applicationDraft.capital_y=null;}
   emit('application:selection-updated',{ids:applicationDraft.province_ids});
-  if(applicationDraft.province_ids.length>=applicationSettings.province_limit){applicationPickMode=null;emit('application:pick',null);showStatus('Выбрано '+applicationSettings.province_limit+' '+pluralRu(applicationSettings.province_limit,'провинция','провинции','провинций')+'. Проверьте связность и выберите столицу.',3500);renderMenu('Профиль');}
+  if(applicationDraft.province_ids.length>=limit){applicationPickMode=null;emit('application:pick',null);showStatus('Выбрано '+limit+' '+pluralRu(limit,'провинция','провинции','провинций')+'. Проверьте связность и выберите столицу.',3500);renderMenu('Профиль');}
 });
 window.addEventListener('map:marker-location-selected',async e=>{try{const marker=await api('admin/markers',{method:'POST',body:JSON.stringify({...pendingMarkerDraft,...e.detail})});emit('map:marker-created',marker);pendingMarkerDraft=null;const form=$('marker-create-form');if(form){form.reset();form.querySelector('button[type="submit"]').textContent='Указать точку на карте';form.querySelector('button[type="submit"]').disabled=false;$('cancel-marker-placement').hidden=true;$('marker-province').textContent='Заполните поля, затем укажите точку на карте.';}showStatus('Маркер создан в выбранной точке',2500);}catch(error){pendingMarkerDraft=null;emit('map:place-marker',null);showStatus(error.message,5000);const form=$('marker-create-form');if(form){form.querySelector('button[type="submit"]').textContent='Указать точку на карте';form.querySelector('button[type="submit"]').disabled=false;$('cancel-marker-placement').hidden=true;}}});
 window.addEventListener('map:marker-created',e=>{mapMarkers.push(e.detail);if(current==='admin')updateMarkerAdminList($('marker-create-form')?.closest('.panel-group'));});

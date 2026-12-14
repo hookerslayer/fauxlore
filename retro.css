@@ -292,3 +292,24 @@ body.retro-ui .sr-only{position:absolute}
   body.retro-ui th,body.retro-ui td{padding:4px 6px}
   body.retro-ui .state-identity{padding:6px;gap:8px}
 }
+
+/* Окно Telegram-чата на карте */
+.telegram-widget{position:fixed;right:12px;bottom:12px;z-index:6;display:grid;justify-items:end;gap:6px;font-family:"Fauxlore Mono",Consolas,"Courier New",monospace}
+body:not([data-view="map"]) .telegram-widget{display:none}
+.telegram-widget-panel{width:min(234px,calc(100vw - 24px));border:1px solid #504945;background:#32302f;color:#ebdbb2;box-shadow:inset 1px 1px #3c3836,inset -1px -1px #1d2021}
+.telegram-widget-panel[hidden],.telegram-widget-toggle[hidden]{display:none}
+.telegram-widget-panel header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 6px 5px 8px;border-bottom:1px solid #504945;background:#3c3836}
+.telegram-widget-title{font-size:11px;color:#fabd2f;text-transform:uppercase;letter-spacing:.05em}
+.telegram-widget-panel .icon-button{width:22px;height:22px;min-height:22px;padding:3px}
+.telegram-widget-panel .icon-button img{width:14px;height:14px}
+body.retro-ui .telegram-widget-link{display:flex;align-items:center;gap:8px;margin:6px;padding:7px 9px;border:1px solid #665c54;background:#282828;color:#ebdbb2;text-decoration:none;font-size:12px;box-shadow:inset 1px 1px #3c3836,inset -1px -1px #1d2021}
+body.retro-ui .telegram-widget-link:hover{background:#504945;border-color:#fabd2f;color:#fbf1c7}
+.telegram-widget-icon{width:18px;height:18px;fill:#2AABEE;flex:none}
+body.retro-ui .telegram-widget-link:hover .telegram-widget-icon{fill:#fbf1c7}
+.telegram-widget-toggle{display:grid;place-items:center;width:44px;height:44px;padding:0;border:1px solid #504945;border-radius:50%;background:#2AABEE;color:#fff;box-shadow:inset 1px 1px #63c6f5,inset -1px -1px #0d6d9e}
+.telegram-widget-toggle svg{width:26px;height:26px;fill:currentColor}
+body.retro-ui .telegram-widget-toggle{min-height:44px;padding:0;border-radius:50%;border-color:#504945;background:#2AABEE;color:#fff;box-shadow:inset 1px 1px #63c6f5,inset -1px -1px #0d6d9e}
+body.retro-ui .telegram-widget-toggle:hover:not(:disabled){background:#26A5E4;border-color:#fabd2f;color:#fff}
+@media(max-width:760px){
+  body[data-view="map"]:has(#selection:not([hidden])) .telegram-widget{bottom:calc(12px + 38dvh)}
+}

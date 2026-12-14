@@ -22,8 +22,8 @@ syncHeaderHeight();
 import {loadConsistentProjection,scheduleAutomaticRetry} from './projection-sync.js?v=auto-recovery-20261031';
 import {refreshStateView} from './view-state.js?v=quiet-refresh-20261031';
 import {PRINCIPLES} from './state-principles.js';
-import {renderWall} from './wall.js?v=application-limit-20261214';
-import {renderRules} from './rules.js?v=application-limit-20261214';
+import {renderWall} from './wall.js?v=telegram-widget-20261214';
+import {renderRules} from './rules.js?v=telegram-widget-20261214';
 import {renderMilitaryPanel,renderMilitaryDiplomacy,renderMilitaryContract,renderMilitaryAdminQueue} from './military-ui.js?v=conquest-20261110fb';
 import {renderLocalEventAdmin} from './local-events.js?v=conquest-20261110f';
 import {makeSortable,filterRows} from './table-tools.js?v=conquest-20261110f';
@@ -2330,8 +2330,24 @@ function syncRetroShell(){
   buildRetroSidebar();updateRetroShellChrome();
 }
 
+function initTelegramWidget(){
+  const widget=$('telegram-widget');if(!widget)return;
+  const panel=widget.querySelector('.telegram-widget-panel'),toggle=widget.querySelector('.telegram-widget-toggle');
+  if(!panel||!toggle)return;
+  const key='fauxlore-telegram-chat-open',phone=window.matchMedia('(max-width:760px)');
+  let stored=null;try{stored=localStorage.getItem(key);}catch{}
+  let explicit=stored==='1'||stored==='0';
+  let open=explicit?stored==='1':!phone.matches;
+  const render=()=>{widget.dataset.open=open?'true':'false';panel.hidden=!open;toggle.hidden=open;};
+  const setOpen=value=>{open=value;explicit=true;try{localStorage.setItem(key,value?'1':'0');}catch{}render();};
+  widget.querySelector('[data-telegram-close]')?.addEventListener('click',()=>setOpen(false));
+  toggle.addEventListener('click',()=>setOpen(true));
+  phone.addEventListener?.('change',()=>{if(!explicit){open=!phone.matches;render();}});
+  render();
+}
 export function initUI(notify){
   showStatus=notify;
+  initTelegramWidget();
   updateTopNavigation('map');
   $('app-brand').onclick=()=>{if(confirmLeaveEdits())showMap();};
   document.querySelectorAll('[data-top-view]').forEach(button=>button.onclick=()=>{

@@ -82,6 +82,14 @@ begin
     and p.province_class<>'Колония';
   if bad>0 then raise exception 'Активные колонии без класса Колония: %', bad; end if;
 
+  if to_regprocedure('fauxlore.province_production_bonus(integer,integer)') is not null then
+    raise exception 'Дублирующий бонус province_production_bonus всё ещё существует';
+  end if;
+  if position('province_production_bonus' in pg_get_functiondef('fauxlore.province_slot_output(integer)'::regprocedure))>0
+     or position('province_production_bonus' in pg_get_functiondef('fauxlore.province_slot_output_base(integer)'::regprocedure))>0 then
+    raise exception 'Дублирующий бонус всё ещё применяется в расчёте ячеек';
+  end if;
+
   raise notice 'Slot output checks passed on % sample provinces', cardinality(sample);
 end $check$;
 

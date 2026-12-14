@@ -242,6 +242,8 @@ export async function handleProvinceProjection(request, {
       data_revision: map.data_revision,
       live_revision: map.live_revision,
       effectiveControl: economy.effectiveControl,
+      productionControl: economy.productionControl,
+      controlCap: economy.controlCap,
       populationGrowth: economy.populationGrowth,
       taxes: economy.taxes,
       production: economy.production,

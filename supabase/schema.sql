@@ -5282,10 +5282,12 @@ $$;
 -- Name: map_payload_unfiltered(); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.map_payload_unfiltered() RETURNS jsonb
-    LANGUAGE sql STABLE
-    SET search_path TO ''
-    AS $$
+CREATE FUNCTION fauxlore.map_payload_unfiltered()
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE
+ SET search_path TO ''
+AS $$
 with state_social_rates as materialized (
   select sp.state_id id, fauxlore.effective_social_rate(sp.state_id,'crime',sp.crime) crime,
     fauxlore.effective_social_rate(sp.state_id,'corruption',sp.corruption) corruption
@@ -5299,8 +5301,8 @@ layers as (select v.province_id,jsonb_object_agg(v.layer,jsonb_build_object('id'
   case when v.layer='states' then jsonb_build_object('crime',coalesce((select r.crime from state_social_rates r where r.id=c.id),0.2),'corruption',coalesce((select r.corruption from state_social_rates r where r.id=c.id),0.2),'estate_tax_rates',(select r.rates from state_tax_rates r where r.id=c.id)) else '{}'::jsonb end) data
   from fauxlore.province_values v join visible p on p.id=v.province_id join fauxlore.map_categories c on c.layer=v.layer and c.id=v.category_id where (v.layer<>'resources' or exists(select 1 from fauxlore.province_values owner where owner.province_id=v.province_id and owner.layer='states') or exists(select 1 from fauxlore.accounts account_row where account_row.auth_user_id=auth.uid() and account_row.role='admin')) group by v.province_id)
 select s.data||jsonb_build_object('provinces',coalesce((select jsonb_agg(case when p.kind='sea' then to_jsonb(p)-array['province_type','population','development','taxes','production','warehouse','control','occupation','tension','has_capital_marker','has_city_marker']
-  else to_jsonb(p)||jsonb_build_object('layers',coalesce(l.data,'{}'),'occupation_color',coalesce(c.color,(select colony_state.color from fauxlore.colonization_missions cm join fauxlore.map_categories colony_state on colony_state.layer='states' and colony_state.id=cm.state_id where cm.province_id=p.id and cm.status='active' limit 1)),'occupation_estate_tax_rates',case when c.id is not null then (select r.rates from state_tax_rates r where r.id=c.id) else null end,'occupation_crime',(select r.crime from state_social_rates r where r.id=c.id),'occupation_corruption',(select r.corruption from state_social_rates r where r.id=c.id)) end||jsonb_build_object('application_pending',exists(select 1 from fauxlore.application_provinces ap where ap.province_id=p.id)) order by p.id)
-  from visible p left join layers l on l.province_id=p.id left join fauxlore.map_categories c on c.layer='states' and lower(c.name)=lower(p.occupation)),'[]'),
+  else to_jsonb(p)||jsonb_build_object('layers',coalesce(l.data,'{}'),'occupation_color',coalesce(c.color,(select colony_state.color from fauxlore.colonization_missions cm join fauxlore.map_categories colony_state on colony_state.layer='states' and colony_state.id=cm.state_id where cm.province_id=p.id and cm.status='active' limit 1)),'occupation_estate_tax_rates',case when c.id is not null then (select r.rates from state_tax_rates r where r.id=c.id) else null end,'occupation_crime',(select r.crime from state_social_rates r where r.id=c.id),'occupation_corruption',(select r.corruption from state_social_rates r where r.id=c.id),'control_cap',coalesce(ptr.control_cap,100),'base_production_control',least(coalesce(p.control,100),coalesce(ptr.control_cap,100))) end||jsonb_build_object('application_pending',exists(select 1 from fauxlore.application_provinces ap where ap.province_id=p.id)) order by p.id)
+  from visible p left join layers l on l.province_id=p.id left join fauxlore.map_categories c on c.layer='states' and lower(c.name)=lower(p.occupation) left join fauxlore.province_type_rules ptr on ptr.province_type=p.province_class),'[]'),
   'pending_application_provinces',coalesce((select jsonb_agg(ap.province_id order by ap.province_id) from fauxlore.application_provinces ap),'[]'::jsonb),
   'categories',coalesce((select jsonb_agg(to_jsonb(c)||case when c.layer='states' then jsonb_build_object('crime',coalesce((select r.crime from state_social_rates r where r.id=sp.state_id),0.2),'corruption',coalesce((select r.corruption from state_social_rates r where r.id=sp.state_id),0.2),'estate_tax_rates',(select r.rates from state_tax_rates r where r.id=c.id)) else '{}'::jsonb end order by c.layer,c.id) from fauxlore.map_categories c left join fauxlore.state_profiles sp on sp.state_id=c.id and c.layer='states'),'[]'),
   'colonies',coalesce((select jsonb_agg(jsonb_build_object('province_id',m.province_id,'state_id',m.state_id,'state_name',c.name,'color',c.color)) from fauxlore.colonization_missions m join fauxlore.map_categories c on c.layer='states' and c.id=m.state_id where m.status='active' and exists(select 1 from visible p where p.id=m.province_id)),'[]'::jsonb),
@@ -7495,45 +7497,15 @@ $$;
 
 
 --
--- Name: province_production_bonus(integer, integer); Type: FUNCTION; Schema: fauxlore; Owner: -
---
-
-CREATE FUNCTION fauxlore.province_production_bonus(province_key integer, state_value integer) RETURNS numeric
-    LANGUAGE sql STABLE SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
-  select coalesce(
-    (case when sp.principles->>'economy'='Крепостничество' then .50 else 0 end)
-    +(case when sp.principles->>'economy'='Работорговля' then 1 else 0 end)
-    -(case when sp.principles->>'economy'='Корсарство' then .20 else 0 end)
-    +(case when sp.principles->>'structure'='Ленное право' and p.province_class in ('Поселение','Городок') then .10 else 0 end)
-    +(case when (sp.principles->>'structure'='Консорциум' or sp.principles->>'economy'='Гильдии')
-             and p.province_class in ('Городок','Город','Столица') then .20 else 0 end)
-    +(case when race.name='Дварфы' and resource.name in ('Металлы','Драгоценные металлы') then .20 else 0 end)
-    +(case when race.name='Полуэльфы' and resource.name='Эфемера' then 3 else 0 end),0)
-  from fauxlore.provinces p
-  left join fauxlore.state_profiles sp on sp.state_id=state_value
-  left join fauxlore.province_values rv on rv.province_id=p.id and rv.layer='races'
-  left join fauxlore.map_categories race on race.layer='races' and race.id=rv.category_id
-  left join lateral (
-    select c.name
-    from fauxlore.province_resources_slot s
-    join fauxlore.map_categories c on c.layer='resources' and c.id=s.resource_id
-    where s.province_id=p.id
-    order by s.slot desc limit 1
-  ) resource on true
-  where p.id=province_key
-$$;
-
-
---
 -- Name: province_slot_output(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.province_slot_output(province_key integer) RETURNS TABLE(slot smallint, resource_name text, amount numeric)
-    LANGUAGE sql STABLE SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
+CREATE FUNCTION fauxlore.province_slot_output(province_key integer)
+ RETURNS TABLE(slot smallint, resource_name text, amount numeric)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $$
   with cfg as (select config from fauxlore.economy_parameters where singleton=true),
   prov as (
     select p.id,p.population,p.development,p.occupation,p.landform,p.relief,p.soil,
@@ -7576,7 +7548,7 @@ CREATE FUNCTION fauxlore.province_slot_output(province_key integer) RETURNS TABL
       (1-fauxlore.effective_social_rate(slots.owner_id,'crime',slots.crime))*
       greatest(0,1+fauxlore.state_permanent_modifier_total(slots.controller_id,
         array['production','urban_production','regional_production','metal_production','ephemera_production'],
-        slots.id,slots.resource_name)+fauxlore.province_production_bonus(slots.id,slots.controller_id))*
+        slots.id,slots.resource_name))*
       case when slots.occupation is not null and lower(slots.occupation)<>lower(coalesce((select name from fauxlore.map_categories where layer='states' and id=slots.owner_id),''))
         then coalesce((cfg.config->>'occupationMultiplier')::numeric,.5) else 1 end*
       case slots.climate_name when 'Холодный' then .8 when 'Тропический' then 1.2 else 1 end*
@@ -7599,10 +7571,12 @@ $$;
 -- Name: province_slot_output_base(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.province_slot_output_base(province_key integer) RETURNS TABLE(slot smallint, resource_name text, amount numeric)
-    LANGUAGE sql STABLE SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
+CREATE FUNCTION fauxlore.province_slot_output_base(province_key integer)
+ RETURNS TABLE(slot smallint, resource_name text, amount numeric)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $$
   with cfg as (select config from fauxlore.economy_parameters where singleton=true),
   prov as (
     select p.id,p.population,p.development,p.occupation,p.landform,p.relief,p.soil,
@@ -7645,7 +7619,7 @@ CREATE FUNCTION fauxlore.province_slot_output_base(province_key integer) RETURNS
       (1-fauxlore.effective_social_rate_base(slots.owner_id,'crime',slots.crime))*
       greatest(0,1+fauxlore.state_permanent_modifier_total_base(slots.controller_id,
         array['production','urban_production','regional_production','metal_production','ephemera_production'],
-        slots.id,slots.resource_name)+fauxlore.province_production_bonus(slots.id,slots.controller_id))*
+        slots.id,slots.resource_name))*
       case when slots.occupation is not null and lower(slots.occupation)<>lower(coalesce((select name from fauxlore.map_categories where layer='states' and id=slots.owner_id),''))
         then coalesce((cfg.config->>'occupationMultiplier')::numeric,.5) else 1 end*
       case slots.climate_name when 'Холодный' then .8 when 'Тропический' then 1.2 else 1 end*
@@ -10674,10 +10648,12 @@ $$;
 -- Name: state_resource_balances(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.state_resource_balances(target_state integer) RETURNS TABLE(resource_name text, amount numeric, status text)
-    LANGUAGE sql STABLE SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
+CREATE FUNCTION fauxlore.state_resource_balances(target_state integer)
+ RETURNS TABLE(resource_name text, amount numeric, status text)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $$
   with cfg as (
     select config from fauxlore.economy_parameters where singleton=true
   ),
@@ -10688,7 +10664,7 @@ CREATE FUNCTION fauxlore.state_resource_balances(target_state integer) RETURNS T
     where p.kind='land'
   ),
   output as (
-    select o.resource_name,sum(o.amount)::numeric amount
+    select o.resource_name, sum(o.amount)::numeric amount
     from fauxlore.provinces p
     join fauxlore.province_values ov on ov.province_id=p.id and ov.layer='states'
     left join fauxlore.map_categories owner on owner.layer='states' and owner.id=ov.category_id
@@ -10699,18 +10675,25 @@ CREATE FUNCTION fauxlore.state_resource_balances(target_state integer) RETURNS T
         then occupier.id else ov.category_id end)=target_state
     group by o.resource_name
   ),
+  trade as (
+    select t.resource_name,
+      t.contract_import + t.zone_import - t.contract_export - t.zone_export as amount
+    from fauxlore.state_trade_flows(target_state) t
+  ),
   amounts as (
     select resource->>'name' resource_name,
       (coalesce(output.amount,0)
         - floor(owned_population.population/10*(resource->>'consumption')::numeric*
           greatest(0,1+fauxlore.state_permanent_modifier_total_base(
-            target_state,array['consumption','other_consumption','precious_consumption'],null,resource->>'name'))))::numeric amount
+            target_state,array['consumption','other_consumption','precious_consumption'],null,resource->>'name')))
+        + coalesce(trade.amount,0))::numeric amount
     from cfg
     cross join owned_population
     cross join lateral jsonb_array_elements(cfg.config->'resources') resource
     left join output on output.resource_name=resource->>'name'
+    left join trade on trade.resource_name=resource->>'name'
   )
-  select resource_name,amount,
+  select resource_name, amount,
     case when amount<=-100 then 'deficit' when amount>=500 then 'surplus' else 'normal' end status
   from amounts
 $$;
@@ -10720,10 +10703,12 @@ $$;
 -- Name: state_resource_forecast(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.state_resource_forecast(target_state integer) RETURNS TABLE(resource_name text, production numeric, consumption numeric, available numeric, keep_percent numeric, zone_export numeric)
-    LANGUAGE sql STABLE SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
+CREATE FUNCTION fauxlore.state_resource_forecast(target_state integer)
+ RETURNS TABLE(resource_name text, production numeric, consumption numeric, available numeric, keep_percent numeric, zone_export numeric)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $$
   with cfg as (
     select config from fauxlore.economy_parameters where singleton=true
   ),
@@ -10734,7 +10719,7 @@ CREATE FUNCTION fauxlore.state_resource_forecast(target_state integer) RETURNS T
     where p.kind='land'
   ),
   output as (
-    select o.resource_name,sum(o.amount)::numeric production
+    select o.resource_name, sum(o.amount)::numeric production
     from fauxlore.provinces p
     join fauxlore.province_values ov on ov.province_id=p.id and ov.layer='states'
     left join fauxlore.map_categories owner on owner.layer='states' and owner.id=ov.category_id
@@ -10746,7 +10731,7 @@ CREATE FUNCTION fauxlore.state_resource_forecast(target_state integer) RETURNS T
     group by o.resource_name
   ),
   contract_out as (
-    select good->>'name' resource_name,sum((good->>'quantity')::numeric) quantity
+    select good->>'name' resource_name, sum((good->>'quantity')::numeric) quantity
     from fauxlore.trade_agreements a
     cross join lateral jsonb_array_elements(
       case when a.from_state_id=target_state then coalesce(a.terms->'from_goods','[]'::jsonb)
@@ -10757,6 +10742,10 @@ CREATE FUNCTION fauxlore.state_resource_forecast(target_state integer) RETURNS T
       and (a.from_state_id=target_state or a.to_state_id=target_state)
     group by good->>'name'
   ),
+  imports as (
+    select t.resource_name, (t.contract_import + t.zone_import)::numeric amount
+    from fauxlore.state_trade_flows(target_state) t
+  ),
   amounts as (
     select resource_row->>'name' resource_name,
       coalesce(output.production,0)::numeric production,
@@ -10764,6 +10753,7 @@ CREATE FUNCTION fauxlore.state_resource_forecast(target_state integer) RETURNS T
         greatest(0,1+fauxlore.state_permanent_modifier_total(
           target_state,array['consumption','other_consumption','precious_consumption'],null,resource_row->>'name')))::numeric consumption,
       coalesce(contract_out.quantity,0)::numeric contract_out,
+      coalesce(imports.amount,0)::numeric imported,
       coalesce((select keep_percent from fauxlore.state_resource_trade_policies
         where state_id=target_state and resource_name=resource_row->>'name'),100)::numeric keep
     from cfg
@@ -10771,13 +10761,14 @@ CREATE FUNCTION fauxlore.state_resource_forecast(target_state integer) RETURNS T
     cross join lateral jsonb_array_elements(cfg.config->'resources') resource_row
     left join output on output.resource_name=resource_row->>'name'
     left join contract_out on contract_out.resource_name=resource_row->>'name'
+    left join imports on imports.resource_name=resource_row->>'name'
   ),
   residuals as (
-    select resource_name,production,consumption,keep,
-      greatest(0,production-consumption-contract_out)::numeric residual
+    select resource_name, production, consumption, keep,
+      greatest(0, production - consumption - contract_out + imported)::numeric residual
     from amounts
   )
-  select resource_name,production,consumption,
+  select resource_name, production, consumption,
     (residual*keep/100)::numeric available,
     keep::numeric keep_percent,
     (residual-residual*keep/100)::numeric zone_export
@@ -10789,10 +10780,12 @@ $$;
 -- Name: state_resource_forecast_api(text, text, jsonb, uuid); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.state_resource_forecast_api(path text, method text, body jsonb, request_id uuid) RETURNS jsonb
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO ''
-    AS $_$
+CREATE FUNCTION fauxlore.state_resource_forecast_api(path text, method text, body jsonb, request_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $$
 declare actor fauxlore.accounts; target_state integer;
 begin
   if path !~ '^(my|admin)/states/[0-9]+/resource-forecast$' or method<>'GET' or body<>'{}'::jsonb then
@@ -10807,76 +10800,23 @@ begin
     select jsonb_agg(jsonb_build_object(
       'resource',f.resource_name,'category',r.r->>'category',
       'production',f.production,'consumption',f.consumption,
-      'balance',f.production-f.consumption,'available',f.available)
+      'import',coalesce(t.contract_import,0)+coalesce(t.zone_import,0),
+      'export',coalesce(t.contract_export,0)+coalesce(t.zone_export,0),
+      'contract_import',coalesce(t.contract_import,0),
+      'zone_import',coalesce(t.zone_import,0),
+      'contract_export',coalesce(t.contract_export,0),
+      'zone_export',coalesce(t.zone_export,0),
+      'balance',f.production-f.consumption
+        +coalesce(t.contract_import,0)+coalesce(t.zone_import,0)
+        -coalesce(t.contract_export,0)-coalesce(t.zone_export,0),
+      'available',f.available)
       order by r.r->>'category',f.resource_name)
     from fauxlore.state_resource_forecast(target_state) f
     cross join lateral (select r from fauxlore.economy_parameters ep
       cross join lateral jsonb_array_elements(ep.config->'resources') r
-      where ep.singleton=true and r->>'name'=f.resource_name limit 1) r),'[]'::jsonb));
-end $_$;
-
-
---
--- Name: state_resource_modifier_rows(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
---
-
-CREATE FUNCTION fauxlore.state_resource_modifier_rows(target_state integer) RETURNS jsonb
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
-declare
-  current_revision text;
-  cached jsonb;
-  computed jsonb;
-begin
-  if target_state is null then return '[]'::jsonb; end if;
-
-  select coalesce((select value_json#>>'{}' from fauxlore._settings where key='data_revision'),'')||':'||
-         coalesce((select value_json#>>'{}' from fauxlore._settings where key='live_revision'),'')
-    into current_revision;
-
-  select rows into cached
-  from fauxlore.state_resource_modifier_cache
-  where state_id=target_state and revision=current_revision;
-  if cached is not null then return cached; end if;
-
-  select coalesce(jsonb_agg(jsonb_build_object(
-    'source_kind','resource','source',b.resource_name,'key',e.modifier_key,'effect',e.effect,
-    'value',e.value,'unit',e.unit,'scope',e.scope,'condition','','status','Активен',
-    'duration',case b.status when 'deficit' then 'Пока дефицит' else 'Пока профицит' end,
-    'target_province_id',null::integer,'target_trade_zone_id',null::integer)
-    order by b.resource_name,e.sort_order),'[]'::jsonb)
-    into computed
-  from fauxlore.state_resource_balances(target_state) b
-  join fauxlore.resource_balance_effects e on e.resource_name=b.resource_name and e.status=b.status
-  left join fauxlore.state_profiles sp on sp.state_id=target_state
-  left join fauxlore.map_categories rel on rel.layer='religions' and rel.id=sp.official_religion_id
-  where e.exclude_religion is null or coalesce(rel.name,'')<>e.exclude_religion;
-
-  insert into fauxlore.state_resource_modifier_cache(state_id,revision,rows,updated_at)
-  values(target_state,current_revision,computed,now())
-  on conflict(state_id) do update
-    set revision=excluded.revision,rows=excluded.rows,updated_at=excluded.updated_at;
-  return computed;
-end $$;
-
-
---
--- Name: state_slot_output(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
---
-
-CREATE FUNCTION fauxlore.state_slot_output(target_state integer) RETURNS TABLE(resource_name text, amount numeric)
-    LANGUAGE sql STABLE SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
-  select o.resource_name, sum(o.amount)::numeric as amount
-  from fauxlore.provinces p
-  join fauxlore.province_values ov on ov.province_id=p.id and ov.layer='states' and ov.category_id=target_state
-  cross join lateral fauxlore.province_slot_output(p.id) o
-  where p.kind='land'
-  group by o.resource_name
-  order by o.resource_name
-$$;
+      where ep.singleton=true and r->>'name'=f.resource_name limit 1) r
+    left join fauxlore.state_trade_flows(target_state) t on t.resource_name=f.resource_name),'[]'::jsonb));
+end $function$
 
 
 --
@@ -11104,6 +11044,33 @@ CREATE FUNCTION fauxlore.states_within_radius(p_state integer, p_radius integer)
   select distinct o.state_id
   from bfs join owned o on o.province_id = bfs.pid
   where o.state_id <> p_state;
+$$;
+
+
+--
+-- Name: state_trade_flows(target_state integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.state_trade_flows(target_state integer)
+ RETURNS TABLE(resource_name text, contract_import numeric, contract_export numeric, zone_import numeric, zone_export numeric)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $$
+  with latest as (
+    select r.year, r.turn
+    from fauxlore.trade_state_resource_turns r
+    order by r.year desc, r.turn desc
+    limit 1
+  )
+  select t.resource_name,
+         coalesce(t.contract_import,0)::numeric,
+         coalesce(t.contract_export,0)::numeric,
+         coalesce(t.zone_import,0)::numeric,
+         coalesce(t.zone_export,0)::numeric
+  from fauxlore.trade_state_resource_turns t
+  cross join latest l
+  where t.year = l.year and t.turn = l.turn and t.state_id = target_state
 $$;
 
 
@@ -11603,29 +11570,14 @@ $$;
 -- Name: trade_resource_surplus_base(integer, text); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.trade_resource_surplus_base(state_value integer, resource_value text) RETURNS numeric
-    LANGUAGE sql STABLE SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
-  with cfg as (select config from fauxlore.economy_parameters where singleton=true),
-  resource_config as (select r from cfg cross join lateral jsonb_array_elements(cfg.config->'resources') r where r->>'name'=resource_value limit 1),
-  owned_population as (
-    select coalesce(sum(p.population),0)::numeric amount from fauxlore.provinces p
-    join fauxlore.province_values owner on owner.province_id=p.id and owner.layer='states' and owner.category_id=state_value
-    where p.kind='land'
-  ),
-  output as (
-    select coalesce(sum(o.amount),0)::numeric amount
-    from fauxlore.provinces p
-    join fauxlore.province_values ov on ov.province_id=p.id and ov.layer='states'
-    left join fauxlore.map_categories owner on owner.layer='states' and owner.id=ov.category_id
-    left join fauxlore.map_categories occupier on occupier.layer='states' and lower(occupier.name)=lower(p.occupation)
-    cross join lateral fauxlore.province_slot_output_base(p.id) o
-    where p.kind='land' and o.resource_name=resource_value
-      and (case when p.occupation is not null and lower(p.occupation)<>lower(coalesce(owner.name,'')) then occupier.id else ov.category_id end)=state_value
-  )
-  select coalesce(output.amount,0)-floor(owned_population.amount/10*(resource_config.r->>'consumption')::numeric*greatest(0,1+fauxlore.state_permanent_modifier_total_base(state_value,array['consumption','other_consumption','precious_consumption'],null,resource_value)))
-  from output cross join owned_population cross join resource_config
+CREATE FUNCTION fauxlore.trade_resource_surplus_base(state_value integer, resource_value text)
+ RETURNS numeric
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $$
+  select coalesce((select b.amount from fauxlore.state_resource_balances(state_value) b
+    where b.resource_name=resource_value),0)
 $$;
 
 
@@ -12891,8 +12843,6 @@ $$;
 --
 -- Name: fauxlore_api(text, text, jsonb, uuid); Type: FUNCTION; Schema: public; Owner: -
 --
-
-
 
 
 --
@@ -24574,6 +24524,13 @@ GRANT ALL ON FUNCTION fauxlore.state_tax_rates_api(path text, method text, body 
 
 REVOKE ALL ON FUNCTION fauxlore.state_trade_duty_api(path text, method text, body jsonb, request_id uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION fauxlore.state_trade_duty_api(path text, method text, body jsonb, request_id uuid) TO authenticated;
+
+
+--
+-- Name: FUNCTION state_trade_flows(target_state integer); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.state_trade_flows(target_state integer) FROM PUBLIC;
 
 
 --

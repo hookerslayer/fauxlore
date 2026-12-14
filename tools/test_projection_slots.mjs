@@ -11,6 +11,9 @@ const province={id:1,kind:'land',name:'Тест',province_class:'Городок'
   slots:['Зерно','Лес','Соль'],relief:'plains',landform:'forest',soil:'poor',
   layers:{states:{name:'Государство',crime:.1,corruption:.1},races:{name:'Люди',id:1},religions:{name:'Правоверие',id:1},climate:{name:'Умеренный'}}};
 const economy=calculateProvinceEconomy(province,'Государство');
+assert.equal(economy.effectiveControl,100);
+assert.equal(economy.productionControl,80,'Production control must be capped by province type');
+assert.equal(economy.controlCap,80);
 assert.equal(economy.slotLines.length,3);
 assert.equal(economy.slotLines[0].amount,195);
 assert.equal(economy.slotLines[1].amount,85);

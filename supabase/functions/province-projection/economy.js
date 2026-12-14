@@ -162,7 +162,7 @@ export function calculateProvinceEstateTaxes(province,beneficiary=province?.laye
 }
 
 export function calculateProvinceEconomy(province, beneficiary=province?.layers?.states?.name,stateContext=null) {
-  if(!province||province.kind!=='land')return {taxes:null,production:null,tradeInfluence:null,populationGrowth:null,recruitGrowth:null,recruitLimit:null,missing:['not-land']};
+  if(!province||province.kind!=='land')return {taxes:null,production:null,tradeInfluence:null,populationGrowth:null,recruitGrowth:null,recruitLimit:null,productionControl:null,controlCap:null,missing:['not-land']};
   const provinceClass=provinceClassOf(province);
   const type=activeConfig.provinceModifiers?.[provinceClass];
   const share=calculateProvinceShare(province,beneficiary);
@@ -173,6 +173,8 @@ export function calculateProvinceEconomy(province, beneficiary=province?.layers?
   const controlPercent=effectiveProvinceControl(province,stateContext);
   const control=controlPercent===null?null:controlPercent/100;
   const productionControl=controlPercent===null?null:Math.min(controlPercent,PROVINCE_CONTROL_CAPS[provinceClass]??100)/100;
+  const controlCap=PROVINCE_CONTROL_CAPS[provinceClass]??100;
+  const productionControlPercent=controlPercent===null?null:Math.min(controlPercent,controlCap);
   if(control===null)missing.push('control-modifier');
   const population=Math.max(0,Number(province.population)||0);
   const stateLayer=province.layers?.states;
@@ -222,7 +224,7 @@ export function calculateProvinceEconomy(province, beneficiary=province?.layers?
   const recruitEffect=groupStatusEffect(province,'race','recruit')*groupStatusEffect(province,'religion','recruit');
   const recruitGrowth=recruitGrowthModifier===undefined||control===null||development===null?null:floorToInteger(population/1000*recruitGrowthModifier*control*share*(1+provincePermanentModifier(province,stateContext,'recruit_growth'))*(1+recipientCrime*effects.crimeRecruitBonus)*recruitEffect*development);
   const recruitLimit=recruitLimitModifier===undefined||!estateCounts||control===null||development===null?null:floorToInteger(population/10*recruitLimitModifier*estateRecruitModifier*control*share*(1+provincePermanentModifier(province,stateContext,'recruit_limit'))*recruitEffect*development);
-  return {taxes,grossTaxes,corruptionTaxLoss,crimeTaxLoss,production,slotLines,tradeInfluence,populationGrowth,recruitGrowth,recruitLimit,effectiveControl:controlPercent,crime,missing};
+  return {taxes,grossTaxes,corruptionTaxLoss,crimeTaxLoss,production,slotLines,tradeInfluence,populationGrowth,recruitGrowth,recruitLimit,effectiveControl:controlPercent,productionControl:productionControlPercent,controlCap,crime,missing};
 }
 
 // Province value uses the workbook's weighted components. Recruitment limits

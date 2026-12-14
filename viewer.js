@@ -1,4 +1,4 @@
-import {initUI,hydrateUI,api,loadInitialMap,settings,LAYERS,TERRAIN_FIELD_CONFIG,isAdmin,isAdminEditing,isAdminPainting,canRenameProvince,canRenameMarker,consistentProvinceProjectionApi} from './ui.js?v=mobile-selection-20261214';
+import {initUI,hydrateUI,api,loadInitialMap,settings,LAYERS,TERRAIN_FIELD_CONFIG,isAdmin,isAdminEditing,isAdminPainting,canRenameProvince,canRenameMarker,consistentProvinceProjectionApi} from './ui.js?v=p0-economy2-20261214';
 import {localEventsApi} from './supabase-api.js?v=wall-cat-costume-20261202';
 import {showLocalEvent,positionLocalEvent,closeLocalEvent} from './local-events.js?v=conquest-20261110f';
 import {militaryMapApi,militaryOrderApi,upgradeProvinceCityApi} from './supabase-api.js?v=wall-cat-costume-20261202';
@@ -930,23 +930,24 @@ function select(id, focus=false) {
   const occupiedByOther=p.occupation&&p.occupation!==p.layers?.states?.name;
   const canSeeEconomy=isAdmin()||(occupiedByOther?p.occupation_estate_tax_rates!=null:p.layers?.states?.estate_tax_rates!=null);
   const economy=canSeeEconomy?(provinceProjectionCache.get(id)||{}):{};
-  const entries=p.kind==='sea'?[['ID',id],['Название',p.name],['Площадь',`${p.area.toLocaleString('ru-RU')} km²`],['Тип объекта','Море']]:[['ID',id],['Тип объекта',p.kind==='lake'?'Озеро':'Суша'],['Название',p.name],['Раса',p.layers?.races?.name],['Религия',p.layers?.religions?.name],['Государство',p.layers?.states?.name],['Оккупация',p.occupation],['Тип провинции',p.province_class||p.province_type],['Население',Number(p.population??0).toLocaleString('ru-RU')],['Прирост населения (расчёт)',economy.populationGrowth?.toLocaleString('ru-RU')],['Торговый статус',p.trade_status],['Ресурсы',(p.slots||[]).some(Boolean)?p.slots.map((name,index)=>name?`${index+1}. ${name}`:null).filter(Boolean).join(' · '):'—'],['Торговая зона',p.layers?.trade?.name],['Развитие',p.development],['Контроль',`${p.control??100}%`],['Налоги (расчёт)',economy.taxes],['Производство, G (расчёт)',economy.production],['Торговое влияние (расчёт)',economy.tradeInfluence],['Прирост рекрутов (расчёт)',economy.recruitGrowth],['Лимит рекрутов (расчёт)',economy.recruitLimit],['Ценность (расчёт)',economy.value??null],['Климат',p.layers?.climate?.name],['Рельеф',fieldLabel('relief',p.relief)],['Местность',fieldLabel('landform',p.landform)],['Почва',fieldLabel('soil',p.soil)],['Площадь',`${p.area.toLocaleString('ru-RU')} km²`]];
+  const entries=p.kind==='sea'?[['ID',id],['Название',p.name],['Площадь',`${p.area.toLocaleString('ru-RU')} km²`],['Тип объекта','Море']]:[['ID',id],['Тип объекта',p.kind==='lake'?'Озеро':'Суша'],['Название',p.name],['Раса',p.layers?.races?.name],['Религия',p.layers?.religions?.name],['Государство',p.layers?.states?.name],['Оккупация',p.occupation],['Тип провинции',p.province_class||p.province_type],['Население',Number(p.population??0).toLocaleString('ru-RU')],['Прирост населения (расчёт)',economy.populationGrowth?.toLocaleString('ru-RU')],['Торговый статус',p.trade_status],['Ресурсы',(p.slots||[]).some(Boolean)?p.slots.map((name,index)=>name?`${index+1}. ${name}`:null).filter(Boolean).join(' · '):'—'],['Торговая зона',p.layers?.trade?.name],['Развитие',p.development],['Контроль',`${Number(p.base_production_control??p.control??100)}%`],['Налоги (расчёт)',economy.taxes],['Производство, G (расчёт)',economy.production],['Торговое влияние (расчёт)',economy.tradeInfluence],['Прирост рекрутов (расчёт)',economy.recruitGrowth],['Лимит рекрутов (расчёт)',economy.recruitLimit],['Ценность (расчёт)',economy.value??null],['Климат',p.layers?.climate?.name],['Рельеф',fieldLabel('relief',p.relief)],['Местность',fieldLabel('landform',p.landform)],['Почва',fieldLabel('soil',p.soil)],['Площадь',`${p.area.toLocaleString('ru-RU')} km²`]];
   if(p.kind==='land'&&!p.layers?.states?.id&&neutralMarkersInProvince(id).length)entries.push(['Колонизация','Недоступна: в провинции есть нейтральный маркер']);
   const projectionFields={
     'Прирост населения (расчёт)':'populationGrowth','Налоги (расчёт)':'taxes',
     'Производство, G (расчёт)':'production','Торговое влияние (расчёт)':'tradeInfluence',
     'Прирост рекрутов (расчёт)':'recruitGrowth','Лимит рекрутов (расчёт)':'recruitLimit',
-    'Ценность (расчёт)':'value',
+    'Ценность (расчёт)':'value','Контроль':'productionControl',
   };
-  for(const[label,value]of entries){const div=document.createElement('div');div.className='province-field';if(projectionFields[label])div.dataset.projectionKey=projectionFields[label];const name=document.createElement('span');name.textContent=`${label}: `;const content=document.createElement('strong');content.textContent=val(value);div.append(name,content);details.append(div);}
+  for(const[label,value]of entries){const div=document.createElement('div');div.className='province-field';if(projectionFields[label])div.dataset.projectionKey=projectionFields[label];if(label==='Контроль')div.title='Контроль с учётом предела класса: поселение 60%, городок 80%, город и столица 100%.';const name=document.createElement('span');name.textContent=`${label}: `;const content=document.createElement('strong');content.textContent=val(value);div.append(name,content);details.append(div);}
   if(p.kind==='land'&&p.province_class==='Городок'&&Number(p.development||0)>=150){const upgradeButton=document.createElement('button');upgradeButton.type='button';upgradeButton.className='province-upgrade-button';upgradeButton.textContent='Повысить до города';upgradeButton.onclick=async()=>{upgradeButton.disabled=true;try{const result=await upgradeProvinceCityApi(id);status(`Провинция повышена до города (${result.city_count}/${result.city_limit})`,5000);window.dispatchEvent(new Event('map:refresh'));}catch(error){status(error.message,5000);upgradeButton.disabled=false;}};details.append(upgradeButton);}
   if(p.kind==='land'&&canSeeEconomy&&!provinceProjectionCache.has(id)&&!provinceProjectionPending.has(id)){
     const request=consistentProvinceProjectionApi(id).then(result=>{
       provinceProjectionCache.set(id,result);
       if(selected!==id)return;
       document.querySelector('#selection-details')?.querySelectorAll('[data-projection-key]').forEach(field=>{
-        const value=result[field.dataset.projectionKey];
-        field.querySelector('strong').textContent=value==null?'—':Number(value).toLocaleString('ru-RU');
+        const key=field.dataset.projectionKey,value=result[key];
+        field.querySelector('strong').textContent=value==null?'—':Number(value).toLocaleString('ru-RU')+(key==='productionControl'?'%':'');
+        if(key==='productionControl'&&value!=null)field.title=`Эффективный контроль для производства: ${Number(value).toLocaleString('ru-RU')}% (предел класса ${Number(result.controlCap??100)}%)`;
       });
     }).catch(error=>{if(selected===id&&details.isConnected){status(`${error.message}. Повторяю автоматически.`,4000);scheduleAutomaticRetry({isActive:()=>selected===id&&details.isConnected,attempt:()=>select(id)});}}).finally(()=>{if(provinceProjectionPending.get(id)===request)provinceProjectionPending.delete(id);});
     provinceProjectionPending.set(id,request);

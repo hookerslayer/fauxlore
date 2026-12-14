@@ -1,4 +1,4 @@
-import {initUI,hydrateUI,api,loadInitialMap,settings,LAYERS,TERRAIN_FIELD_CONFIG,isAdmin,isAdminEditing,isAdminPainting,canRenameProvince,canRenameMarker,consistentProvinceProjectionApi} from './ui.js?v=telegram-widget-20261214';
+import {initUI,hydrateUI,api,loadInitialMap,settings,LAYERS,TERRAIN_FIELD_CONFIG,isAdmin,isAdminEditing,isAdminPainting,canRenameProvince,canRenameMarker,consistentProvinceProjectionApi} from './ui.js?v=mobile-selection-20261214';
 import {localEventsApi} from './supabase-api.js?v=wall-cat-costume-20261202';
 import {showLocalEvent,positionLocalEvent,closeLocalEvent} from './local-events.js?v=conquest-20261110f';
 import {militaryMapApi,militaryOrderApi,upgradeProvinceCityApi} from './supabase-api.js?v=wall-cat-costume-20261202';
@@ -963,6 +963,9 @@ function select(id, focus=false) {
   window.dispatchEvent(new CustomEvent('map:selection-changed',{detail:p}));
   emitSelectedGarrisonInfo();
   if($('province-id'))$('province-id').value = id;
+  // Новая карточка открывается с шапки: название и крестик всегда видны, даже
+  // если предыдущую карточку прокручивали вниз.
+  $('selection').scrollTop = 0;
   if (focus) {
     const [bx0,by0,bx1,by1] = p.bbox;
     const [x0,y0,x1,y1] = [Math.max(bx0,region[0]),Math.max(by0,region[1]),Math.min(bx1,region[2]-1),Math.min(by1,region[3]-1)];

@@ -233,7 +233,10 @@ body.retro-ui .selection{
   overflow:auto;
 }
 body.retro-ui .selection{border:2px solid #665c54;padding:6px}
-body.retro-ui .selection header{padding:2px 0 5px;border-bottom:1px solid #504945;background:transparent}
+body.retro-ui .selection header{padding:2px 0 5px;border-bottom:1px solid #504945;background:#32302f;position:sticky;top:0;z-index:2}
+/* Встроенная форма сама прокручивает свои части; карточка с ней не должна
+   прокручиваться целиком, иначе шапка с крестиком уезжает. */
+body.retro-ui .selection.colonization-open{overflow:hidden}
 body.retro-ui .selection-open-data{min-height:24px;padding:2px 6px;font-size:11px;background:#3c3836;border:1px solid #665c54;border-radius:0}
 
 /* Диалоги, поповеры, уведомления */

@@ -22,8 +22,8 @@ syncHeaderHeight();
 import {loadConsistentProjection,scheduleAutomaticRetry} from './projection-sync.js?v=auto-recovery-20261031';
 import {refreshStateView} from './view-state.js?v=quiet-refresh-20261031';
 import {PRINCIPLES} from './state-principles.js';
-import {renderWall} from './wall.js?v=telegram-widget-20261214';
-import {renderRules} from './rules.js?v=telegram-widget-20261214';
+import {renderWall} from './wall.js?v=mobile-selection-20261214';
+import {renderRules} from './rules.js?v=mobile-selection-20261214';
 import {renderMilitaryPanel,renderMilitaryDiplomacy,renderMilitaryContract,renderMilitaryAdminQueue} from './military-ui.js?v=conquest-20261110fb';
 import {renderLocalEventAdmin} from './local-events.js?v=conquest-20261110f';
 import {makeSortable,filterRows} from './table-tools.js?v=conquest-20261110f';
@@ -300,10 +300,11 @@ function bulkRulesMarkup(){
 function queueLayout(){if(!layoutFrame)layoutFrame=requestAnimationFrame(()=>{layoutFrame=0;layoutPanels();});}
 function layoutPanels(){
   const card=$('selection'),scale=$('map-scale');
-  const shellTop=$('app-brand').closest('.app-header').getBoundingClientRect().bottom+12;
+  const header=$('app-brand').closest('.app-header');
+  const shellTop=header.getBoundingClientRect().bottom+12;
   // Anchor to the corner. Only lift the card on narrow screens if it would
   // physically intersect the scale bar; desktop always uses 12px at both edges.
-  card.style.bottom='12px';card.style.width='';
+  card.style.bottom='12px';card.style.width='';card.style.maxHeight='';
   // Открытая форма колонизации/завоевания занимает широкую панель и сама
   // перекрывает шкалу; сжимать её под шкалу нельзя — форма обрежется.
   if(!card.hidden&&!card.classList.contains('colonization-open')){
@@ -314,6 +315,10 @@ function layoutPanels(){
       else card.style.bottom=`${innerHeight-s.top+8}px`;
     }
   }
+  // Подъём карточки над шкалой и высокая карточка не должны заводить её шапку
+  // с названием и крестиком под верхнюю панель: высота считается от её низа.
+  const bottomOffset=parseFloat(card.style.bottom)||12;
+  card.style.maxHeight=`${Math.max(140,innerHeight-bottomOffset-shellTop)}px`;
   const drawer=$('drawer');
   const legend=$('legend-drawer');
   if(!legend.hidden){
@@ -2381,7 +2386,7 @@ export function initUI(notify){
   $('modal').addEventListener('click',e=>{if(e.target===$('modal'))$('modal').close();});
   const observer=new ResizeObserver(queueLayout);observer.observe($('selection'));observer.observe($('map-scale'));
   // Высота шапки в ретро-режиме зависит от содержимого, поэтому следим за ней.
-  const headerEl=document.querySelector('.app-header');if(headerEl)new ResizeObserver(syncHeaderHeight).observe(headerEl);
+  const headerEl=document.querySelector('.app-header');if(headerEl)new ResizeObserver(()=>{syncHeaderHeight();queueLayout();}).observe(headerEl);
   window.addEventListener('resize',queueLayout);
   window.addEventListener('keydown',e=>{if(e.key==='Escape'){closeAllDrawers();emit('map:tool','');toolMode='';}});
   window.addEventListener('tools:result',e=>{lastToolResult=e.detail;if($('tool-result'))$('tool-result').textContent=e.detail;queueLayout();});
@@ -2398,7 +2403,7 @@ function loadColonizationMilitary(stateId){
   colonizationMilitaryCache.set(stateId,{time:Date.now(),promise});return promise;
 }
 window.addEventListener('state:resources-changed',()=>colonizationMilitaryCache.clear());
-window.addEventListener('map:selection-changed',e=>{selectedProvince=e.detail||null;selectionActionRevision++;if(colonizationDraft&&Number(colonizationDraft.provinceId)!==Number(selectedProvince?.id)){colonizationDraft=null;$('selection')?.classList.remove('colonization-open');$('colonization-inline')?.remove();}syncLegendWithSelection();});
+window.addEventListener('map:selection-changed',e=>{selectedProvince=e.detail||null;selectionActionRevision++;$('raid-inline')?.remove();$('conquest-inline')?.remove();if(colonizationDraft&&Number(colonizationDraft.provinceId)!==Number(selectedProvince?.id)){colonizationDraft=null;$('selection')?.classList.remove('colonization-open');$('colonization-inline')?.remove();}if($('selection')&&!$('selection').querySelector('.colonization-inline'))$('selection').classList.remove('colonization-open');syncLegendWithSelection();});
 window.addEventListener('map:military-data',event=>{visibleGarrisonsByProvince=new Map((event.detail?.garrisons||[]).map(item=>[Number(item.province_id),item]));visibleFormations=event.detail?.formations||[];});
 window.addEventListener('ui:military-map-action',event=>{
   const {eventName,formation}=event.detail||{};
@@ -2502,8 +2507,17 @@ async function renderSelectedRaid(province,revision){
   const anchor=details.querySelector('[data-conquer]')||details.querySelector('[data-colonize-land]')||details.querySelector('[data-colonize-sea]');
   if(anchor)anchor.after(button);else details.prepend(button);
 }
-function openRaidDialog(province,stateId,armies){
+// В карточке провинции одновременно может быть открыта только одна встроенная
+// форма (колонизация, набег, завоевание). Иначе они занимают одну и ту же
+// ячейку сетки и текст накладывается друг на друга.
+function clearSelectionInlines(){
   const selection=$('selection');
+  selection?.querySelectorAll(':scope > .colonization-inline').forEach(node=>node.remove());
+  selection?.classList.remove('colonization-open');
+  return selection;
+}
+function openRaidDialog(province,stateId,armies){
+  const selection=clearSelectionInlines();
   selection.classList.add('colonization-open');
   $('raid-inline')?.remove();
   const inline=document.createElement('aside');inline.id='raid-inline';inline.className='colonization-inline';
@@ -2571,7 +2585,7 @@ function openColonizationDialog(province,stateId,military,sea){
   colonizationDraft={provinceId:Number(province.id),provinceName:province.name,stateId,sea,fleetId:null,route:[],military};
   const base=sea?2400:1200;
   const fleetOptions=(military.formations||[]).filter(f=>f.domain==='naval'&&f.active&&f.leader_id).map(f=>`<option value="${Number(f.id)}">${escape(f.name)} · ${escape((military.leaders||[]).find(l=>Number(l.id)===Number(f.leader_id))?.name||'Адмирал')} · вместимость ${(f.units||[]).reduce((sum,u)=>sum+Number(u.capacity||0)*Number(u.quantity||0),0).toLocaleString('ru-RU')}</option>`).join('');
-  const selection=$('selection');selection.classList.add('colonization-open');$('colonization-inline')?.remove();
+  const selection=clearSelectionInlines();selection.classList.add('colonization-open');
   const inline=document.createElement('aside');inline.id='colonization-inline';inline.className='colonization-inline';inline.innerHTML=`<div class="colonization-inline-heading"><strong>${sea?'Морская колонизация':'Колонизация'}</strong><button type="button" class="colonization-inline-close" aria-label="Закрыть">×</button></div><form id="colonization-form" class="stack"><p>Цель: <strong>${escape(province.name)}</strong>. <span data-colony-min>Минимум ${base.toLocaleString('ru-RU')} G и 50 рекрутов</span>. Дополнительные 1 000 G и 100 рекрутов дают по +5 к броску, максимум +15 за каждый источник.</p>${sea?`<label class="field"><span>Флотилия с адмиралом</span><select name="fleet_id" required>${fleetOptions}</select></label><p class="hint" data-colony-route>Маршрут пока не выбран. Нажмите «Выбрать маршрут», затем кликайте морские провинции от собственного берега к цели.</p><button type="button" data-colony-route-start>Выбрать маршрут</button>`:''}<label class="field"><span>Золото</span><input name="gold" type="number" min="${base}" step="1" value="${base}" required></label><label class="field"><span>Рекруты</span><input name="recruits" type="number" min="50" max="${Math.max(50,Number(military.recruits||0))}" step="1" value="50" required></label><p class="hint" data-colony-preview></p><p class="hint">Базовый срок миссии — 4 хода с учётом текущего; модификаторы могут его изменить — фактический срок показан в расчёте ниже и в списке колоний. Базовое содержание — 1 000 G за последующий ход; итоговая сумма зависит от коррупции и преступности. Если в казне не хватает средств, миссия срывается, провинция снова становится нейтральной.</p><button type="submit" class="primary">Отправить миссию</button></form>`;
   selection.append(inline);
   const modifiersLabel=document.createElement('p');modifiersLabel.className='hint';modifiersLabel.setAttribute('aria-live','polite');
@@ -2631,7 +2645,7 @@ function openColonizationDialog(province,stateId,military,sea){
   form.addEventListener('submit',async event=>{event.preventDefault();const data=new FormData(form);if(sea&&!colonizationDraft.route.length){showStatus('Сначала выберите маршрут на карте.',4000);return;}if(sea&&!colonizationDraft.fleetId)colonizationDraft.fleetId=Number(data.get('fleet_id'));const button=form.querySelector('[type="submit"]');button.disabled=true;try{const result=await colonizationApi('attempt',stateId,{province_id:province.id,sea,gold:Number(data.get('gold')),recruits:Number(data.get('recruits')),fleet_id:colonizationDraft.fleetId,route:colonizationDraft.route});selection.classList.remove('colonization-open');inline.remove();colonizationDraft=null;showStatus(result.success?`Успех! Итог ${result.result}. Началась колонизация. Срок указан в списке миссий.`:`Провал. Итог ${result.result}; потери рекрутов: ${Number(result.recruits_lost).toLocaleString('ru-RU')}${result.catastrophic?'. Флотилия потеряна.':''}`,6500);window.dispatchEvent(new Event('state:resources-changed'));window.dispatchEvent(new Event('map:refresh'));}catch(error){button.disabled=false;showStatus(error.message,5000);}});
 }
 async function openConquestDialog(province,stateId){
-  $('conquest-inline')?.remove();
+  clearSelectionInlines();
   const snapshot=await conquestApi('snapshot',stateId);
   const armies=(snapshot.armies||[]).filter(a=>Number(a.province_id)===Number(province.id)&&Number(a.soldiers)>=300);
   if(!armies.length){showStatus('В провинции нет армии сильнее 300 солдат. Ополчение в завоевании не участвует.',5000);return;}

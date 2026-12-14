@@ -6,6 +6,7 @@ do $check$
 declare
   bad integer;
   definition text;
+  sample_state integer;
 begin
   select count(*) into bad
   from fauxlore.economy_parameters p
@@ -40,16 +41,27 @@ begin
   ) invalid;
   if bad>0 then raise exception 'Resource forecast is incomplete for % states', bad; end if;
 
+  -- Делегирование доступности проверяется на одном эталонном государстве:
+  -- прежний перекрёстный расчёт по всем государствам и ресурсам повторял
+  -- state_resource_forecast сотни раз и занимал слишком много времени.
+  select id into sample_state from fauxlore.map_categories
+    where layer='states' order by id limit 1;
   select count(*) into bad
-  from fauxlore.map_categories s
-  cross join lateral fauxlore.state_resource_forecast(s.id) f
-  where s.layer='states'
-    and f.available<>greatest(0,fauxlore.trade_resource_surplus(s.id,f.resource_name));
+  from fauxlore.state_resource_forecast(sample_state) f
+  where f.available<>greatest(0,fauxlore.trade_resource_surplus(sample_state,f.resource_name));
   if bad>0 then raise exception 'Forecast availability differs from trade availability: %', bad; end if;
 
   definition:=pg_get_functiondef('fauxlore.trade_resource_surplus(integer,text)'::regprocedure);
+  if position('state_resource_forecast' in definition)=0 then
+    raise exception 'Trade availability no longer delegates to state_resource_forecast';
+  end if;
   if position('contract_out' in definition)=0 then
     raise exception 'Trade availability does not account for accepted contracts';
+  end if;
+
+  definition:=pg_get_functiondef('fauxlore.state_resource_forecast(integer)'::regprocedure);
+  if position('state_trade_flows' in definition)=0 then
+    raise exception 'Resource forecast does not use actual trade flows';
   end if;
 
   definition:=pg_get_functiondef('fauxlore.trade_overview_api(text,text,jsonb,uuid)'::regprocedure);

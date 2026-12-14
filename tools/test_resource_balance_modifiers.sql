@@ -1,4 +1,4 @@
--- Resource modifier status must follow the current production forecast.
+-- Resource modifier status must follow the current balance, including actual trade flows.
 -- Runs in a transaction and does not modify data.
 begin;
 

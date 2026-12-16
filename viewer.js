@@ -1,4 +1,4 @@
-import {initUI,hydrateUI,api,loadInitialMap,settings,LAYERS,TERRAIN_FIELD_CONFIG,isAdmin,isAdminEditing,isAdminPainting,canRenameProvince,canRenameMarker,consistentProvinceProjectionApi} from './ui.js?v=economy-model-20261214';
+import {initUI,hydrateUI,api,loadInitialMap,settings,LAYERS,TERRAIN_FIELD_CONFIG,isAdmin,isAdminEditing,isAdminPainting,canRenameProvince,canRenameMarker,consistentProvinceProjectionApi} from './ui.js?v=wall-empty-topic-20261216';
 import {localEventsApi} from './supabase-api.js?v=wall-cat-costume-20261202';
 import {showLocalEvent,positionLocalEvent,closeLocalEvent} from './local-events.js?v=conquest-20261110f';
 import {militaryMapApi,militaryOrderApi,upgradeProvinceCityApi} from './supabase-api.js?v=wall-cat-costume-20261202';

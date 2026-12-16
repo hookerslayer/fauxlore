@@ -40,6 +40,9 @@ assert.ok(!wall.includes('data-topics-back'), 'Осталась кнопка в�
 assert.ok(wall.includes("if(!topic||!hasTopic(topic))topic=hasTopic('admin')?'admin'"),
   'По умолчанию не открывается тема администратора');
 assert.ok(wall.includes("if(button.dataset.topic===topic)return;"), 'Темы не переключаются из меню');
+assert.ok(!wall.includes("filter==='all'"), 'Пустая лента ссылается на удалённую переменную filter');
+assert.ok(wall.includes("topic===composeTopic()?'Постов пока нет — напишите первый.':'Постов пока нет.'"),
+  'Пустая тема не показывает подсказку для первого поста');
 
 // 4. Посты: аккордеон, название, судья, медиа по раскрытию.
 assert.ok(/<details class="application-panel wall-post" data-post="\$\{Number\(post\.id\)\}">\$\{postSummary\(post\)\}/.test(wall),

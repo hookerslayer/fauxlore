@@ -12262,7 +12262,7 @@ CREATE FUNCTION fauxlore.wall_api(action text, payload jsonb DEFAULT '{}'::jsonb
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO ''
     AS $_$
-declare actor fauxlore.accounts; sid integer; pid bigint; cid bigint; verdict_state integer; expense_g integer; expense_op integer; image_item text; image_count integer; body_value text; title_value text; new_id bigint; item jsonb; effect_payload jsonb; verdict_mods jsonb; verdict_row record; current_balance numeric;
+declare actor fauxlore.accounts; sid integer; pid bigint; cid bigint; verdict_state integer; post_author bigint; expense_g integer; expense_op integer; image_item text; image_count integer; body_value text; title_value text; new_id bigint; item jsonb; effect_payload jsonb; verdict_mods jsonb; verdict_row record; current_balance numeric;
 begin
   if auth.uid() is not null then actor:=fauxlore.current_account(); end if;
   if action='settings' then
@@ -12298,9 +12298,9 @@ begin
       from fauxlore.wall_posts p join fauxlore.accounts a on a.id=p.account_id where p.id=(payload->>'post_id')::bigint);
   end if;
   if action='list' then
-    return coalesce((select jsonb_agg(jsonb_build_object('id',p.id,'title',p.title,'can_edit',coalesce(actor.role='admin' and p.account_id=actor.id,false),'can_verdict',case when actor.role='admin' then true else exists(select 1 from fauxlore.judge_assignments j where j.judge_id=actor.id and j.player_id=p.account_id and j.judge_id<>j.player_id and exists(select 1 from fauxlore.account_states current_state where current_state.account_id=p.account_id and fauxlore.judge_can_review(actor.id,current_state.state_id))) end,'body',p.body,'rich_body',p.rich_body,'images',case when payload->>'defer_media'='true' then '[]'::jsonb else p.images end,'needs_verdict',p.needs_verdict,'created_at',p.created_at,
+    return coalesce((select jsonb_agg(jsonb_build_object('id',p.id,'title',p.title,'can_edit',coalesce(actor.role='admin' and p.account_id=actor.id,false),'can_verdict',case when p.state_id is null then false when actor.role='admin' then true else exists(select 1 from fauxlore.judge_assignments j where j.judge_id=actor.id and j.player_id=p.account_id and j.judge_id<>j.player_id) and fauxlore.judge_can_review(actor.id,p.state_id) end,'body',p.body,'rich_body',p.rich_body,'images',case when payload->>'defer_media'='true' then '[]'::jsonb else p.images end,'needs_verdict',p.needs_verdict,'created_at',p.created_at,
       'author',a.nickname,'avatar',case when payload->>'defer_media'='true' and action='list' then null else case when a.avatar_base64 is not null and a.avatar_type is not null then 'data:'||a.avatar_type||';base64,'||a.avatar_base64 else null end end,
-      'role',a.role,'state',coalesce(s.name,p.state_name),'judge',coalesce((select string_agg(j.nickname,', ' order by j.nickname) from fauxlore.judge_assignments ja join fauxlore.accounts j on j.id=ja.judge_id where ja.player_id=p.account_id),(select ad.nickname from fauxlore.accounts ad where ad.role='admin' order by ad.id limit 1)),'judge_is_admin',not exists(select 1 from fauxlore.judge_assignments ja where ja.player_id=p.account_id),'likes',(select count(*) from fauxlore.wall_reactions r where r.post_id=p.id and r.reaction='like'),
+      'role',a.role,'state',coalesce(s.name,p.state_name),'state_id',p.state_id,'judge',coalesce((select string_agg(j.nickname,', ' order by j.nickname) from fauxlore.judge_assignments ja join fauxlore.accounts j on j.id=ja.judge_id where ja.player_id=p.account_id),(select ad.nickname from fauxlore.accounts ad where ad.role='admin' order by ad.id limit 1)),'judge_is_admin',not exists(select 1 from fauxlore.judge_assignments ja where ja.player_id=p.account_id),'likes',(select count(*) from fauxlore.wall_reactions r where r.post_id=p.id and r.reaction='like'),
       'dislikes',(select count(*) from fauxlore.wall_reactions r where r.post_id=p.id and r.reaction='dislike'),
       'my_reaction',(select r.reaction from fauxlore.wall_reactions r where r.post_id=p.id and r.account_id=actor.id),
       'comments',coalesce((select jsonb_agg(jsonb_build_object('id',c.id,'can_edit',coalesce(actor.role='admin' and c.account_id=actor.id,false),'body',c.body,'created_at',c.created_at,'author',ca.nickname,'avatar',case when payload->>'defer_media'='true' and action='list' then null else case when ca.avatar_base64 is not null and ca.avatar_type is not null then 'data:'||ca.avatar_type||';base64,'||ca.avatar_base64 else null end end,'role',ca.role,'state',cs.name,
@@ -12391,13 +12391,17 @@ begin
     end if;
     return jsonb_build_object('ok',true);
   elsif action='verdict' then
-    if actor.role<>'admin' and (not fauxlore.judge_can_review(actor.id,nullif(payload->>'state_id','')::integer) or not exists(select 1 from fauxlore.wall_posts p join fauxlore.judge_assignments j on j.player_id=p.account_id where p.id=nullif(payload->>'post_id','')::bigint and j.judge_id=actor.id and p.account_id<>actor.id)) then raise sqlstate '42501' using message='Нет доступа к вердикту'; end if;
-    pid:=(payload->>'post_id')::bigint; verdict_state:=(payload->>'state_id')::integer;body_value:=btrim(coalesce(payload->>'body',''));
-    expense_g:=coalesce((payload->>'treasury_expense')::integer,0);expense_op:=coalesce((payload->>'prestige_expense')::integer,0);
-    if length(body_value) not between 1 and 10000 or expense_g<0 or expense_op<0 or verdict_state is null then raise sqlstate '22023' using message='Проверьте вердикт и расходы'; end if;
-    perform 1 from fauxlore.wall_posts where id=pid for update;
+    pid:=(payload->>'post_id')::bigint;
+    select p.state_id, p.account_id into verdict_state, post_author
+      from fauxlore.wall_posts p where p.id=pid for update;
     if not found then raise sqlstate 'P0002' using message='Пост не найден'; end if;
+    if verdict_state is null then raise sqlstate '22023' using message='У поста нет государства для вердикта'; end if;
+    if actor.role<>'admin' and (not exists(select 1 from fauxlore.judge_assignments j where j.player_id=post_author and j.judge_id=actor.id and j.judge_id<>j.player_id) or not fauxlore.judge_can_review(actor.id,verdict_state)) then raise sqlstate '42501' using message='Нет доступа к вердикту'; end if;
+    body_value:=btrim(coalesce(payload->>'body',''));
+    expense_g:=coalesce((payload->>'treasury_expense')::integer,0);expense_op:=coalesce((payload->>'prestige_expense')::integer,0);
+    if length(body_value) not between 1 and 10000 or expense_g<0 or expense_op<0 then raise sqlstate '22023' using message='Проверьте вердикт и расходы'; end if;
     if not exists(select 1 from fauxlore.state_profiles where state_id=verdict_state) then raise sqlstate 'P0002' using message='Государство не найдено'; end if;
+    delete from fauxlore.wall_verdict_drafts where post_id=pid;
     insert into fauxlore.wall_verdicts(post_id,admin_account_id,state_id,body,treasury_expense,prestige_expense) values(pid,actor.id,verdict_state,body_value,expense_g,expense_op);
     if expense_g>0 then
       update fauxlore.state_treasuries set balance=balance-expense_g where state_id=verdict_state and estate='Корона' and balance>=expense_g;
@@ -12422,6 +12426,27 @@ begin
     end loop;
     insert into fauxlore.notifications(account_id,kind,title,message) select account_id,'wall_verdict','Вердикт на пост','Администратор вынес вердикт по посту №'||pid||'.' from fauxlore.account_states where layer='states' and state_id=verdict_state;
     return jsonb_build_object('post_id',pid,'state_id',verdict_state);
+  elsif action in ('get_verdict_draft','save_verdict_draft') then
+    pid:=(payload->>'post_id')::bigint;
+    select p.state_id, p.account_id into verdict_state, post_author from fauxlore.wall_posts p where p.id=pid;
+    if not found then raise sqlstate 'P0002' using message='Пост не найден'; end if;
+    if actor.role<>'admin' and (verdict_state is null or not exists(select 1 from fauxlore.judge_assignments j where j.player_id=post_author and j.judge_id=actor.id and j.judge_id<>j.player_id) or not fauxlore.judge_can_review(actor.id,verdict_state)) then raise sqlstate '42501' using message='Нет доступа к вердикту'; end if;
+    if action='get_verdict_draft' then
+      return (select jsonb_build_object('body',d.body,'treasury_expense',d.treasury_expense,'prestige_expense',d.prestige_expense,'modifiers',d.modifiers,'updated_at',d.updated_at)
+        from fauxlore.wall_verdict_drafts d where d.post_id=pid and d.account_id=actor.id);
+    end if;
+    if verdict_state is null then raise sqlstate '22023' using message='У поста нет государства для вердикта'; end if;
+    if exists(select 1 from fauxlore.wall_verdicts where post_id=pid) then raise sqlstate '22023' using message='Вердикт уже вынесен'; end if;
+    body_value:=coalesce(payload->>'body','');
+    if length(body_value)>10000 then raise sqlstate '22023' using message='Текст вердикта не должен превышать 10000 символов'; end if;
+    expense_g:=coalesce((payload->>'treasury_expense')::integer,0);expense_op:=coalesce((payload->>'prestige_expense')::integer,0);
+    if expense_g<0 or expense_op<0 then raise sqlstate '22023' using message='Расходы не могут быть отрицательными'; end if;
+    if jsonb_typeof(coalesce(payload->'modifiers','[]'::jsonb))<>'array' or jsonb_array_length(coalesce(payload->'modifiers','[]'::jsonb))>10 or pg_column_size(coalesce(payload->'modifiers','[]'::jsonb))>100000 then
+      raise sqlstate '22023' using message='Некорректный список модификаторов черновика'; end if;
+    insert into fauxlore.wall_verdict_drafts(post_id,account_id,body,treasury_expense,prestige_expense,modifiers,updated_at)
+      values(pid,actor.id,btrim(body_value),expense_g,expense_op,coalesce(payload->'modifiers','[]'::jsonb),now())
+      on conflict(post_id,account_id) do update set body=excluded.body,treasury_expense=excluded.treasury_expense,prestige_expense=excluded.prestige_expense,modifiers=excluded.modifiers,updated_at=now();
+    return jsonb_build_object('saved',true);
   end if;
   raise sqlstate '22023' using message='Неизвестное действие Стены';
 end $_$;
@@ -12468,49 +12493,14 @@ end $$;
 -- Name: wall_verdict_many(jsonb); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.wall_verdict_many(payload jsonb) RETURNS jsonb
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
-declare actor fauxlore.accounts; target_ids integer[]; sid integer; first_id integer; expense_g integer; expense_op integer; item jsonb; body_value text; names text; result_value jsonb;
+CREATE FUNCTION fauxlore.wall_verdict_many(payload jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO ''
+AS $$
 begin
-  actor:=fauxlore.current_account();
-  if actor.role<>'admin' and not exists(select 1 from fauxlore.wall_posts p join fauxlore.judge_assignments j on j.player_id=p.account_id where p.id=nullif(payload->>'post_id','')::bigint and j.judge_id=actor.id and p.account_id<>actor.id) then raise sqlstate '42501' using message='Нет доступа к вердикту'; end if;
-  if jsonb_typeof(payload->'state_ids')<>'array' or jsonb_array_length(payload->'state_ids') not between 1 and 10 then raise sqlstate '22023' using message='Выберите от одного до десяти государств'; end if;
-  select array_agg(distinct value::integer order by value::integer) into target_ids from jsonb_array_elements_text(payload->'state_ids') value;
-  if actor.role<>'admin' and exists(select 1 from unnest(target_ids) x where not fauxlore.judge_can_review(actor.id,x)) then raise sqlstate '42501' using message='Нет доступа к государству'; end if;
-  if cardinality(target_ids)<>jsonb_array_length(payload->'state_ids') then raise sqlstate '22023' using message='Государства в вердикте не должны повторяться'; end if;
-  if (select count(*) from fauxlore.state_profiles where state_id=any(target_ids))<>cardinality(target_ids) then raise sqlstate 'P0002' using message='Государство не найдено'; end if;
-  expense_g:=coalesce((payload->>'treasury_expense')::integer,0);expense_op:=coalesce((payload->>'prestige_expense')::integer,0);
-  if expense_g<0 or expense_op<0 then raise sqlstate '22023' using message='Расходы не могут быть отрицательными'; end if;
-  select string_agg(c.name,', ' order by c.name) into names from fauxlore.map_categories c where c.layer='states' and c.id=any(target_ids);
-  body_value:=btrim(coalesce(payload->>'body',''));
-  if length(body_value) not between 1 and 9000 then raise sqlstate '22023' using message='Укажите текст вердикта'; end if;
-  first_id:=target_ids[1];
-  result_value:=fauxlore.wall_api('verdict',payload||jsonb_build_object('state_id',first_id,'body',body_value||E'\nГосударства: '||names));
-  foreach sid in array target_ids loop
-    if sid=first_id then continue; end if;
-    if expense_g>0 then
-      update fauxlore.state_treasuries set balance=balance-expense_g where state_id=sid and estate='Корона' and balance>=expense_g;
-      if not found then raise sqlstate '22023' using message='Недостаточно средств в Казне одного из государств'; end if;
-      update fauxlore.state_profiles set treasury=treasury-expense_g where state_id=sid;
-    end if;
-    if expense_op>0 then
-      update fauxlore.state_profiles set prestige=prestige-expense_op where state_id=sid and prestige>=expense_op;
-      if not found then raise sqlstate '22023' using message='Недостаточно ОП у одного из государств'; end if;
-    end if;
-    for item in select value from jsonb_array_elements(coalesce(payload->'modifiers','[]'::jsonb)) value loop
-      if item ? 'instant_effect' then
-        perform public.instant_modifier_api(item||jsonb_build_object('effect',item->>'instant_effect','state_id',sid));
-      elsif item ? 'resource' then
-        perform fauxlore.admin_modifiers_api('resource_assign',item||jsonb_build_object('state_id',sid));
-      else
-        perform fauxlore.admin_modifiers_api('assign',item||jsonb_build_object('state_id',sid,'target_kind',case when item->>'province_id' is null then 'state' else 'province' end));
-      end if;
-    end loop;
-    insert into fauxlore.notifications(account_id,kind,title,message) select account_id,'wall_verdict','Вердикт на пост','Администратор вынес вердикт по посту №'||(payload->>'post_id')||'.' from fauxlore.account_states where layer='states' and state_id=sid;
-  end loop;
-  return result_value||jsonb_build_object('state_ids',to_jsonb(target_ids));
+  -- Совместимость: вердикт всегда относится к государству автора поста.
+  return fauxlore.wall_api('verdict', (payload - 'state_ids') - 'state_id');
 end $$;
 
 
@@ -17650,6 +17640,24 @@ CREATE TABLE fauxlore.wall_settings (
     singleton boolean DEFAULT true NOT NULL,
     player_posting_enabled boolean DEFAULT true NOT NULL,
     CONSTRAINT wall_settings_singleton_check CHECK (singleton)
+);
+
+
+--
+-- Name: wall_verdict_drafts; Type: TABLE; Schema: fauxlore; Owner: -
+--
+
+CREATE TABLE fauxlore.wall_verdict_drafts (
+    post_id bigint NOT NULL,
+    account_id bigint NOT NULL,
+    body text DEFAULT ''::text NOT NULL,
+    treasury_expense integer DEFAULT 0 NOT NULL,
+    prestige_expense integer DEFAULT 0 NOT NULL,
+    modifiers jsonb DEFAULT '[]'::jsonb NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT wall_verdict_drafts_prestige_expense_check CHECK ((prestige_expense >= 0)),
+    CONSTRAINT wall_verdict_drafts_treasury_expense_check CHECK ((treasury_expense >= 0)),
+    CONSTRAINT wall_verdict_drafts_modifiers_check CHECK ((jsonb_typeof(modifiers) = 'array'::text))
 );
 
 

@@ -241,6 +241,7 @@ export async function handleProvinceProjection(request, {
       province_id: provinceId,
       data_revision: map.data_revision,
       live_revision: map.live_revision,
+      currentControl: economy.currentControl,
       effectiveControl: economy.effectiveControl,
       productionControl: economy.productionControl,
       controlCap: economy.controlCap,

@@ -11,7 +11,8 @@ const province={id:1,kind:'land',name:'Тест',province_class:'Городок'
   slots:['Зерно','Лес','Соль'],relief:'plains',landform:'forest',soil:'poor',
   layers:{states:{name:'Государство',crime:.1,corruption:.1},races:{name:'Люди',id:1},religions:{name:'Правоверие',id:1},climate:{name:'Умеренный'}}};
 const economy=calculateProvinceEconomy(province,'Государство');
-assert.equal(economy.effectiveControl,100);
+assert.equal(economy.currentControl,100);
+assert.equal(economy.effectiveControl,80,'Effective control is capped by the town ceiling');
 assert.equal(economy.productionControl,80,'Production control must be capped by province type');
 assert.equal(economy.controlCap,80);
 assert.equal(economy.slotLines.length,3);
@@ -19,7 +20,15 @@ assert.equal(economy.slotLines[0].amount,441);
 assert.equal(economy.slotLines[1].amount,386);
 assert.equal(economy.slotLines[2].amount,276);
 assert.equal(economy.production,1931);
-assert.equal(calculateProvinceValue(province,'Государство'),13);
+const overloaded=calculateProvinceEconomy({...province,control_cap:40},'Государство');
+assert.equal(overloaded.currentControl,100);
+assert.equal(overloaded.controlCap,40,'Development overload lowers the province ceiling from the server');
+assert.equal(overloaded.effectiveControl,40);
+assert.equal(overloaded.productionControl,40);
+assert.ok(overloaded.production<economy.production,'Lower ceiling lowers production');
+assert.ok(overloaded.taxes<economy.taxes,'Lower ceiling lowers tax collection');
+assert.ok(overloaded.recruitLimit<economy.recruitLimit,'Lower ceiling lowers the recruit limit');
+assert.equal(calculateProvinceValue(province,'Государство'),12);
 const rows=calculateStateProduction([province],'Государство');
 assert.equal(rows.find(row=>row.resource==='Зерно').production,441);
 assert.equal(rows.find(row=>row.resource==='Лес').production,386);

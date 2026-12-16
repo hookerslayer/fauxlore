@@ -3224,13 +3224,15 @@ CREATE FUNCTION fauxlore.corruption_step(development numeric, development_limit 
     LANGUAGE sql IMMUTABLE
     SET search_path TO ''
     AS $$
-with base as (select case when development_limit=0 then case when coalesce(development,0)>0 then (cfg#>>'{stateEffects,overloadCorruptionCapPP}')::numeric else 0 end
-else least((cfg#>>'{stateEffects,overloadCorruptionCapPP}')::numeric,
-  greatest(0,coalesce(development,0)-development_limit)/development_limit*(cfg#>>'{stateEffects,overloadCorruptionPerRatio}')::numeric) end overload,
-case when stability>=.75 then -1 when stability>=.5 then 0 when stability>=.25 then 1 else 2 end politics)
-select jsonb_build_object('corruption_overload_step_pp',overload,'corruption_stability_step_pp',politics,
-  'corruption_step_pp',greatest(-(cfg#>>'{stateEffects,corruptionRecoveryCapPP}')::numeric,
-    least((cfg#>>'{stateEffects,corruptionGrowthCapPP}')::numeric,overload+politics))) from base
+  with base as (
+    select case when stability>=.75 then -1 when stability>=.5 then 0 when stability>=.25 then 1 else 2 end politics
+  )
+  select jsonb_build_object(
+    'corruption_overload_step_pp',0,
+    'corruption_stability_step_pp',politics,
+    'corruption_step_pp',greatest(-(cfg#>>'{stateEffects,corruptionRecoveryCapPP}')::numeric,
+      least((cfg#>>'{stateEffects,corruptionGrowthCapPP}')::numeric,politics))
+  ) from base
 $$;
 
 
@@ -3876,6 +3878,131 @@ owned as (
 
 
 --
+-- Name: state_development_load(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.state_development_load(target_state integer) RETURNS numeric
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select coalesce(sum(greatest(0,coalesce(p.development,0))*coalesce(r.dev_limit_weight,1)),0)
+  from fauxlore.provinces p
+  join fauxlore.province_values v on v.province_id=p.id and v.layer='states' and v.category_id=target_state
+  left join fauxlore.province_type_rules r on r.province_type=p.province_class
+  where p.kind='land'
+$$;
+
+
+
+--
+-- Name: state_development_limit(integer, boolean); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.state_development_limit(target_state integer, base_mode boolean DEFAULT false) RETURNS numeric
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select greatest(0, coalesce(sp.development_limit,0) + coalesce(case
+    when base_mode then fauxlore.state_permanent_modifier_total_base(target_state,array['development_limit_flat'],null,null)
+    else fauxlore.state_permanent_modifier_total(target_state,array['development_limit_flat'],null,null)
+  end,0))
+  from fauxlore.state_profiles sp where sp.state_id=target_state
+$$;
+
+
+
+--
+-- Name: state_development_overload_ratio(integer, boolean); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.state_development_overload_ratio(target_state integer, base_mode boolean DEFAULT false) RETURNS numeric
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  with limits as (
+    select fauxlore.state_development_limit(target_state,base_mode) as lim,
+      fauxlore.state_development_load(target_state) as load
+  )
+  select case
+    when lim>0 then greatest(0,coalesce(load,0)-lim)/lim
+    when coalesce(load,0)>0 then 3::numeric
+    else 0::numeric
+  end
+  from limits
+$$;
+
+
+
+--
+-- Name: province_current_control(integer, integer, boolean); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.province_current_control(province_key integer, target_state integer DEFAULT NULL::integer, base_mode boolean DEFAULT false) RETURNS numeric
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select greatest(0,least(100,
+    coalesce(info.control,100) + 100 * case
+      when info.state_id is null then 0
+      when base_mode then fauxlore.state_permanent_modifier_total_base(info.state_id,array['control_modifier_pp'],info.id,null)
+      else fauxlore.state_permanent_modifier_total(info.state_id,array['control_modifier_pp'],info.id,null)
+    end
+  ))
+  from (
+    select p.id,p.control,
+      coalesce(target_state,case when p.occupation is not null and lower(p.occupation)<>lower(coalesce(owner.name,'')) then occupier.id else ov.category_id end) as state_id
+    from fauxlore.provinces p
+    left join fauxlore.province_values ov on ov.province_id=p.id and ov.layer='states'
+    left join fauxlore.map_categories owner on owner.layer='states' and owner.id=ov.category_id
+    left join fauxlore.map_categories occupier on occupier.layer='states' and lower(occupier.name)=lower(p.occupation)
+    where p.id=province_key
+  ) info
+$$;
+
+
+
+--
+-- Name: province_control_cap(integer, integer, boolean); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.province_control_cap(province_key integer, target_state integer DEFAULT NULL::integer, base_mode boolean DEFAULT false) RETURNS numeric
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  with info as (
+    select p.id,p.kind,p.province_class,
+      coalesce(rule.control_cap,100) as base_cap,
+      coalesce(target_state,case when p.occupation is not null and lower(p.occupation)<>lower(coalesce(owner.name,'')) then occupier.id else ov.category_id end) as state_id
+    from fauxlore.provinces p
+    left join fauxlore.province_values ov on ov.province_id=p.id and ov.layer='states'
+    left join fauxlore.map_categories owner on owner.layer='states' and owner.id=ov.category_id
+    left join fauxlore.map_categories occupier on occupier.layer='states' and lower(occupier.name)=lower(p.occupation)
+    left join fauxlore.province_type_rules rule on rule.province_type=p.province_class
+    where p.id=province_key
+  )
+  select greatest(0,least(100,
+    case
+      when info.kind is distinct from 'land' then info.base_cap
+      when info.state_id is null then info.base_cap
+      when info.province_class in ('Столица','Город','Городок') then info.base_cap
+      when exists (
+        select 1
+        from fauxlore.map_adjacency a
+        cross join lateral jsonb_array_elements_text(coalesce(a.neighbors->info.id::text,'[]')) n(value)
+        join fauxlore.provinces center on center.id=n.value::integer and center.kind='land'
+        join fauxlore.province_values cv on cv.province_id=center.id and cv.layer='states' and cv.category_id=info.state_id
+        where a.singleton and center.province_class in ('Столица','Город')
+          and (center.occupation is null or lower(center.occupation)=lower((select c.name from fauxlore.map_categories c where c.layer='states' and c.id=info.state_id)))
+      ) then info.base_cap
+      else info.base_cap * greatest(0.25, 1::numeric / (1 + coalesce(fauxlore.state_development_overload_ratio(info.state_id,base_mode),0)))
+    end
+  ))
+  from info
+$$;
+
+
+
+--
 -- Name: effective_province_control(integer, integer); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
@@ -3883,11 +4010,10 @@ CREATE FUNCTION fauxlore.effective_province_control(province_key integer, target
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO ''
     AS $$
- select greatest(0,least(100,coalesce(p.control,100)+100*fauxlore.state_permanent_modifier_total(coalesce(target_state,case when p.occupation is not null and lower(p.occupation)<>lower(coalesce(owner.name,'')) then occupier.id else ov.category_id end),array['control_modifier_pp'],p.id,null)))
- from fauxlore.provinces p left join fauxlore.province_values ov on ov.province_id=p.id and ov.layer='states'
- left join fauxlore.map_categories owner on owner.layer='states' and owner.id=ov.category_id
- left join fauxlore.map_categories occupier on occupier.layer='states' and lower(occupier.name)=lower(p.occupation)
- where p.id=province_key
+  select least(
+    fauxlore.province_current_control(province_key,target_state,false),
+    fauxlore.province_control_cap(province_key,target_state,false)
+  )
 $$;
 
 
@@ -3899,11 +4025,10 @@ CREATE FUNCTION fauxlore.effective_province_control_base(province_key integer, t
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO ''
     AS $$
- select greatest(0,least(100,coalesce(p.control,100)+100*fauxlore.state_permanent_modifier_total_base(coalesce(target_state,case when p.occupation is not null and lower(p.occupation)<>lower(coalesce(owner.name,'')) then occupier.id else ov.category_id end),array['control_modifier_pp'],p.id,null)))
- from fauxlore.provinces p left join fauxlore.province_values ov on ov.province_id=p.id and ov.layer='states'
- left join fauxlore.map_categories owner on owner.layer='states' and owner.id=ov.category_id
- left join fauxlore.map_categories occupier on occupier.layer='states' and lower(occupier.name)=lower(p.occupation)
- where p.id=province_key
+  select least(
+    fauxlore.province_current_control(province_key,target_state,true),
+    fauxlore.province_control_cap(province_key,target_state,true)
+  )
 $$;
 
 
@@ -5288,12 +5413,10 @@ $$;
 -- Name: map_payload_unfiltered(); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.map_payload_unfiltered()
- RETURNS jsonb
- LANGUAGE sql
- STABLE
- SET search_path TO ''
-AS $$
+CREATE FUNCTION fauxlore.map_payload_unfiltered() RETURNS jsonb
+    LANGUAGE sql STABLE
+    SET search_path TO ''
+    AS $$
 with state_social_rates as materialized (
   select sp.state_id id, fauxlore.effective_social_rate(sp.state_id,'crime',sp.crime) crime,
     fauxlore.effective_social_rate(sp.state_id,'corruption',sp.corruption) corruption
@@ -5305,10 +5428,42 @@ visible as (select p.* from fauxlore.provinces p cross join s where
   (p.bbox->>1)::numeric<(s.data->'region'->>3)::numeric and (p.bbox->>3)::numeric>(s.data->'region'->>1)::numeric),
 layers as (select v.province_id,jsonb_object_agg(v.layer,jsonb_build_object('id',c.id,'name',c.name,'color',c.color)||
   case when v.layer='states' then jsonb_build_object('crime',coalesce((select r.crime from state_social_rates r where r.id=c.id),0.2),'corruption',coalesce((select r.corruption from state_social_rates r where r.id=c.id),0.2),'estate_tax_rates',(select r.rates from state_tax_rates r where r.id=c.id)) else '{}'::jsonb end) data
-  from fauxlore.province_values v join visible p on p.id=v.province_id join fauxlore.map_categories c on c.layer=v.layer and c.id=v.category_id where (v.layer<>'resources' or exists(select 1 from fauxlore.province_values owner where owner.province_id=v.province_id and owner.layer='states') or exists(select 1 from fauxlore.accounts account_row where account_row.auth_user_id=auth.uid() and account_row.role='admin')) group by v.province_id)
+  from fauxlore.province_values v join visible p on p.id=v.province_id join fauxlore.map_categories c on c.layer=v.layer and c.id=v.category_id where (v.layer<>'resources' or exists(select 1 from fauxlore.province_values owner where owner.province_id=v.province_id and owner.layer='states') or exists(select 1 from fauxlore.accounts account_row where account_row.auth_user_id=auth.uid() and account_row.role='admin')) group by v.province_id), center_guards as (
+  select distinct cv.category_id as state_id,n.value::integer as province_id
+  from fauxlore.provinces center
+  join fauxlore.province_values cv on cv.province_id=center.id and cv.layer='states'
+  join fauxlore.map_categories sc on sc.layer='states' and sc.id=cv.category_id
+  join fauxlore.map_adjacency a on a.singleton
+  cross join lateral jsonb_array_elements_text(coalesce(a.neighbors->center.id::text,'[]'::jsonb)) n(value)
+  where center.kind='land' and center.province_class in ('Столица','Город')
+    and (center.occupation is null or lower(center.occupation)=lower(sc.name))
+), state_ratios as (
+  select sp.state_id,fauxlore.state_development_overload_ratio(sp.state_id,false) as ratio
+  from fauxlore.state_profiles sp
+), controls as (
+  select p.id as province_id,
+    greatest(0,least(100,
+      case when st.state_id is null then coalesce(ptr.control_cap,100)
+        when p.province_class in ('Столица','Город','Городок') then coalesce(ptr.control_cap,100)
+        when cg.state_id is not null then coalesce(ptr.control_cap,100)
+        else coalesce(ptr.control_cap,100)*greatest(0.25,1::numeric/(1+coalesce(sr.ratio,0)))
+      end
+    )) as control_cap
+  from visible p
+  left join fauxlore.province_values ov on ov.province_id=p.id and ov.layer='states'
+  left join fauxlore.map_categories owner on owner.layer='states' and owner.id=ov.category_id
+  left join fauxlore.map_categories occupier on occupier.layer='states' and lower(occupier.name)=lower(p.occupation)
+  left join fauxlore.province_type_rules ptr on ptr.province_type=p.province_class
+  left join lateral (
+    select case when p.occupation is not null and lower(p.occupation)<>lower(coalesce(owner.name,'')) then occupier.id else ov.category_id end as state_id
+  ) st on true
+  left join center_guards cg on cg.province_id=p.id and cg.state_id=st.state_id
+  left join state_ratios sr on sr.state_id=st.state_id
+  where p.kind='land'
+)
 select s.data||jsonb_build_object('provinces',coalesce((select jsonb_agg(case when p.kind='sea' then to_jsonb(p)-array['province_type','population','development','taxes','production','warehouse','control','occupation','tension','has_capital_marker','has_city_marker']
-  else to_jsonb(p)||jsonb_build_object('layers',coalesce(l.data,'{}'),'occupation_color',coalesce(c.color,(select colony_state.color from fauxlore.colonization_missions cm join fauxlore.map_categories colony_state on colony_state.layer='states' and colony_state.id=cm.state_id where cm.province_id=p.id and cm.status='active' limit 1)),'occupation_estate_tax_rates',case when c.id is not null then (select r.rates from state_tax_rates r where r.id=c.id) else null end,'occupation_crime',(select r.crime from state_social_rates r where r.id=c.id),'occupation_corruption',(select r.corruption from state_social_rates r where r.id=c.id),'control_cap',coalesce(ptr.control_cap,100),'base_production_control',least(coalesce(p.control,100),coalesce(ptr.control_cap,100))) end||jsonb_build_object('application_pending',exists(select 1 from fauxlore.application_provinces ap where ap.province_id=p.id)) order by p.id)
-  from visible p left join layers l on l.province_id=p.id left join fauxlore.map_categories c on c.layer='states' and lower(c.name)=lower(p.occupation) left join fauxlore.province_type_rules ptr on ptr.province_type=p.province_class),'[]'),
+  else to_jsonb(p)||jsonb_build_object('layers',coalesce(l.data,'{}'),'occupation_color',coalesce(c.color,(select colony_state.color from fauxlore.colonization_missions cm join fauxlore.map_categories colony_state on colony_state.layer='states' and colony_state.id=cm.state_id where cm.province_id=p.id and cm.status='active' limit 1)),'occupation_estate_tax_rates',case when c.id is not null then (select r.rates from state_tax_rates r where r.id=c.id) else null end,'occupation_crime',(select r.crime from state_social_rates r where r.id=c.id),'occupation_corruption',(select r.corruption from state_social_rates r where r.id=c.id),'control_cap',ctl.control_cap) end||jsonb_build_object('application_pending',exists(select 1 from fauxlore.application_provinces ap where ap.province_id=p.id)) order by p.id)
+  from visible p left join layers l on l.province_id=p.id left join fauxlore.map_categories c on c.layer='states' and lower(c.name)=lower(p.occupation) left join fauxlore.province_type_rules ptr on ptr.province_type=p.province_class left join controls ctl on ctl.province_id=p.id),'[]'),
   'pending_application_provinces',coalesce((select jsonb_agg(ap.province_id order by ap.province_id) from fauxlore.application_provinces ap),'[]'::jsonb),
   'categories',coalesce((select jsonb_agg(to_jsonb(c)||case when c.layer='states' then jsonb_build_object('crime',coalesce((select r.crime from state_social_rates r where r.id=sp.state_id),0.2),'corruption',coalesce((select r.corruption from state_social_rates r where r.id=sp.state_id),0.2),'estate_tax_rates',(select r.rates from state_tax_rates r where r.id=c.id)) else '{}'::jsonb end order by c.layer,c.id) from fauxlore.map_categories c left join fauxlore.state_profiles sp on sp.state_id=c.id and c.layer='states'),'[]'),
   'colonies',coalesce((select jsonb_agg(jsonb_build_object('province_id',m.province_id,'state_id',m.state_id,'state_name',c.name,'color',c.color)) from fauxlore.colonization_missions m join fauxlore.map_categories c on c.layer='states' and c.id=m.state_id where m.status='active' and exists(select 1 from visible p where p.id=m.province_id)),'[]'::jsonb),
@@ -10006,33 +10161,10 @@ end $_$;
 -- Name: state_indicators_base_cached_loyalties(integer, jsonb); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.state_land_totals(target_state integer)
- RETURNS jsonb
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO ''
-AS $$
-  with owned as (
-    select p.population,p.province_type,p.development
-    from fauxlore.provinces p
-    join fauxlore.province_values v on v.province_id=p.id and v.layer='states'
-    where p.kind='land' and v.category_id=target_state
-  )
-  select jsonb_build_object(
-    'province_count',count(*),
-    'population',coalesce(sum(population),0),
-    'urban',coalesce(sum(population*case province_type when 'Столичная' then .35 when 'Городская' then .2 else 0 end),0),
-    'development',sum(development),
-    'missing_development',count(*) filter (where development is null))
-  from owned
-$$;
-
-CREATE FUNCTION fauxlore.state_indicators_base_cached_loyalties(target_state integer, cached_loyalties jsonb)
- RETURNS jsonb
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO ''
-AS $$
+CREATE FUNCTION fauxlore.state_indicators_base_cached_loyalties(target_state integer, cached_loyalties jsonb) RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
 with cfg as (select config from fauxlore.economy_parameters where singleton),
 owned as (
   select p.* from fauxlore.provinces p join fauxlore.province_values v on v.province_id=p.id and v.layer='states'
@@ -10043,9 +10175,7 @@ owned as (
     (t->>'missing_development')::integer missing_development
   from (select fauxlore.state_land_totals(target_state) t) lt
 ), development_load as (
-  select coalesce(sum(greatest(0,coalesce(p.development,0))*coalesce(r.dev_limit_weight,1)),0) as load
-  from owned p
-  left join fauxlore.province_type_rules r on r.province_type=p.province_class
+  select fauxlore.state_development_load(target_state) as load
 ), relevant as (
   select p.*,case when p.occupation is not null and lower(p.occupation)<>lower(coalesce(owner.name,''))
     then case when lower(p.occupation)=lower(target.name) then .5 else 0 end
@@ -13816,12 +13946,10 @@ end $$;
 -- Name: military_transport_api(text, bigint, bigint, integer); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.military_transport_api(action text, army_key bigint, fleet_key bigint, target_province integer DEFAULT NULL::integer)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $$
+CREATE FUNCTION public.military_transport_api(action text, army_key bigint, fleet_key bigint, target_province integer DEFAULT NULL::integer) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
 declare actor fauxlore.accounts; army fauxlore.military_formations; fleet fauxlore.military_formations;
   land_row fauxlore.provinces; sea_row fauxlore.provinces; target_row fauxlore.provinces;
   required_capacity bigint; available_capacity bigint; adjacent boolean; owner_key integer; occupier_key integer;
@@ -13873,7 +14001,7 @@ begin
       if exists(select 1 from fauxlore.province_values pv where pv.province_id=land_row.id and pv.layer='states') or land_row.occupation is not null then
         raise sqlstate '42501' using message='Нейтральная армия грузится только с нейтральной территории';
       end if;
-    elsif coalesce(occupier_key,owner_key)<>army.state_id or fauxlore.effective_province_control(land_row.id,army.state_id)<100 then
+    elsif coalesce(occupier_key,owner_key)<>army.state_id or fauxlore.effective_province_control(land_row.id,army.state_id)<fauxlore.province_control_cap(land_row.id,army.state_id) then
       raise sqlstate '42501' using message='Армия должна находиться в полностью контролируемой дружественной провинции';
     end if;
     select coalesce(sum(fu.quantity::bigint*u.recruit_cost),0) into required_capacity
@@ -13911,7 +14039,7 @@ begin
     if exists(select 1 from fauxlore.province_values pv where pv.province_id=target_row.id and pv.layer='states') or target_row.occupation is not null then
       raise sqlstate '42501' using message='Нейтральная армия высаживается только на нейтральный берег';
     end if;
-  elsif coalesce(occupier_key,owner_key)<>army.state_id or fauxlore.effective_province_control(target_row.id,army.state_id)<100 then
+  elsif coalesce(occupier_key,owner_key)<>army.state_id or fauxlore.effective_province_control(target_row.id,army.state_id)<fauxlore.province_control_cap(target_row.id,army.state_id) then
     raise sqlstate '42501' using message='Высадка возможна только в полностью контролируемой дружественной провинции';
   end if;
   update fauxlore.military_formations set transported_by=null,province_id=target_row.id,
@@ -23467,6 +23595,46 @@ REVOKE ALL ON FUNCTION fauxlore.edit_province(province_id integer, changes jsonb
 --
 
 REVOKE ALL ON FUNCTION fauxlore.effective_estate_loyalties(target_state integer) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION state_development_load(target_state integer); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.state_development_load(target_state integer) FROM PUBLIC;
+
+
+
+--
+-- Name: FUNCTION state_development_limit(target_state integer, base_mode boolean); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.state_development_limit(target_state integer, base_mode boolean) FROM PUBLIC;
+
+
+
+--
+-- Name: FUNCTION state_development_overload_ratio(target_state integer, base_mode boolean); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.state_development_overload_ratio(target_state integer, base_mode boolean) FROM PUBLIC;
+
+
+
+--
+-- Name: FUNCTION province_current_control(province_key integer, target_state integer, base_mode boolean); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.province_current_control(province_key integer, target_state integer, base_mode boolean) FROM PUBLIC;
+
+
+
+--
+-- Name: FUNCTION province_control_cap(province_key integer, target_state integer, base_mode boolean); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.province_control_cap(province_key integer, target_state integer, base_mode boolean) FROM PUBLIC;
+
 
 
 --

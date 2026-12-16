@@ -1,4 +1,4 @@
--- Проверяет удвоенное содержание укреплений и портов, надбавку за
+-- Проверяет содержание укреплений и портов, надбавку за
 -- недозаполненный гарнизон региона, Судью в постах Стены и престиж в снимке.
 -- Запускается на копии базы: всё выполняется в транзакции с откатом.
 begin;
@@ -44,7 +44,7 @@ begin
     raise exception 'Надбавка осталась при гарнизоне 30%%: заполненный=%, город=%', v_filled, v_city;
   end if;
 
-  -- 3. Базовое содержание порта 400 G: проверяем государство без модификаторов портов.
+  -- 3. Базовое содержание порта 800 G: проверяем государство без модификаторов портов.
   select p.state_id, count(*) into v_port_state, v_ports
     from (select coalesce(m.state_id, b.state_id) state_id
             from fauxlore.map_markers m
@@ -58,7 +58,7 @@ begin
    order by p.state_id limit 1;
   if v_port_state is null then raise exception 'Не найдено государство с одним портом без модификаторов'; end if;
   v_port_upkeep := fauxlore.port_upkeep(v_port_state);
-  v_expected := v_ports * floor(400 * fauxlore.state_cost_multiplier(v_port_state));
+  v_expected := v_ports * floor(800 * fauxlore.state_cost_multiplier(v_port_state));
   if v_port_upkeep <> v_expected then
     raise exception 'Содержание порта=% вместо %', v_port_upkeep, v_expected;
   end if;

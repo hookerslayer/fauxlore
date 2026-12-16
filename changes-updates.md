@@ -11,6 +11,20 @@
 - Запись добавляется до коммита; изменение без записи не считается завершённым.
 - История до создания журнала остаётся в Git; журнал ведётся начиная с версии `2026.11.29.1`.
 
+## 2026.12.16.5 — 2026-12-16
+
+### Удвоение базового лимита развития и базовых затрат
+
+- Базовый лимит развития государства увеличен с 1000 до 2000: изменено значение по умолчанию `state_profiles.development_limit` и удвоены базовые значения у всех существующих государств. Лимит с модификаторами и расчёт перегруза остались прежними по формуле.
+- В `military_unit_catalog` вдвое увеличены базовые `hire_cost` и `upkeep` у всех 21 юнитов, включая флот, артиллерию, осадные орудия, а также ополченческих юнитов. Это автоматически удваивает обычное содержание армий, флотов, ополчения и гарнизонных войск, рассчитанное из каталога.
+- Содержание фортов и крепостей (уровни I–IV) увеличено с 200/400/600/800 до 400/800/1200/1600 G за ход; компенсация бесплатного форта III уровня столицы увеличена с 600 до 1200 G, чтобы столичные укрепления остались бесплатными. Базовое содержание порта увеличено с 400 до 800 G за ход (в `port_upkeep` и в снимке военного API). Городские стены и стоимость строительства не менялись.
+- Стоимость колонизации увеличена с 1200/2400 до 2400/4800 G (суша/море), содержание колонии — с 1000 до 2000 G за ход (в списании при смене хода и в снимке колоний). Клиентский фолбэк минимальной ставки и фолбэк finance-projection также обновлены.
+- Проверено, что преступность и коррупция влияют на стоимость колонизации и содержание колоний: и запуск/предпросмотр миссии, и списание/снимок содержания умножаются на `state_cost_multiplier` (`1 + преступность + коррупция`). Это закреплено существующей проверкой `test_colonization_cost_base.sql` и новой `test_cost_balance.sql`, которая дополнительно меняет преступность/коррупцию у государства с активной колонией.
+- Файлы: миграция `20261216140000_cost_balance.sql`, `supabase/schema.sql`, `ui.js`, `supabase/functions/province-projection/finance-projection.js`, `vps/production-index.html` (версии `?v=cost-balance-20261216`), `docs/fauxlore.md`, `docs/deployment_checklist.md`, `PROJECT_MAP.md`, `ARCHITECTURE.md`, тесты `tools/test_cost_balance.sql`, `tools/test_costs_dry_run.sql`, `tools/test_garrison_upkeep_wall_judge.sql`, `tools/test_colonization_cost_base.sql`, `tools/test_turn_costs_dry_run.sql`.
+- Тесты: все `tools/test_*.mjs` прошли; SQL-проверки `test_runtime_contract`, `test_slot_output`, `test_resource_balance`, `test_resource_balance_modifiers`, `test_development_control`, `test_cost_balance`, `test_single_source`, `test_garrison_upkeep_wall_judge`, `test_colonization_cost_base` прошли; `test_costs_dry_run` дошёл до намеренного отката после проверки цен.
+- Миграция применена к `fauxlore_production_candidate` после бэкапа `/var/backups/fauxlore/fauxlore_production_candidate-20261216T104944Z-pre-cost-balance.dump`; запись в публичной истории изменений: **«Базовый лимит и затраты удвоены»**, версия `2026.12.16.5`.
+- Выпущен релиз `cost-balance-20261216` (105 файлов); projection-файл обновлён в `/opt/fauxlore-projection` с перезапуском `fauxlore-rpc-production`. nginx переключён после `nginx -t`; откат: `development-control-20261216` + `/opt/fauxlore/nginx-configs/fauxlore-20261216T105906Z.conf`. Проверено по отданным сайтом `ui.js`/`production-index.html` и `/api/health`.
+
 ## 2026.12.16.4 — 2026-12-16
 
 ### Лимит развития: потолок контроля вместо штрафа к коррупции

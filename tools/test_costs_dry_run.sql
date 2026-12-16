@@ -34,16 +34,20 @@ begin
   perform fauxlore.militia_preview(state_value);
   perform fauxlore.militia_crown_upkeep(state_value);
   quote:=public.military_api('snapshot',state_value,'{}'::jsonb);
-  if (quote->>'port_build_cost')::numeric<>14000 or (quote->>'port_upkeep_per_turn')::numeric<>280 then
+  if (quote->>'port_build_cost')::numeric<>floor(10000*fauxlore.state_cost_multiplier(state_value))
+    or (quote->>'port_upkeep_per_turn')::numeric<>floor(800*fauxlore.state_cost_multiplier(state_value)) then
     raise exception 'Port quote incorrect: %',quote; end if;
   insert into fauxlore.map_markers(province_id,x,y,type,name,state_id)
     select p.id,((p.bbox->>0)::numeric+(p.bbox->>2)::numeric)/2,
       ((p.bbox->>1)::numeric+(p.bbox->>3)::numeric)/2,'port','Тестовый порт',state_value
     from fauxlore.provinces p where p.kind='sea' and not exists(select 1 from fauxlore.map_markers m where m.type='port' and m.province_id=p.id) limit 1;
-  if fauxlore.port_upkeep(state_value)<>280 then raise exception 'Port upkeep incorrect'; end if;
+  if fauxlore.port_upkeep(state_value)<>(select count(*)*floor(800*fauxlore.state_cost_multiplier(state_value))
+    from fauxlore.map_markers m left join fauxlore.military_port_builds b on b.marker_id=m.id
+    where m.type='port' and coalesce(m.state_id,b.state_id)=state_value) then
+    raise exception 'Port upkeep incorrect'; end if;
   select balance into cash_before from fauxlore.state_treasuries where state_id=state_value and estate='Корона';
   update cost_test_calendar set turn=turn+1;
   select balance into cash_after from fauxlore.state_treasuries where state_id=state_value and estate='Корона';
-  if cash_before-cash_after<>280 then raise exception 'Port charge incorrect'; end if;
+  if cash_before-cash_after<>fauxlore.port_upkeep(state_value) then raise exception 'Port charge incorrect'; end if;
   raise exception 'INTENTIONAL_DRY_RUN_ROLLBACK';
 end $test$;

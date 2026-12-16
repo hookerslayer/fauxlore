@@ -39,7 +39,7 @@ begin
   select balance into initial_cash from fauxlore.state_treasuries where state_id=7 and estate='Корона';
   response:=fauxlore.test_turn_api('admin/turn/test/advance','POST',jsonb_build_object('expected_year',cal.year,'expected_turn',cal.turn),gen_random_uuid());
   select -cash_delta into charge from fauxlore.state_budget_ledger where state_id=7 and year=cal.year and turn=cal.turn and kind='port_upkeep' order by id desc limit 1;
-  if charge is null or charge<200 then raise exception 'Port upkeep was not charged: %',charge; end if;
+  if charge is null or charge<800 then raise exception 'Port upkeep was not charged: %',charge; end if;
   response:=fauxlore.test_turn_api('admin/turn/test/rollback','POST','{}'::jsonb,gen_random_uuid());
   select balance into after_cash from fauxlore.state_treasuries where state_id=7 and estate='Корона';
   if after_cash is distinct from initial_cash then raise exception 'Test turn did not restore the crown balance'; end if;

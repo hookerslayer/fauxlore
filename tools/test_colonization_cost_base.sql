@@ -20,8 +20,8 @@ begin
    order by s.state_id limit 1;
   if state_target is null then raise exception 'Нет государства с модификатором стоимости колонизации'; end if;
   cost_mod := fauxlore.state_permanent_modifier_total(state_target, array['colonization_cost'], null, null);
-  gold_base := floor(1200 * greatest(0, 1 + cost_mod))::integer;
-  if gold_base <= 1200 then raise exception 'Тест требует минимальную ставку выше 1200'; end if;
+  gold_base := floor(2400 * greatest(0, 1 + cost_mod))::integer;
+  if gold_base <= 2400 then raise exception 'Тест требует минимальную ставку выше 2400'; end if;
 
   select a.auth_user_id into uid
     from fauxlore.accounts a
@@ -31,6 +31,11 @@ begin
    order by a.id limit 1;
   if uid is null then raise exception 'У государства % нет игрока с Google-входом', state_target; end if;
   perform set_config('request.jwt.claim.sub', uid::text, true);
+
+  -- Лимит двух попыток за ход не должен мешать проверке минимальной ставки.
+  delete from fauxlore.colonization_attempts a
+   using fauxlore.game_calendar g
+   where a.state_id = state_target and a.year = g.year and a.turn = g.turn;
 
   select p.id into province_id from fauxlore.provinces p
    where p.kind = 'land'

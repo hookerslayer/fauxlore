@@ -21,7 +21,7 @@ export function buildFinanceProjection({stateId,taxForecast,tradeProjection,agre
   const armyByEstate=Object.fromEntries(estates.map(name=>[name,
     name==='Корона'?upkeep:floor(sponsorGarrison[name]+militiaByEstate[name])]));
   const portUpkeep=floor(militaryUpkeep.ports||0);
-  const colonyUpkeep=floor((colonyData?.missions||[]).reduce((total,mission)=>total+Number(mission.upkeep_per_turn??1000),0));
+  const colonyUpkeep=floor((colonyData?.missions||[]).reduce((total,mission)=>total+Number(mission.upkeep_per_turn??2000),0));
   const zoneIncomeByEstate=tradeProjection.zone_income_by_estate||{};
   const adjustedEstateIncome=tradeProjection.adjusted_estate_income||{};
   const estateBudget=Object.fromEntries(estates.map(name=>{

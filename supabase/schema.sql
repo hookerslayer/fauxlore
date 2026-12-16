@@ -747,12 +747,10 @@ $$;
 -- Name: advance_colonization_missions(); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.advance_colonization_missions()
- RETURNS trigger
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $$
+CREATE FUNCTION fauxlore.advance_colonization_missions() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
 declare m record; crown_balance numeric; current_year integer; current_turn integer; state_name text;
   duration_value integer; cost_value numeric; costs jsonb:='{}'; durations jsonb:='{}';
 begin
@@ -768,7 +766,7 @@ begin
   -- Сначала считаем стоимость и срок без записи: иначе каждый UPDATE сбрасывает
   -- кэш планов, и следующий вызов модификаторов пересобирает план.
   for m in select cm.id,cm.state_id,cm.province_id from fauxlore.colonization_missions cm where cm.status='active' order by cm.id loop
-    costs:=costs||jsonb_build_object(m.id,floor(1000*fauxlore.state_cost_multiplier(m.state_id)));
+    costs:=costs||jsonb_build_object(m.id,floor(2000*fauxlore.state_cost_multiplier(m.state_id)));
     durations:=durations||jsonb_build_object(m.id,greatest(1,4+floor(fauxlore.state_permanent_modifier_total(m.state_id,array['colonization_duration'],m.province_id,null))::integer));
   end loop;
 
@@ -2653,7 +2651,7 @@ begin
       raise sqlstate '22023' using message='Провинция недоступна для колонизации'; end if;
     sea_value:=coalesce((payload->>'sea')::boolean,false);
   if exists(select 1 from fauxlore.conquest_attempts a where a.province_id=target_key and a.year=year_value and a.turn=turn_value) then raise sqlstate '22023' using message='Эту провинцию уже пытались завоевать в этом ходу'; end if;
-    gold_base:=floor((case when sea_value then 2400 else 1200 end)*greatest(0,1+fauxlore.state_permanent_modifier_total(state_key,array['colonization_cost'],null,null)));
+    gold_base:=floor((case when sea_value then 4800 else 2400 end)*greatest(0,1+fauxlore.state_permanent_modifier_total(state_key,array['colonization_cost'],null,null)));
     gold_value:=coalesce((payload->>'gold')::integer,gold_base);
     recruits_value:=coalesce((payload->>'recruits')::integer,50);
     if gold_value<0 or gold_value>10000000 or recruits_value<0 or recruits_value>1000000 then
@@ -2666,7 +2664,7 @@ begin
   end if;
   if action='snapshot' then
     return jsonb_build_object(
-      'missions',coalesce((select jsonb_agg(jsonb_build_object('id',m.id,'state_id',m.state_id,'state_name',c.name,'province_id',m.province_id,'province_name',province_info.name,'sea',m.sea,'elapsed_turns',m.elapsed_turns,'turns_remaining',greatest(0,4+floor(fauxlore.state_permanent_modifier_total(m.state_id,array['colonization_duration'],m.province_id,null))::integer-m.elapsed_turns),'recruits_reserved',m.recruits_reserved,'upkeep_paid',m.upkeep_paid,'upkeep_per_turn',floor(1000*fauxlore.state_cost_multiplier(m.state_id)),'route',to_jsonb(m.route),'fleet_id',m.fleet_id,'final_result',m.final_result) order by m.started_year,m.started_turn,m.id)
+      'missions',coalesce((select jsonb_agg(jsonb_build_object('id',m.id,'state_id',m.state_id,'state_name',c.name,'province_id',m.province_id,'province_name',province_info.name,'sea',m.sea,'elapsed_turns',m.elapsed_turns,'turns_remaining',greatest(0,4+floor(fauxlore.state_permanent_modifier_total(m.state_id,array['colonization_duration'],m.province_id,null))::integer-m.elapsed_turns),'recruits_reserved',m.recruits_reserved,'upkeep_paid',m.upkeep_paid,'upkeep_per_turn',floor(2000*fauxlore.state_cost_multiplier(m.state_id)),'route',to_jsonb(m.route),'fleet_id',m.fleet_id,'final_result',m.final_result) order by m.started_year,m.started_turn,m.id)
         from fauxlore.colonization_missions m join fauxlore.provinces province_info on province_info.id=m.province_id join fauxlore.map_categories c on c.layer='states' and c.id=m.state_id where m.state_id=state_key and m.status='active'),'[]'::jsonb),
       'attempts_this_turn',(select count(*) from fauxlore.colonization_attempts a cross join fauxlore.game_calendar g where a.state_id=state_key and a.year=g.year and a.turn=g.turn),
       'recruits',(select recruits from fauxlore.state_profiles where state_id=state_key),
@@ -2691,7 +2689,7 @@ target_key:=(payload->>'province_id')::integer;
   if exists(select 1 from fauxlore.colonization_attempts a where a.state_id=state_key and a.province_id=target_key and a.year=year_value and a.turn=turn_value) then raise sqlstate '22023' using message='Эту провинцию уже пытались колонизировать в этом ходу'; end if;
   sea_value:=coalesce((payload->>'sea')::boolean,false);
   if exists(select 1 from fauxlore.conquest_attempts a where a.province_id=target_key and a.year=year_value and a.turn=turn_value) then raise sqlstate '22023' using message='Эту провинцию уже пытались завоевать в этом ходу'; end if; gold_value:=coalesce((payload->>'gold')::integer,0); recruits_value:=coalesce((payload->>'recruits')::integer,0);
-  gold_base:=floor((case when sea_value then 2400 else 1200 end)*greatest(0,1+fauxlore.state_permanent_modifier_total(state_key,array['colonization_cost'],null,null)));
+  gold_base:=floor((case when sea_value then 4800 else 2400 end)*greatest(0,1+fauxlore.state_permanent_modifier_total(state_key,array['colonization_cost'],null,null)));
   if gold_value<gold_base or recruits_value<50 or gold_value>10000000 or recruits_value>1000000 then raise sqlstate '22023' using message=format('Минимум для миссии: %s G и 50 рекрутов',gold_base); end if;
   if not sea_value then
     if not exists(select 1 from fauxlore.map_adjacency a join lateral jsonb_array_elements_text(a.neighbors->target_key::text) n(value) on true join fauxlore.province_values v on v.province_id=n.value::integer and v.layer='states' and v.category_id=state_key join fauxlore.provinces ownp on ownp.id=v.province_id and ownp.kind='land' where a.singleton=true) then raise sqlstate '22023' using message='Сухопутную провинцию можно колонизировать только рядом со своей землёй'; end if;
@@ -4666,8 +4664,8 @@ with site as (
 ), base as (
   select coalesce((select sum(round(u.quantity*c.upkeep*.4,2)) from fauxlore.garrison_units u
       join fauxlore.military_unit_catalog c on c.id=u.unit_id where u.province_id=s.province_id),0) as troop_cost,
-    greatest(0,(case s.fort_level when 1 then 200 when 2 then 400 when 3 then 600 when 4 then 800 else 0 end)
-      -case when s.free_fort then 600 else 0 end)
+    greatest(0,(case s.fort_level when 1 then 400 when 2 then 800 when 3 then 1200 when 4 then 1600 else 0 end)
+      -case when s.free_fort then 1200 else 0 end)
     +greatest(0,(case s.wall_level when 1 then 600 when 2 then 1000 when 3 then 1400 else 0 end)
       -case when s.free_wall then 600 else 0 end) as fort_cost,
     case
@@ -7252,7 +7250,7 @@ CREATE FUNCTION fauxlore.port_upkeep(target_state integer) RETURNS numeric
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO ''
     AS $$
- select coalesce(sum(floor(400*fauxlore.state_cost_multiplier(target_state)*greatest(0,1+fauxlore.state_permanent_modifier_total(target_state,array['port_upkeep'],null,null)+coalesce((select sum(a.value) from fauxlore.admin_modifier_assignments a cross join fauxlore.game_calendar g where a.state_id=target_state and a.modifier_key='port_upkeep' and a.target_scope='marker' and a.target_marker_id=m.id and (a.expires_year is null or (g.year*10000+g.turn)<(a.expires_year*10000+a.expires_turn))),0)))),0)
+ select coalesce(sum(floor(800*fauxlore.state_cost_multiplier(target_state)*greatest(0,1+fauxlore.state_permanent_modifier_total(target_state,array['port_upkeep'],null,null)+coalesce((select sum(a.value) from fauxlore.admin_modifier_assignments a cross join fauxlore.game_calendar g where a.state_id=target_state and a.modifier_key='port_upkeep' and a.target_scope='marker' and a.target_marker_id=m.id and (a.expires_year is null or (g.year*10000+g.turn)<(a.expires_year*10000+a.expires_turn))),0)))),0)
  from fauxlore.map_markers m left join fauxlore.military_port_builds b on b.marker_id=m.id
  where m.type='port' and coalesce(m.state_id,b.state_id)=target_state
 $$;
@@ -13269,7 +13267,7 @@ if action='snapshot' then
   control_modifier:=fauxlore.state_permanent_modifier_total(sid,array['control_modifier_pp'],NULL,NULL);
   local_control_modifiers:=EXISTS(SELECT 1 FROM jsonb_array_elements(fauxlore.state_permanent_modifiers(sid)) modifier WHERE modifier->>'key'='control_modifier_pp' AND (modifier->>'target_province_id' IS NOT NULL OR coalesce(modifier->>'scope','')<>'Государство'));
   return jsonb_build_object(
-   'state_id',sid,'is_admin',is_admin,'port_build_cost',floor(10000*fauxlore.state_cost_multiplier(sid)),'port_upkeep_per_turn',floor(400*fauxlore.state_cost_multiplier(sid)),
+   'state_id',sid,'is_admin',is_admin,'port_build_cost',floor(10000*fauxlore.state_cost_multiplier(sid)),'port_upkeep_per_turn',floor(800*fauxlore.state_cost_multiplier(sid)),
    'upkeep_breakdown',fauxlore.military_upkeep_summary(sid),'leader_prestige_cost',fauxlore.leader_prestige_cost(sid),'leader_hire_cost',floor(2500*greatest(1,
     (select count(*) from fauxlore.military_leaders where state_id=sid and status in ('active','wounded','captured'))
     -greatest(1,2+floor(coalesce((indicator_snapshot->>'population')::numeric,0)/1000000)::integer+
@@ -17332,7 +17330,7 @@ CREATE TABLE fauxlore.state_profiles (
     term_started_turn integer,
     designated_heir_id bigint,
     designated_successor_id bigint,
-    development_limit integer DEFAULT 1000 NOT NULL,
+    development_limit integer DEFAULT 2000 NOT NULL,
     CONSTRAINT state_profiles_corruption_check CHECK (((corruption >= 0.02) AND (corruption <= 0.9))),
     CONSTRAINT state_profiles_crime_range CHECK (((crime >= 0.02) AND (crime <= 1.0))),
     CONSTRAINT state_profiles_development_limit_check CHECK ((development_limit >= 0)),

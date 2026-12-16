@@ -44,6 +44,7 @@
 - `tools/test_slot_output.sql` — расчёт ячеек.
 - `tools/test_resource_balance_modifiers.sql` — текущие ресурсные модификаторы.
 - `tools/test_development_control.sql` — потолок контроля от перегруза, защита центров и влияние на налоги/рекрутов.
+- `tools/test_cost_balance.sql` — базовый лимит развития, стоимость юнитов, содержание фортов и колоний.
 - `tools/test_projection_slots.mjs` — JS-расчёт слотов и контрольных потолков.
 - При изменении торговли дополнительно проверять:
   - `state_resource_forecast` против `trade_resource_surplus`;

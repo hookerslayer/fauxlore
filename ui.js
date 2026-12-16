@@ -842,7 +842,7 @@ async function deleteStateFromMaster(button,refresh){
     await api(`admin/states/${stateId}`,{method:'DELETE',body:'{}'});
     stateRows=stateRows.filter(row=>Number(row.id)!==stateId);
     categories=categories.filter(c=>!(c.layer==='states'&&Number(c.id)===stateId));
-    if(Number(lastAdminStateId)===stateId)lastAdminStateId=null;
+    if(Number(lastAdminStateId)===stateId)lastAdminStateId=null;retroShellStateRows=null;
     emit('map:refresh');
     showStatus(`Государство «${stateName}» удалено`,3500);
     refresh?.();
@@ -1880,7 +1880,7 @@ function renderStateDetails(host,state,tab,provinces,isAdmin,cachedIndicators=nu
   else if(tab==='Рейтинг')detail='<div data-state-ratings><p class="hint">Загружаю рейтинг…</p></div>';
   else if(tab==='Производство')detail='<div data-state-production><p class="hint">Загружаю производство…</p></div>';
   if(!detail)detail=`<div class="empty-page"><span class="badge">В РАЗРАБОТКЕ</span><h2>${escape(tab)}</h2><p>Содержание раздела пока не опубликовано.</p></div>`;
-  host.innerHTML=`<div class="state-menu stack">${isAdmin?'<button id="state-back" type="button">← Все государства</button>':''}${!isAdmin?`<div class="state-heading"><h3>${escape(state.name)}</h3></div>`:''}${isAdmin?`<nav class="state-subtabs state-section-tabs" aria-label="Разделы государства">${STATE_SECTIONS.map(name=>`<button type="button" data-state-tab="${escape(name)}" class="${name===tab?'active':''}">${name==='Статистика'?'Обзор':escape(name)}</button>`).join('')}</nav>`:''}<section class="state-detail"><h3>${escape(tab==='Статистика'?'Обзор':tab)}</h3>${detail}</section></div>`;
+  host.innerHTML=`<div class="state-menu stack">${isAdmin?'<button id="state-create-open" type="button">Создать NPC государство</button>':''}${!isAdmin?`<div class="state-heading"><h3>${escape(state.name)}</h3></div>`:''}${isAdmin?`<nav class="state-subtabs state-section-tabs" aria-label="Разделы государства">${STATE_SECTIONS.map(name=>`<button type="button" data-state-tab="${escape(name)}" class="${name===tab?'active':''}">${name==='Статистика'?'Обзор':escape(name)}</button>`).join('')}</nav>`:''}<section class="state-detail"><h3>${escape(tab==='Статистика'?'Обзор':tab)}</h3>${detail}</section></div>`;
   if(tab==='Модификаторы')void renderStateModifierTab(host,state,provinces,isAdmin);
   if(tab==='Статистика')void renderTurnLimits(host.querySelector('[data-turn-limits]'),Number(state.id));
   if(tab==='Статистика'){const cityProvince=provinces.find(p=>p.city_limit!=null);const cityTarget=host.querySelector('[data-city-count]');if(cityTarget)cityTarget.textContent=cityProvince?`${Number(cityProvince.city_count||0)} / ${Number(cityProvince.city_limit)}`:'—';}
@@ -2134,7 +2134,7 @@ const spousePanel=[...familyHost.querySelectorAll(':scope > section.application-
     }
   }
   if(isAdmin){
-    host.querySelector('#state-back').onclick=()=>{if(confirmLeaveEdits())renderStatesContent(host);};
+    host.querySelector('#state-create-open').onclick=()=>{if(confirmLeaveEdits())renderStatesContent(host,state.id,tab,true);};
     host.querySelectorAll('[data-state-tab]').forEach(button=>button.onclick=()=>{if(confirmLeaveEdits())renderStatesContent(host,state.id,button.dataset.stateTab);});
   }
 }
@@ -2189,7 +2189,16 @@ function bindStateEmblem(host,state,isAdmin){
 
 async function renderStatesMenu(host){
   host.innerHTML='<p class="hint">Загружаю государства…</p>';
-  try{stateRows=await api('admin/states');if(!host.isConnected||activeMenuSection!=='Государства')return;const pending=pendingStateNavigation;pendingStateNavigation=null;const selected=pending||{stateId:lastAdminStateId,tab:lastAdminStateTab};if(selected.stateId&&stateRows.some(row=>Number(row.id)===Number(selected.stateId)))renderStatesContent(host,selected.stateId,selected.tab);else renderStatesContent(host);}
+  try{
+    stateRows=await api('admin/states');if(!host.isConnected||activeMenuSection!=='Государства')return;
+    retroShellStateRows=stateRows;
+    const pending=pendingStateNavigation;pendingStateNavigation=null;const selected=pending||{stateId:lastAdminStateId,tab:lastAdminStateTab};
+    let stateId=Number(selected.stateId);
+    if(!stateId||!stateRows.some(row=>Number(row.id)===stateId))stateId=Number(stateRows[0]?.id)||null;
+    const tab=STATE_SECTIONS.includes(selected.tab)?selected.tab:'Статистика';
+    renderStatesContent(host,stateId,tab);
+    void loadRetroShellStates();
+  }
   catch(error){if(host.isConnected&&activeMenuSection==='Государства')host.innerHTML=`<p class="form-message">${escape(error.message)}</p>`;}
 }
 
@@ -2210,6 +2219,7 @@ async function renderStateRatings(host){
 }
 function renderStatesContent(host,selectedId=null,tab='Статистика',create=false){
   if(!host.isConnected)return;
+  if(!create&&!stateRows.some(row=>Number(row.id)===Number(selectedId))&&stateRows.length)selectedId=stateRows[0].id;
   const state=stateRows.find(row=>row.id===Number(selectedId));
   host.dataset.adminStateId=state?String(state.id):'';
   host.dataset.adminStateTab=tab;
@@ -2217,7 +2227,7 @@ function renderStatesContent(host,selectedId=null,tab='Статистика',cre
   lastAdminStateTab=tab;
   const nextHash=routeHash('Государства',lastAdminStateId,tab);
   if(location.hash!==nextHash)history.pushState({section:'Государства'},'',nextHash);
-  if(state){
+  if(state&&!create){
     const local=allProvinces.filter(p=>p.kind==='land'&&(Number(p.layers?.states?.id)===state.id||p.occupation===state.name));
     // Смена вкладки/государства всегда открывает страницу с начала.
     document.querySelector('#retro-main')?.scrollTo({top:0,left:0});
@@ -2228,21 +2238,21 @@ function renderStatesContent(host,selectedId=null,tab='Статистика',cre
   const pageTitle=$('page-heading')?.querySelector('h1');
   if(pageTitle)pageTitle.textContent='Государство';
   document.title='Государство — Sixième Terre';
-  const stateList=stateRows.map(row=>`<button class="state-list-row" type="button" data-open-state="${row.id}"><span class="state-color" style="background:${escape(row.color)}"></span><span>${escape(row.name)}</span><small>${row.players?.length?'Игрок':row.is_npc?'NPC':'Без владельца'} · ${Number(row.province_count)} пров.</small></button>`).join('');
   const principleFields=Object.entries({authority:'Источник власти',structure:'Структура владения',economy:'Экономический уклад',military:'Военная доктрина'}).map(([key,label])=>`<label class="field"><span>${label}</span><select name="${key}" required>${PRINCIPLES[key].map(value=>`<option value="${escape(value)}">${escape(value)}</option>`).join('')}</select></label>`).join('');
-  host.innerHTML=`<div class="state-menu stack"><div class="state-menu-heading"><h3>Государства</h3><button id="state-create-toggle" type="button">${create?'Список государств':'Создать NPC государство'}</button></div>${create?`<form id="state-create-form" class="stack"><label class="field"><span>Название</span><input name="name" maxlength="100" required></label><label class="field"><span>Цвет</span><input name="color" type="color" value="#ac805d" required></label>${principleFields}<label class="field"><span>Официальная раса</span><select name="race_id" required>${categories.filter(c=>c.layer==='races').map(c=>`<option value="${c.id}">${escape(c.name)}</option>`).join('')}</select></label><label class="field"><span>Официальная религия</span><select name="religion_id" required>${categories.filter(c=>c.layer==='religions').map(c=>`<option value="${c.id}">${escape(c.name)}</option>`).join('')}</select></label><h4>Начальный правитель</h4><label class="field"><span>Имя</span><input name="ruler_name" maxlength="100" required></label><label class="field"><span>Фамилия</span><input name="ruler_surname" maxlength="120" required></label><label class="field"><span>Пол</span><select name="ruler_gender"><option>Мужской</option><option>Женский</option><option>Иной</option></select></label><label class="field"><span>Титул</span><input name="ruler_title" maxlength="100" required></label><label class="field"><span>Возраст (16–250)</span><input name="ruler_age" type="number" min="16" max="250" value="30" required></label><p id="state-form-preview" class="hint"></p><p id="state-form-message" class="form-message" role="status"></p><button class="primary" type="submit">Создать государство</button></form>`:`<div class="state-list">${stateList||'<p class="hint">Государства ещё не созданы.</p>'}</div>`}</div>`;
-  host.querySelector('#state-create-toggle').onclick=()=>renderStatesContent(host,null,'Статистика',!create);
-  host.querySelectorAll('[data-open-state]').forEach(button=>button.onclick=()=>renderStatesContent(host,button.dataset.openState));
+  const stateCreateForm=`<form id="state-create-form" class="stack"><label class="field"><span>Название</span><input name="name" maxlength="100" required></label><label class="field"><span>Цвет</span><input name="color" type="color" value="#ac805d" required></label>${principleFields}<label class="field"><span>Официальная раса</span><select name="race_id" required>${categories.filter(c=>c.layer==='races').map(c=>`<option value="${c.id}">${escape(c.name)}</option>`).join('')}</select></label><label class="field"><span>Официальная религия</span><select name="religion_id" required>${categories.filter(c=>c.layer==='religions').map(c=>`<option value="${c.id}">${escape(c.name)}</option>`).join('')}</select></label><h4>Начальный правитель</h4><label class="field"><span>Имя</span><input name="ruler_name" maxlength="100" required></label><label class="field"><span>Фамилия</span><input name="ruler_surname" maxlength="120" required></label><label class="field"><span>Пол</span><select name="ruler_gender"><option>Мужской</option><option>Женский</option><option>Иной</option></select></label><label class="field"><span>Титул</span><input name="ruler_title" maxlength="100" required></label><label class="field"><span>Возраст (16–250)</span><input name="ruler_age" type="number" min="16" max="250" value="30" required></label><p id="state-form-preview" class="hint"></p><p id="state-form-message" class="form-message" role="status"></p><button class="primary" type="submit">Создать государство</button></form>`;
+  host.innerHTML=`<div class="state-menu stack"><div class="state-menu-heading"><h3>${stateRows.length?'Создать NPC государство':'Государства'}</h3>${state?`<button id="state-create-cancel" type="button">← Назад к государству</button>`:''}</div>${stateCreateForm}</div>`;
   const form=host.querySelector('#state-create-form');if(!form)return;
+  const cancel=host.querySelector('#state-create-cancel');if(cancel)cancel.onclick=()=>{if(confirmLeaveEdits())renderStatesContent(host,state?.id||null,tab,false);};
   form.setAttribute('role','dialog');form.setAttribute('aria-label','Создать NPC государство');
   let previewRequest=0;
   const updatePreview=async()=>{const request=++previewRequest,selection=Object.fromEntries(new FormData(form)),preview=host.querySelector('#state-form-preview'),submit=form.querySelector('[type=submit]');submit.disabled=true;preview.textContent='Определяю форму правления…';preview.classList.remove('invalid');try{const result=await governmentFormPreviewApi(selection);if(request!==previewRequest||!preview.isConnected)return;preview.textContent=result.valid?`Форма правления: ${result.government_name}`:result.error;preview.classList.toggle('invalid',!result.valid);submit.disabled=!result.valid;}catch(error){if(request!==previewRequest||!preview.isConnected)return;preview.textContent=error.message;preview.classList.add('invalid');submit.disabled=true;}};
   form.querySelectorAll('select').forEach(select=>select.onchange=updatePreview);updatePreview();
   form.onsubmit=async event=>{event.preventDefault();const button=form.querySelector('[type=submit]');button.disabled=true;const payload=Object.fromEntries(new FormData(form));payload.race_id=Number(payload.race_id);payload.religion_id=Number(payload.religion_id);payload.ruler_age=Number(payload.ruler_age);
-    try{const created=await api('admin/states',{method:'POST',body:JSON.stringify(payload)});stateRows.push(created);categories.push({layer:'states',id:created.id,name:created.name,color:created.color});renderStatesContent(host,created.id);emit('map:refresh');showStatus('NPC государство создано',3000);}
+    try{const created=await api('admin/states',{method:'POST',body:JSON.stringify(payload)});stateRows.push(created);categories.push({layer:'states',id:created.id,name:created.name,color:created.color});retroShellStateRows=stateRows;renderStatesContent(host,created.id,'Статистика',false);void loadRetroShellStates();emit('map:refresh');showStatus('NPC государство создано',3000);}
     catch(error){host.querySelector('#state-form-message').textContent=error.message;button.disabled=false;}
   };
 }
+
 let retroShellStateRows=null;
 function retroShellEnabled(){return true;}
 function ensureRetroShell(){
@@ -2255,7 +2265,7 @@ function ensureRetroShell(){
 function retroNav(action){
   if(action==='reload'){location.reload();return;}
   if(action==='map'){showMap();return;}
-  if(action==='state'){renderMenu(user?.role==='admin'?'Государства':lastStateSection);return;}
+  if(action==='state'){renderMenu(user?.role==='admin'?'Статистика':lastStateSection);return;}
   if(action==='wall'){renderMenu('Стена');return;}
   if(action==='rules'){renderMenu('Правила и механики');return;}
   if(action==='master'){renderMenu('Мастерская');return;}
@@ -2271,7 +2281,7 @@ async function loadRetroShellStates(){
   select.innerHTML=(retroShellStateRows||[]).map(row=>`<option value="${Number(row.id)}">${escape(row.name)}</option>`).join('')||'<option value="">Нет государств</option>';
   const selected=Number(lastAdminStateId)||Number(retroShellStateRows?.[0]?.id)||0;
   if(selected)select.value=String(selected);
-  select.onchange=()=>{lastAdminStateId=Number(select.value)||null;renderMenu(STATE_SECTIONS.includes(activeMenuSection)?activeMenuSection:'Статистика');};
+  select.onchange=()=>{lastAdminStateId=Number(select.value)||null;renderMenu(STATE_SECTIONS.includes(lastAdminStateTab)?lastAdminStateTab:'Статистика');};
 }
 // Боковое меню ретро-каркаса зависит от раздела: у государства — его подразделы,
 // в Мастерской — её вкладки, а на Стене и в Правилах навигация не нужна вовсе
@@ -2361,7 +2371,7 @@ export function initUI(notify){
     const view=button.dataset.topView;
     if(!confirmLeaveEdits())return;
     if(view==='map')showMap();
-    else if(view==='state')renderMenu(user?.role==='admin'?'Государства':lastStateSection);
+    else if(view==='state')renderMenu(user?.role==='admin'?'Статистика':lastStateSection);
     else{wallRouteTopic=null;renderMenu(view==='wall'?'Стена':'Правила и механики');}
   });
   $('header-profile').onclick=()=>showUtilityPopover('profile');

@@ -1,4 +1,4 @@
-import {calculateProvinceEconomy, calculateProvinceValue, calculateProvinceEstateTaxes, calculateStateProduction, calculateStatePolitics, calculateInternalTradeForecast, calculateTradeZoneForecast, distributeTradeZoneIncome, getEconomyConfig, GROUP_STATUS_EFFECTS, setEconomyConfig} from './economy.js';
+import {calculateProvinceEconomy, calculateProvinceValue, calculateProvinceEstateTaxes, calculateStateProduction, calculateStatePolitics, getEconomyConfig, GROUP_STATUS_EFFECTS, setEconomyConfig} from './economy.js';
 import {buildFinanceProjection} from './finance-projection.js';
 
 const headers = {
@@ -72,45 +72,25 @@ export async function handleProvinceProjection(request, {
       if (view === 'trade' || view === 'finance') {
         const secret = getEnv('SUPABASE_SERVICE_ROLE_KEY');
         if (!secret) throw new Error('Не настроен серверный ключ прогнозов');
-        const [sourceResponse, overview, duty, estateRates, agreementsData] = await Promise.all([
+        const [sourceResponse, overview, estateRates] = await Promise.all([
           fetchImpl(`${url}/rest/v1/rpc/projection_source_api`, {
             method: 'POST',
             headers: {authorization: `Bearer ${secret}`, apikey: secret, 'Content-Type': 'application/json'},
             body: '{}',
           }),
           read(`${prefix}/states/${stateId}/trade-overview`),
-          read(`${prefix}/states/${stateId}/trade-duty`),
           read(`${prefix}/states/${stateId}/estate-tax-rates`),
-          // Если снимок проекции не содержит договоров, прогноз строится без них,
-          // а не падает целиком.
-          read('my/trade-agreements').catch(() => ({agreements: []})),
         ]);
         if (!sourceResponse.ok) throw new Error(`Private projection source: ${sourceResponse.status}`);
         const source = await sourceResponse.json();
         setEconomyConfig(source.economy_config);
-        const [serverResources, serverTax] = await Promise.all([
-          read(`${prefix}/states/${stateId}/resource-forecast`).catch(() => null),
-          read(`${prefix}/states/${stateId}/tax-forecast`).catch(() => null),
-        ]);
+        const serverTax = await read(`${prefix}/states/${stateId}/tax-forecast`).catch(() => null);
         const allProvinces = source.provinces || [];
         const owned = allProvinces.filter(province => province.kind === 'land' &&
           (Number(province.layers?.states?.id) === stateId || province.occupation === state.name));
-        const production = serverResources?.rows?.length
-          ? serverResources.rows.map(row => ({resource: row.resource, category: row.category,
-              production: Number(row.production) || 0, consumption: Number(row.consumption) || 0,
-              balance: Number(row.balance) || 0, available: Number(row.available) || 0}))
-          : calculateStateProduction(owned, state.name, context);
-        const previousStatePrices = new Map((overview.resources || []).map(row => [row.resource_name, Number(row.dynamic_price)]));
-        const previousZonePrices = new Map((overview.zones || []).map(zone =>
-          [Number(zone.id), new Map((zone.resources || []).map(row => [row.resource_name, Number(row.dynamic_price)]))]));
-        const zones = calculateTradeZoneForecast(allProvinces, previousZonePrices)
-          .filter(zone => (zone.participants || []).some(participant => Number(participant.state_id) === stateId || participant.state_name === state.name))
-          .map(zone => ({...zone, participants: (zone.participants || []).map(participant =>
-            Number(participant.state_id) === stateId || participant.state_name === state.name
-              ? participant
-              : {...participant, local_income: null, export_income: null})}));
-        const internal = calculateInternalTradeForecast(production, Number(duty.rate) || 15, previousStatePrices,
-          {agreements: agreementsData?.agreements || [], zones, stateId});
+        // Таблица «Внутренняя торговля» и прогноз зон приходят готовыми из SQL
+        // (state_trade_forecast_summary). Здесь только передаём их клиенту.
+        const tradeForecast = overview.trade_forecast || {};
         const rates = Object.fromEntries((estateRates.groups || []).map(group => [group.estate, Number(group.rate)]));
         const buckets = ['Корона','Знать','Духовенство','Горожане','Крестьяне'];
         const taxForecast = {total: 0, buckets: Object.fromEntries(buckets.map(name => [name, 0]))};
@@ -147,23 +127,15 @@ export async function handleProvinceProjection(request, {
         }
         taxForecast.total = Math.floor(taxForecast.total);
         for (const name of buckets) taxForecast.buckets[name] = Math.floor(taxForecast.buckets[name]);
-        const modifierTotal = key => (indicators.permanent_modifiers || [])
-          .filter(item => item.key === key && item.scope === 'Государство')
-          .reduce((sum, item) => sum + Number(item.value || 0), 0);
-        const internalFactor = Math.max(0, 1 + modifierTotal('internal_trade_income'));
-        const zoneFactor = Math.max(0, 1 + modifierTotal('trade_zone_income'));
-        const marketIncome = Math.floor(zones.reduce((sum, zone) => sum + (zone.participants || [])
-          .filter(participant => Number(participant.state_id) === stateId || participant.state_name === state.name)
-          .reduce((income, participant) => income + Number(participant.local_income || 0) + Number(participant.export_income || 0), 0), 0) * zoneFactor);
-        const adjustedEstateIncome = Object.fromEntries(Object.entries(internal.estateIncomeByName || {})
-          .map(([name, value]) => [name, Math.floor(Number(value || 0) * internalFactor)]));
         const projection={state_id: stateId, data_revision: source.data_revision,
-          live_revision: source.live_revision, resources: internal.resources,
-          internal_income: internal.internalIncome, estate_income: internal.estateIncomeByName,
-          adjusted_internal_income: Math.floor(internal.internalIncome * internalFactor),
-          adjusted_estate_income: adjustedEstateIncome,
-          market_income: marketIncome, zone_income_by_estate: distributeTradeZoneIncome(marketIncome),
-          tax_forecast: taxForecast, zones};
+          live_revision: source.live_revision, resources: tradeForecast.resources || [],
+          internal_income: tradeForecast.internal_income || 0,
+          estate_income: tradeForecast.estate_income_by_name || {},
+          adjusted_internal_income: tradeForecast.adjusted_internal_income || 0,
+          adjusted_estate_income: tradeForecast.adjusted_estate_income || {},
+          market_income: tradeForecast.market_income || 0,
+          zone_income_by_estate: tradeForecast.zone_income_by_estate || {},
+          tax_forecast: taxForecast, zones: tradeForecast.zones || []};
         if(view==='finance'){
           projection.indicators=indicators;
           const [taxRates,agreements,colonyData,militaryData]=await Promise.all([

@@ -50,6 +50,7 @@
 - `tools/test_projection_slots.mjs` — JS-расчёт слотов и контрольных потолков.
 - `tools/test_resource_modifier_projection.mjs` — ресурсные модификаторы в JS-проекции производства, торгового влияния и прироста.
 - `tools/test_trade_resource_balance_ui.mjs` — импорт и экспорт в балансе торговой таблицы.
+- `tools/test_trade_forecast.sql` — единый SQL-прогноз внутренней торговли и зон: полнота, формула баланса, `keep_percent`, сводка; `tools/test_resource_balance_projection.mjs` — guard, что в JS-проекции нет отдельного расчёта торговли и динамических цен.
 - `tools/test_military_order_auto_approval.sql` — автоподтверждение приказов сухопутной армии и все блокирующие условия.
 - `tools/test_military_order_auto_ui.mjs` — сообщения интерфейса об автоподтверждении и ручном порядке для флотилий.
 - При изменении торговли дополнительно проверять:

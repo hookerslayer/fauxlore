@@ -9,7 +9,7 @@ SQL-функции являются единственным источнико�
 - налоги — `fauxlore.state_tax_forecast`;
 - торговый итог хода — `trade_state_resource_turns`;
 - продовольствие — данные хода, без повторного расчёта;
-- projection trade/finance — читает SQL-прогнозы.
+- внутренняя торговля и торговые зоны — `state_trade_forecast`, `trade_zone_forecast` и `state_trade_forecast_summary`; projection trade/finance читает готовый SQL-прогноз и ничего не пересчитывает.
 
 ## Исключение: серверная проекция
 

@@ -29,7 +29,14 @@ globalThis.fetch=async (_url,options)=>{
     path==='admin/states'||path==='my/states'?[{id:5,name:'Тест',principles:{}}]:
     path==='admin/states/5/indicators'||path==='my/states/5/indicators'?{permanent_modifiers:indicatorModifiers,corruption:0}:
     path==='admin/states/5/politics'||path==='my/states/5/politics'?[]:
-    path==='admin/states/5/trade-overview'||path==='my/states/5/trade-overview'?{resources:[],zones:[]}:
+    path==='admin/states/5/trade-overview'||path==='my/states/5/trade-overview'?{resources:[],zones:[],trade_forecast:{
+      resources:[{resource_name:'Зерно',production:100,consumption:80,balance:20,available:20,keep_percent:100,contract_import:0,zone_import:0,contract_export:0,zone_export:0,base_price:1,dynamic_price:1,price_trend:'stable',duty_income:10}],
+      internal_income:10,estate_income_by_name:{Корона:10,Знать:0,Духовенство:0,Горожане:0,Крестьяне:0},
+      adjusted_internal_income:10,adjusted_estate_income:{Корона:10,Знать:0,Духовенство:0,Горожане:0,Крестьяне:0},
+      market_income:120,zone_income_by_estate:{Корона:18,Знать:12,Духовенство:6,Горожане:78,Крестьяне:6},
+      zones:[{id:1,name:'Тестовая зона',resources:[],participants:[
+        {state_id:5,state_name:'Тест',influence:10,share:.25,local_income:40,export_income:0},
+        {state_id:6,state_name:'Чужое государство',influence:30,share:.75,local_income:null,export_income:null}]}]}}:
     path==='admin/states/5/estate-tax-rates'||path==='my/states/5/estate-tax-rates'?{groups:[{estate:'Знать',rate:10},{estate:'Духовенство',rate:1},{estate:'Горожане',rate:3},{estate:'Крестьяне',rate:1}]}:
     path==='admin/states/5/tax-rates'||path==='my/states/5/tax-rates'?{buckets:{Корона:1000},prestige:10,army_upkeep_forecast:100}:
     path==='my/trade-agreements'?{agreements:[{status:'accepted',from_state_id:5,to_state_id:6,terms:{from_gold:100,to_gold:20}}]}:

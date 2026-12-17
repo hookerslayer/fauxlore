@@ -11342,6 +11342,19 @@ $$;
 
 
 --
+-- Name: state_trade_route_limit(integer, boolean); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.state_trade_route_limit(target_state integer, has_sea boolean) RETURNS integer
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select 10+floor(fauxlore.state_permanent_modifier_total(target_state,
+    case when coalesce(has_sea,false) then array['sea_trade_range'] else array['land_trade_range'] end,null,null))::integer
+$$;
+
+
+--
 -- Name: succession_annual_tick(); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
@@ -11572,7 +11585,7 @@ begin
   end if;
   if path='my/trade-agreements' and method='GET' and body='{}'::jsonb then
     return jsonb_build_object(
-      'states',coalesce((select jsonb_agg(jsonb_build_object('id',c.id,'name',c.name,'principles',sp.principles) order by c.name)
+      'states',coalesce((select jsonb_agg(jsonb_build_object('id',c.id,'name',c.name,'principles',sp.principles,'land_trade_limit',fauxlore.state_trade_route_limit(c.id,false),'sea_trade_limit',fauxlore.state_trade_route_limit(c.id,true)) order by c.name)
         from fauxlore.map_categories c join fauxlore.state_profiles sp on sp.state_id=c.id
         where c.layer='states' and (actor.role='admin' or exists(select 1 from fauxlore.account_states ast where ast.account_id=actor.id and ast.state_id=c.id and ast.layer='states'))),'[]'::jsonb),
       'targets',coalesce((select jsonb_agg(jsonb_build_object('id',c.id,'name',c.name,'principles',sp.principles) order by c.name)
@@ -11620,9 +11633,7 @@ begin
       raise sqlstate '22023' using message='Маршрут превышает допустимую длину или содержит неверные ID'; end if;
     select array_agg(value::integer) into route_ids from jsonb_array_elements_text(body->'route_province_ids') r(value);
     route_len:=array_length(route_ids,1);
-    route_limit:=10+floor(fauxlore.state_permanent_modifier_total(state_from,
-      case when exists(select 1 from unnest(route_ids) as route_item(id) join fauxlore.provinces p on p.id=route_item.id where p.kind='sea')
-        then array['sea_trade_range'] else array['land_trade_range'] end,null,null))::integer;
+    route_limit:=fauxlore.state_trade_route_limit(state_from,exists(select 1 from unnest(route_ids) as route_item(id) join fauxlore.provinces p on p.id=route_item.id where p.kind='sea'));
     if route_len>route_limit then raise sqlstate '22023' using message='Превышена торговая дистанция государства ('||route_limit||' пров.)'; end if;
     if route_ids[1]<>origin_id or route_ids[route_len]<>destination_id or
       (select count(distinct x) from unnest(route_ids) x)<>route_len then
@@ -24850,6 +24861,13 @@ GRANT ALL ON FUNCTION fauxlore.state_trade_duty_api(path text, method text, body
 --
 
 REVOKE ALL ON FUNCTION fauxlore.state_trade_flows(target_state integer) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION state_trade_route_limit(target_state integer, has_sea boolean); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.state_trade_route_limit(target_state integer, has_sea boolean) FROM PUBLIC;
 
 
 --

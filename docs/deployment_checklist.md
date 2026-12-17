@@ -44,6 +44,7 @@
 - `tools/test_slot_output.sql` — расчёт ячеек.
 - `tools/test_resource_balance_modifiers.sql` — текущие ресурсные модификаторы.
 - `tools/test_resource_modifier_import.sql` — ресурсные модификаторы учитывают фактический импорт/экспорт.
+- `tools/test_trade_route_limit.sql` — лимит торгового маршрута учитывает модификаторы (включая Соль) для земли и моря, отдаётся в `GET my/trade-agreements` и проверяется в `trade_api`; `tools/test_trade_route_limit_ui.mjs` — выборщик маршрута берёт лимит с сервера, а не из константы 10.
 - `tools/test_development_control.sql` — потолок контроля от перегруза, защита центров и влияние на налоги/рекрутов.
 - `tools/test_cost_balance.sql` — базовый лимит развития, стоимость юнитов, содержание фортов и колоний.
 - `tools/test_projection_slots.mjs` — JS-расчёт слотов и контрольных потолков.

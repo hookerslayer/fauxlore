@@ -11,6 +11,17 @@
 - Запись добавляется до коммита; изменение без записи не считается завершённым.
 - История до создания журнала остаётся в Git; журнал ведётся начиная с версии `2026.11.29.1`.
 
+## 2026.12.17.3 — 2026-12-17
+
+### Лимит торгового маршрута с модификаторами
+
+- Исправлен выбор торгового маршрута: клиент больше не ограничивает его константой 10 провинций. `ui.js` получает от сервера `land_trade_limit` и `sea_trade_limit` для выбранного государства, использует их при добавлении провинций и показывает текущую длину к лимиту; при появлении в маршруте морской провинции переключается на морской лимит. `viewer.js` больше не обрезает отрисовку маршрута до 10 провинций.
+- Добавлен единый серверный расчёт `fauxlore.state_trade_route_limit(target_state, has_sea)`: 10 + floor(сумма постоянных модификаторов `land_trade_range` или `sea_trade_range`). `trade_api` использует его и для проверки длины, и для отдачи лимитов в `GET my/trade-agreements`; `preview-route` по-прежнему возвращает вычисленный `route_limit`. Проверено на Ансиенте: действующие расчёты дают 15 провинций по суше и 12 по морю (база 10 + Соль +2 к обоим лимитам + «Содружество» +3 к сухопутному).
+- Миграция `20261217160000_trade_route_limit.sql`: новая функция, замена формулы в `trade_api`, поля лимитов в ответе `GET my/trade-agreements`, увеличение `data_revision` (3627 → 3628); добавлена публичная запись **«Лимит торгового маршрута с модификаторами»** версии `2026.12.17.3` (category `fix`). Применена к `fauxlore_production_candidate` после бэкапа `/var/backups/fauxlore/fauxlore_production_candidate-20261217T125959Z-pre-trade-route-limit.dump`; до live проверена на копии базы.
+- Файлы: `supabase/migrations/20261217160000_trade_route_limit.sql`, `supabase/schema.sql`, `ui.js`, `viewer.js`, `vps/production-index.html` (версии `?v=trade-range-limits-20261217`), `docs/fauxlore.md`, `docs/ui_new.md`, `docs/deployment_checklist.md`, `PROJECT_MAP.md`, `ARCHITECTURE.md`, тесты `tools/test_trade_route_limit.sql`, `tools/test_trade_route_limit_ui.mjs`.
+- Тесты: все 29 `tools/test_*.mjs` прошли (включая новый `test_trade_route_limit_ui.mjs`); на копии и на live прошли `tools/test_trade_route_limit.sql`, `test_runtime_contract.sql`, `test_resource_balance.sql`, `test_resource_balance_modifiers.sql`, `test_slot_output.sql`, `test_single_source.sql`.
+- Выпущен релиз `trade-range-limits-20261217` (105 файлов), `validate_release.mjs` — OK; nginx переключён после `nginx -t`; проверены отданные сайтом `ui.js`, `viewer.js`, версия ассетов и `/api/health` — 200. Откат: релиз `auto-army-orders-20261217` + конфиг `/opt/fauxlore/nginx-configs/fauxlore-20261217T130640Z.conf`; бэкап БД до миграции — `...-20261217T125959Z-pre-trade-route-limit.dump`.
+
 ## 2026.12.17.2 — 2026-12-17
 
 ### Автоподтверждение приказов сухопутной армии

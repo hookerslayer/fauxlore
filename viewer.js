@@ -1,4 +1,4 @@
-import {initUI,hydrateUI,api,loadInitialMap,settings,LAYERS,TERRAIN_FIELD_CONFIG,isAdmin,isAdminEditing,isAdminPainting,canRenameProvince,canRenameMarker,consistentProvinceProjectionApi} from './ui.js?v=auto-army-orders-20261217';
+import {initUI,hydrateUI,api,loadInitialMap,settings,LAYERS,TERRAIN_FIELD_CONFIG,isAdmin,isAdminEditing,isAdminPainting,canRenameProvince,canRenameMarker,consistentProvinceProjectionApi} from './ui.js?v=trade-range-limits-20261217';
 import {localEventsApi} from './supabase-api.js?v=wall-cat-costume-20261202';
 import {showLocalEvent,positionLocalEvent,closeLocalEvent} from './local-events.js?v=conquest-20261110f';
 import {militaryMapApi,militaryOrderApi,upgradeProvinceCityApi} from './supabase-api.js?v=wall-cat-costume-20261202';
@@ -860,7 +860,7 @@ window.addEventListener('map:movement-clear',()=>{militaryPreviewRevision++;mili
 window.addEventListener('map:movement-submit',()=>{if(!militaryMoveDraft||militaryMoveDraft.route.length<2){status('Добавьте хотя бы одну точку маршрута.',3000);return;}if(militaryMoveDraft.submitting)return;militaryMoveDraft.submitting=true;window.dispatchEvent(new CustomEvent('map:movement-ready',{detail:{formation:militaryMoveDraft.formation,route:militaryMoveDraft.route}}));schedule();});
 window.addEventListener('map:movement-submit-failed',()=>{if(militaryMoveDraft)militaryMoveDraft.submitting=false;});
 window.addEventListener('keydown',event=>{if(event.key==='Escape'&&militaryMoveDraft){militaryPreviewRevision++;militaryMoveDraft=null;window.dispatchEvent(new CustomEvent('map:movement-cancelled'));schedule();}else if(event.key==='Enter'&&militaryMoveDraft){event.preventDefault();window.dispatchEvent(new Event('map:movement-submit'));}});
-window.addEventListener('trade:route-progress',e=>{tradeRouteIds=(e.detail?.ids||[]).slice(0,10).map(Number);schedule();});
+window.addEventListener('trade:route-progress',e=>{tradeRouteIds=(e.detail?.ids||[]).map(Number);schedule();});
 window.addEventListener('colonization:route-pick',e=>{colonizationRouteMode=Boolean(e.detail?.active);if(e.detail?.clear||!colonizationRouteMode)colonizationRouteIds=[];if(colonizationRouteMode)status('Выбор морского маршрута: кликайте морские провинции по порядку.',0);schedule();});
 window.addEventListener('colonization:route-progress',e=>{colonizationRouteIds=(e.detail?.ids||[]).slice(0,40).map(Number);schedule();});
 window.addEventListener('keydown',e=>{if(e.key==='Escape'&&colonizationRouteMode){colonizationRouteMode=false;colonizationRouteIds=[];window.dispatchEvent(new CustomEvent('colonization:route-cancelled'));schedule();}else if(e.key==='Escape'&&tradeRouteMode){tradeRouteMode=false;window.dispatchEvent(new CustomEvent('trade:route-cancelled'));schedule();}});

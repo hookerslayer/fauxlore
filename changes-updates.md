@@ -11,6 +11,18 @@
 - Запись добавляется до коммита; изменение без записи не считается завершённым.
 - История до создания журнала остаётся в Git; журнал ведётся начиная с версии `2026.11.29.1`.
 
+## 2026.12.17.1 — 2026-12-17
+
+### Ресурсные модификаторы в проекции и импорт в торговле
+
+- Исправлена JS-проекция провинций: `provincePermanentModifier` применял только административные постоянные модификаторы и пропускал ресурсные. Теперь учитываются ресурсные модификаторы дефицита/профицита, а также trait- и глобальные административные модификаторы (`admin_global`); поддерживаются область `Ресурс:<название>` и привязка к торговой зоне. Это восстанавливает отображение бонусов/штрафов ресурсов к производству, торговому влиянию и приросту населения в таблицах провинций и прогнозах.
+- Проверен серверный расчёт: `state_resource_balances` и `state_resource_modifier_rows` уже включают фактические импорт и экспорт последнего расчётного хода (импорт из договоров и торговых зон), а не только собственное производство. Добавлена проверка, что при импорте, меняющем статус ресурса, формируются модификаторы именно фактического статуса.
+- В таблице «Торговля» убрана клиентская перезапись баланса как «производство − потребление»: таблица использует серверный прогнозный `balance`, который уже включает импорт и экспорт по действующим договорам и торговым зонам; фильтр «Только дефицит» также использует этот баланс. Заголовок и подсказка обновлены. Ранее интерфейс перезаписывал серверный прогнозный баланс, из-за чего импорт не был виден; новая формула на клиенте не дублируется.
+- Миграция `20261217130000_resource_modifier_feedback.sql`: увеличена `data_revision` (3624 → 3625), очищен `state_resource_modifier_cache`, добавлена публичная запись **«Ресурсные модификаторы и импорт в торговле»** версии `2026.12.17.1`. Миграция применена после бэкапа `/var/backups/fauxlore/fauxlore_production_candidate-20261217T102400Z-pre-resource-modifiers.dump`.
+- Файлы: `supabase/functions/province-projection/economy.js`, `ui.js`, `viewer.js`, `vps/production-index.html` (версии `?v=resource-modifiers-20261217`), `supabase/migrations/20261217130000_resource_modifier_feedback.sql`, `docs/Ресурсы и модификаторы.md`, `docs/deployment_checklist.md`, `PROJECT_MAP.md`, `ARCHITECTURE.md`, тесты `tools/test_resource_modifier_projection.mjs`, `tools/test_resource_modifier_import.sql`, `tools/test_trade_resource_balance_ui.mjs`.
+- Тесты: все `tools/test_*.mjs` прошли, включая новые `test_resource_modifier_projection.mjs` и `test_trade_resource_balance_ui.mjs`; на live прошли `test_resource_modifier_import.sql`, `test_resource_balance.sql`, `test_resource_balance_modifiers.sql`, `test_runtime_contract.sql`, `test_slot_output.sql`, `test_single_source.sql`.
+- Выпущен релиз `resource-modifiers-20261217` (105 файлов); projection-файл обновлён с перезапуском `fauxlore-rpc-production`, nginx переключён после `nginx -t`. Откат: релиз `cost-balance-20261216` + `/opt/fauxlore/nginx-configs/fauxlore-20261217T103045Z.conf`. Проверены отданные сайтом `ui.js` и версии ассетов, `/api/health` — 200.
+
 ## 2026.12.16.5 — 2026-12-16
 
 ### Удвоение базового лимита развития и базовых затрат

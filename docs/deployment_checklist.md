@@ -43,9 +43,12 @@
 - `tools/test_runtime_contract.sql` — live-контракт функций, коэффициентов и правил классов.
 - `tools/test_slot_output.sql` — расчёт ячеек.
 - `tools/test_resource_balance_modifiers.sql` — текущие ресурсные модификаторы.
+- `tools/test_resource_modifier_import.sql` — ресурсные модификаторы учитывают фактический импорт/экспорт.
 - `tools/test_development_control.sql` — потолок контроля от перегруза, защита центров и влияние на налоги/рекрутов.
 - `tools/test_cost_balance.sql` — базовый лимит развития, стоимость юнитов, содержание фортов и колоний.
 - `tools/test_projection_slots.mjs` — JS-расчёт слотов и контрольных потолков.
+- `tools/test_resource_modifier_projection.mjs` — ресурсные модификаторы в JS-проекции производства, торгового влияния и прироста.
+- `tools/test_trade_resource_balance_ui.mjs` — импорт и экспорт в балансе торговой таблицы.
 - При изменении торговли дополнительно проверять:
   - `state_resource_forecast` против `trade_resource_surplus`;
   - вычитание принятых договоров;

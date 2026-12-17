@@ -120,8 +120,9 @@ function provincePermanentModifier(province,stateContext,key,resourceName=null){
   }
   const localAliases={recruit_growth:['local_recruit_growth','regional_recruit_growth'],recruit_limit:['local_recruit_limit'],production:['regional_production','urban_production','metal_production','ephemera_production']};
   for(const item of stateContext?.permanent_modifiers||[]){
-    if(item.source_kind!=='admin'||![key,...(localAliases[key]||[])].includes(item.key))continue;
+    if(!['admin','admin_global','trait','resource'].includes(item.source_kind)||![key,...(localAliases[key]||[])].includes(item.key))continue;
     if(item.target_province_id!=null&&Number(item.target_province_id)!==Number(province.id))continue;
+    if(item.target_trade_zone_id!=null&&Number(item.target_trade_zone_id)!==Number(province.layers?.trade?.id))continue;
     const scope=String(item.scope||'');
     if(scope==='Область:Столица'&&!['Столичная','Столица'].includes(type))continue;
     if(scope==='Область:Города'&&!['Столичная','Городская','Городок','Город','Столица'].includes(type))continue;
@@ -129,6 +130,7 @@ function provincePermanentModifier(province,stateContext,key,resourceName=null){
     if(scope.startsWith('Область:Раса:')&&Number(scope.slice('Область:Раса:'.length))!==Number(province.layers?.races?.id))continue;
     if(scope.startsWith('Область:Религия:')&&Number(scope.slice('Область:Религия:'.length))!==Number(province.layers?.religions?.id))continue;
     if(scope.startsWith('Область:Порт:'))continue;
+    if(scope.startsWith('Ресурс:')&&resource!==scope.slice('Ресурс:'.length))continue;
     if(item.key==='regional_production'&&!['Регион','Поселение','Городок'].includes(type)||item.key==='urban_production'&&!['Городская','Столичная','Городок','Город','Столица'].includes(type))continue;
     if(item.key==='metal_production'&&!['Металлы','Драгоценные металлы'].includes(resource)||item.key==='ephemera_production'&&resource!=='Эфемера')continue;
     value+=Number(item.value)||0;

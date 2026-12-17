@@ -2835,6 +2835,7 @@ window.addEventListener('map:movement-progress',event=>{
   else if(forecast){
     forecastLines.push(`Стоимость маршрута: ${Number(forecast.cost)} / ${Number(forecast.limit)} провинций за ход.`);
     if(naval)forecastLines.push('Конечная точка маршрута — доступный порт.');
+    forecastLines.push(naval?'Приказ флотилии ожидает решения администратора.':forecast.auto_approve?'Приказ будет подтверждён автоматически и исполнен сразу.':'Потребуется подтверждение администратора.');
   }
   const forecastOpen=panel.querySelector('.military-movement-details')?.open??!matchMedia('(max-width:760px)').matches;
   panel.innerHTML=`<strong>Маршрут ${unit}</strong><span>Точек: ${route.length}</span><details class="military-movement-details" ${forecastOpen?'open':''}><summary>Прогноз движения</summary><div class="military-movement-forecast">${forecastLines.length?forecastLines.map(line=>`<span>${escape(line)}</span>`).join(''):`<span>${route.length<2?'Добавьте точку маршрута.':'Проверяю маршрут на сервере…'}</span>`}</div></details><div><button type="button" data-move-submit ${route.length<2||!forecast||forecast.error?'disabled':''}>Отправить приказ</button><button type="button" data-move-cancel>Отмена</button></div>`;
@@ -2843,7 +2844,7 @@ window.addEventListener('map:movement-progress',event=>{
 window.addEventListener('map:movement-cancelled',()=>{document.getElementById('military-movement-panel')?.remove();showStatus('Построение маршрута отменено',2500);});
 window.addEventListener('map:movement-ready',async event=>{
   const button=document.querySelector('[data-move-submit]');if(button)button.disabled=true;
-  try{const {formation,route}=event.detail;await militaryOrderApi('submit',Number(formation.id),{route:route.map(point=>point.province_id),x:route.at(-1).x,y:route.at(-1).y});emit('map:movement-clear');emit('map:refresh');showStatus('Приказ отправлен администратору на рассмотрение.',4500);}
+  try{const {formation,route}=event.detail;const result=await militaryOrderApi('submit',Number(formation.id),{route:route.map(point=>point.province_id),x:route.at(-1).x,y:route.at(-1).y});emit('map:movement-clear');emit('map:refresh');showStatus(result?.status==='approved'?'Приказ подтверждён автоматически: армия перемещена.':'Приказ отправлен администратору на рассмотрение.',4500);}
   catch(error){if(button)button.disabled=false;emit('map:movement-submit-failed');showStatus(error.message,6000);}
 });
 function positionMarkerPopover({x,y,visible}){

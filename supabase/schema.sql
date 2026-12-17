@@ -6189,6 +6189,7 @@ begin
       where o.status='pending' and (actor.role='admin' or exists(select 1 from fauxlore.account_states s
         where s.account_id=actor.id and s.state_id=o.state_id))),'[]'::jsonb));
   end if;
+  if action<>'preview' then perform pg_advisory_xact_lock(hashtextextended('fauxlore:military_order_api_submit',0)); end if;
   if action in ('approve','reject','cancel') then
     select * into order_row from fauxlore.military_orders where id=(payload->>'order_id')::bigint and status='pending' for update;
     if not found then raise sqlstate '22023' using message='Приказ уже рассмотрен или не найден'; end if;
@@ -6293,15 +6294,78 @@ begin
     where m->>'effect' = case when formation_row.domain='naval' then 'Лимит передвижения флота' else 'Лимит передвижения армии' end;
   limit_value:=greatest(0,limit_value+modifier_value);
   limit_value:=greatest(0,limit_value-coalesce((select sum(travel_cost) from fauxlore.military_orders where formation_id=formation_key and status='approved' and issued_turn=(select turn from fauxlore.game_calendar limit 1)),0)); if cost>limit_value then raise sqlstate '22023' using message='Маршрут превышает лимит передвижения: '||cost||' из '||limit_value; end if;
-  if action='preview' then return jsonb_build_object('cost',cost,'limit',limit_value,'destination_id',destination_id,'route',route_ids); end if;
+  if action='preview' then return jsonb_build_object('cost',cost,'limit',limit_value,'destination_id',destination_id,'route',route_ids,
+    'auto_approve',formation_row.domain='land' and fauxlore.military_order_auto_approvable(formation_row.state_id,route_ids)); end if;
   insert into fauxlore.military_orders(formation_id,state_id,route,destination_x,destination_y,travel_cost,issued_by)
     values(formation_key,formation_row.state_id,route_ids,destination_x,destination_y,cost,actor.id) returning * into order_row;
+  if formation_row.domain='land' and fauxlore.military_order_auto_approvable(formation_row.state_id,route_ids) then
+    update fauxlore.military_formations set province_id=destination_id,position_x=destination_x,position_y=destination_y where id=formation_key;
+    update fauxlore.military_orders set status='approved',reviewed_by=actor.id,reviewed_at=now() where id=order_row.id;
+    insert into fauxlore.notifications(account_id,kind,title,message,target_provinces,target_layer)
+      select s.account_id,'military_order','Приказ о передвижении','Приказ подтверждён автоматически: формирование перемещено.',
+        route_ids,'military'
+      from fauxlore.account_states s where s.state_id=formation_row.state_id;
+    return jsonb_build_object('id',order_row.id,'status','approved','auto_approved',true,'cost',cost,'limit',limit_value);
+  end if;
   insert into fauxlore.notifications(account_id,kind,title,message,target_provinces,target_layer)
     select a.id,'military_order','Новый приказ о передвижении',formation_row.name||': '||array_to_string(route_ids,' → '),
       route_ids,'military'
     from fauxlore.accounts a where a.role='admin';
-  return jsonb_build_object('id',order_row.id,'status','pending','cost',cost,'limit',limit_value);
+  return jsonb_build_object('id',order_row.id,'status','pending','auto_approved',false,'cost',cost,'limit',limit_value);
 end $$;
+
+--
+-- Name: military_order_auto_approvable(integer, integer[]); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.military_order_auto_approvable(target_state integer, route_ids integer[]) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+select target_state is not null
+  and route_ids is not null
+  and cardinality(route_ids) between 2 and 100
+  and not exists(
+    select 1 from fauxlore.military_wars w
+    where w.active and (w.attacker_id=target_state or w.defender_id=target_state)
+  )
+  and not exists(
+    select 1
+    from unnest(route_ids) r(province_id)
+    join fauxlore.provinces p on p.id=r.province_id
+    left join fauxlore.province_values ov on ov.province_id=p.id and ov.layer='states'
+    left join fauxlore.map_categories occupier on occupier.layer='states'
+      and lower(occupier.name)=lower(p.occupation)
+    where (ov.category_id is not null and ov.category_id<>target_state)
+       or (occupier.id is not null and occupier.id<>target_state)
+  )
+  and not exists(
+    select 1
+    from fauxlore.military_orders o
+    join fauxlore.military_formations f on f.id=o.formation_id
+    where o.status='pending'
+      and f.active
+      and f.domain='land'
+      and f.state_id is distinct from target_state
+      and o.route && route_ids
+      and o.issued_turn=(select turn from fauxlore.game_calendar limit 1)
+  )
+  and not exists(
+    select 1
+    from fauxlore.military_formations f
+    where f.active
+      and f.domain='land'
+      and f.state_id is distinct from target_state
+      and f.province_id=any(route_ids)
+  )
+  and not exists(
+    select 1
+    from fauxlore.garrison_sites g
+    where g.fort_level>0
+      and g.state_id is distinct from target_state
+      and g.province_id=any(route_ids)
+  )
+$$;
 
 
 --
@@ -23990,6 +24054,12 @@ REVOKE ALL ON FUNCTION fauxlore.military_open_sea(sea_province integer) FROM PUB
 --
 
 REVOKE ALL ON FUNCTION fauxlore.military_order_api(action text, formation_key bigint, payload jsonb) FROM PUBLIC;
+
+--
+-- Name: FUNCTION military_order_auto_approvable(target_state integer, route_ids integer[]); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.military_order_auto_approvable(target_state integer, route_ids integer[]) FROM PUBLIC;
 
 
 --

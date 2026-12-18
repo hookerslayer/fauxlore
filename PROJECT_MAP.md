@@ -1,10 +1,12 @@
 # Карта проекта Fauxlore
 
 Назначение: быстро найти нужный файл и его зависимости, не читая проект целиком.
-Сверено с кодом и live-сервером: **2026-12-12** (релиз `retro-shell-20261212e`).
+Последняя полная сверка с кодом и live-сервером: **2026-12-12** (релиз `retro-shell-20261212e`). Точечные обновления: **2026-12-18** — единый источник внутренней торговли и торговых зон, реестр источников.
 
 Правила работы с этим файлом — в [AGENTS.md](AGENTS.md). Если карта расходится с кодом,
 актуален код; расхождение нужно исправить здесь и сообщить о нём.
+Канонические источники ключевых показателей, их потребители и guard-тесты — в
+[docs/single_source_boundary.md](docs/single_source_boundary.md).
 
 ## Как читать
 
@@ -248,7 +250,9 @@
 | История изменений | `ui.js` (`openChangelog`) → `fauxlore_api` путь `changelog`, таблица `fauxlore.changelog_entries` |
 | Набеги | `ui.js` (`openRaidDialog`) → `fauxlore_api` пути `my/raids/*`, `admin/raids/*` |
 | Модификаторы | `modifier-catalog.js`, `ui.js` → `admin_modifiers_api` |
-| Расчётные показатели | `province_projection.py`, `province_worker.mjs`, `supabase/functions/province-projection/*` |
+| Расчётные показатели (карта, карточка — read-only preview) | `province_projection.py`, `province_worker.mjs`, `supabase/functions/province-projection/*` |
+| Внутренняя торговля, торговые зоны, цены | SQL в `supabase/schema.sql`: `state_trade_forecast`, `state_trade_forecast_summary`, `trade_zone_forecast`, `trade_step_price`, `trade_resource_elasticity`; API `trade_overview_api` → `overview.trade_forecast`; `supabase/functions/province-projection/index.js` только передаёт его в `ui.js` |
+| Источники показателей и их потребители | `docs/single_source_boundary.md`, раздел «Реестр единственных источников» |
 | Вход и сессии | `auth_app.py`, `auth_router.py`, `session_store.py`, `vps-client.js` |
 | Новый RPC | SQL-функция в `fauxlore`/`public`, `postgrest_bridge.py` (`ALLOWED_RPC`), `vps-postgrest-client.js` (`enabled`), `supabase-api.js`, миграция, `schema.sql` |
 | Выпуск релиза | `tools/build_vps_release.py`, `tools/validate_release.mjs`, nginx `root` |

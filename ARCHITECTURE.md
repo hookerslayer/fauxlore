@@ -1,7 +1,7 @@
 # Архитектура Fauxlore
 
-Сверено с кодом и live-сервером: **2026-12-12** (релиз `retro-shell-20261212e`).
-Файлы и зависимости — в [PROJECT_MAP.md](PROJECT_MAP.md). Правила работы — в [AGENTS.md](AGENTS.md).
+Последняя полная сверка с кодом и live-сервером: **2026-12-12** (релиз `retro-shell-20261212e`). Точечные обновления: **2026-12-18** — единый SQL-источник внутренней торговли, реестр источников.
+Файлы и зависимости — в [PROJECT_MAP.md](PROJECT_MAP.md). Правила работы — в [AGENTS.md](AGENTS.md). Канонические источники показателей — в [docs/single_source_boundary.md](docs/single_source_boundary.md).
 
 ## 1. Принципы
 

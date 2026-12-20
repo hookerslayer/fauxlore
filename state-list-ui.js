@@ -1,7 +1,7 @@
 // Список государств и оболочка страниц государства; открывает renderStateDetails.
-import {renderStateDetails} from './state-ui.js?v=trade-import-20261219';
+import {renderStateDetails} from './state-ui.js?v=population-losses-modular-20261220';
 import {PRINCIPLES} from './state-principles.js';
-import {governmentFormPreviewApi} from './supabase-api.js?v=wall-cat-costume-20261202';
+import {governmentFormPreviewApi} from './supabase-api.js?v=population-losses-modular-20261220';
 import {
   $,
   STATE_SECTIONS,
@@ -11,7 +11,7 @@ import {
   showStatus,
   ui,
   uiActions,
-} from './ui-core.js?v=trade-import-20261219';
+} from './ui-core.js?v=population-losses-modular-20261220';
 
 export function renderPlayerStateSection(host, tab, quiet = false) {
   if (!ui.user) {

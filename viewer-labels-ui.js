@@ -10,14 +10,14 @@ import {
   thematicComponents,
   view,
   viewerState,
-} from './viewer-core.js?v=trade-import-20261219';
-import {pickProvinceId} from './viewer-input-ui.js?v=trade-import-20261219';
-import {tintedMilitaryIcon} from './viewer-military-ui.js?v=trade-import-20261219';
+} from './viewer-core.js?v=population-losses-modular-20261220';
+import {pickProvinceId} from './viewer-input-ui.js?v=population-losses-modular-20261220';
+import {tintedMilitaryIcon} from './viewer-military-ui.js?v=population-losses-modular-20261220';
 import {
   drawLocalEvents,
   drawMilitaryRoute,
   drawTradeRoutes,
-} from './viewer-overlays-ui.js?v=trade-import-20261219';
+} from './viewer-overlays-ui.js?v=population-losses-modular-20261220';
 
 export function getThematicComponents(layer) {
   if (thematicComponents.has(layer)) return thematicComponents.get(layer);

@@ -7,7 +7,7 @@ BEGIN
   END IF;
   FOREACH item IN ARRAY ARRAY[
     'admin_colonization_modifiers_api','admin_global_modifiers_api','admin_mercenaries_api',
-    'admin_modifiers_api','admin_resources_api','colonization_api','estate_fiscal_api',
+    'admin_modifiers_api','admin_resources_api','state_population_loss_api','colonization_api','estate_fiscal_api',
     'estate_investment_api','estate_social_api','fauxlore_api','garrison_api',
     'government_form_preview_api','instant_modifier_api','judge_assignments_api',
     'judge_state_statistics_api','local_events_api','map_revision_api','military_api',

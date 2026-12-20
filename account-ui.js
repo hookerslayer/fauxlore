@@ -1,14 +1,14 @@
 // Учётная запись: вход, профиль, анкета государства и уведомления.
-import {ensureJudgeAccess, updateMasterEntry} from './admin-ui.js?v=trade-import-20261219';
-import {loadColonizationMilitary} from './army-ui.js?v=trade-import-20261219';
-import {closeDrawer} from './map-ui.js?v=trade-import-20261219';
+import {ensureJudgeAccess, updateMasterEntry} from './admin-ui.js?v=population-losses-modular-20261220';
+import {loadColonizationMilitary} from './army-ui.js?v=population-losses-modular-20261220';
+import {closeDrawer} from './map-ui.js?v=population-losses-modular-20261220';
 import {PRINCIPLES} from './state-principles.js';
 import {
   governmentFormPreviewApi,
   militaryApi,
   playerContactsApi,
   supabaseLogin,
-} from './supabase-api.js?v=wall-cat-costume-20261202';
+} from './supabase-api.js?v=population-losses-modular-20261220';
 import {
   $,
   LAYERS,
@@ -21,8 +21,8 @@ import {
   settings,
   showStatus,
   ui,
-} from './ui-core.js?v=trade-import-20261219';
-import {uiActions} from './ui-core.js?v=trade-import-20261219';
+} from './ui-core.js?v=population-losses-modular-20261220';
+import {uiActions} from './ui-core.js?v=population-losses-modular-20261220';
 
 export async function refreshHeaderResources() {
   const token = ++ui.headerResourceToken,

@@ -1,5 +1,5 @@
 // Общее состояние карты, DOM-хелперы, GL-объекты, константы и контекстные кэши.
-import {settings} from './ui.js?v=trade-import-20261219';
+import {settings} from './ui.js?v=population-losses-modular-20261220';
 
 export const viewerActions = Object.create(null);
 

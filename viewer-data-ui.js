@@ -6,16 +6,16 @@ import {
   thematicComponents,
   view,
   viewerState,
-} from './viewer-core.js?v=trade-import-20261219';
+} from './viewer-core.js?v=population-losses-modular-20261220';
 import {
   resetTileCache,
   updateFogVisibility,
   updateLayerColors,
   updateTerrainTypes,
-} from './viewer-gl-ui.js?v=trade-import-20261219';
-import {select} from './viewer-input-ui.js?v=trade-import-20261219';
+} from './viewer-gl-ui.js?v=population-losses-modular-20261220';
+import {select} from './viewer-input-ui.js?v=population-losses-modular-20261220';
 import {isOlderMapRevision} from './projection-sync.js?v=auto-recovery-20261031';
-import {api} from './ui.js?v=trade-import-20261219';
+import {api} from './ui.js?v=population-losses-modular-20261220';
 
 export function buildProvinceMap(data) {
   const slotMap = data.resource_slots || {};

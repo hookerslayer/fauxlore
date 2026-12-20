@@ -15,19 +15,19 @@ import {
   status,
   view,
   viewerState,
-} from './viewer-core.js?v=trade-import-20261219';
-import {neutralMarkersInProvince, uniforms} from './viewer-gl-ui.js?v=trade-import-20261219';
+} from './viewer-core.js?v=population-losses-modular-20261220';
+import {neutralMarkersInProvince, uniforms} from './viewer-gl-ui.js?v=population-losses-modular-20261220';
 import {
   emitSelectedGarrisonInfo,
   pickConstruction,
   pickMilitary,
   refreshMapMilitary,
   requestMovementPreview,
-} from './viewer-military-ui.js?v=trade-import-20261219';
-import {closeLocalEvent, showLocalEvent} from './local-events.js?v=conquest-20261110f';
+} from './viewer-military-ui.js?v=population-losses-modular-20261220';
+import {closeLocalEvent, showLocalEvent} from './local-events.js?v=population-losses-modular-20261220';
 import {distance, niceLength, polygonArea, simplePolygon} from './map-tools.js';
 import {scheduleAutomaticRetry} from './projection-sync.js?v=auto-recovery-20261031';
-import {militaryOrderApi, upgradeProvinceCityApi} from './supabase-api.js?v=wall-cat-costume-20261202';
+import {militaryOrderApi, upgradeProvinceCityApi} from './supabase-api.js?v=population-losses-modular-20261220';
 import {
   TERRAIN_FIELD_CONFIG,
   api,
@@ -37,7 +37,7 @@ import {
   isAdmin,
   isAdminEditing,
   isAdminPainting,
-} from './ui.js?v=trade-import-20261219';
+} from './ui.js?v=population-losses-modular-20261220';
 
 export function updateScale() {
   const length = niceLength(140 / view.scale),

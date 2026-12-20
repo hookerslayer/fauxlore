@@ -1,7 +1,7 @@
 // Панель администратора: армии и флотилии без государства, а также гарнизоны
 // нейтральных маркеров. Список провинций приходит только для провинций с
 // нейтральными маркерами — там нейтральные силы и размещаются.
-import {neutralForcesApi,militaryTransportApi} from './supabase-api.js?v=wall-cat-costume-20261202';
+import {neutralForcesApi,militaryTransportApi} from './supabase-api.js?v=population-losses-modular-20261220';
 
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const domainLabel=value=>value==='naval'?'Флотилия':'Армия';

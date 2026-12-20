@@ -11,19 +11,19 @@ import {
   view,
   viewerActions,
   viewerState,
-} from './viewer-core.js?v=trade-import-20261219';
+} from './viewer-core.js?v=population-losses-modular-20261220';
 import {
   buildProvinceMap,
   installMapData,
   syncMapInBackground,
-} from './viewer-data-ui.js?v=trade-import-20261219';
-import {draw} from './viewer-draw-ui.js?v=trade-import-20261219';
+} from './viewer-data-ui.js?v=population-losses-modular-20261220';
+import {draw} from './viewer-draw-ui.js?v=population-losses-modular-20261220';
 import {
   setupGL,
   updateLayerColors,
   updateNeutralFlags,
   updateTerrainTypes,
-} from './viewer-gl-ui.js?v=trade-import-20261219';
+} from './viewer-gl-ui.js?v=population-losses-modular-20261220';
 import {
   clampView,
   clearSelection,
@@ -38,15 +38,15 @@ import {
   snapshotGesture,
   toolResult,
   zoom,
-} from './viewer-input-ui.js?v=trade-import-20261219';
+} from './viewer-input-ui.js?v=population-losses-modular-20261220';
 import {
   refreshMapMilitary,
   requestMovementPreview,
   scheduleMilitaryRefresh,
-} from './viewer-military-ui.js?v=trade-import-20261219';
-import {refreshLocalEvents} from './viewer-overlays-ui.js?v=trade-import-20261219';
-import {closeLocalEvent} from './local-events.js?v=conquest-20261110f';
-import {api, hydrateUI, initUI, isAdmin, loadInitialMap} from './ui.js?v=trade-import-20261219';
+} from './viewer-military-ui.js?v=population-losses-modular-20261220';
+import {refreshLocalEvents} from './viewer-overlays-ui.js?v=population-losses-modular-20261220';
+import {closeLocalEvent} from './local-events.js?v=population-losses-modular-20261220';
+import {api, hydrateUI, initUI, isAdmin, loadInitialMap} from './ui.js?v=population-losses-modular-20261220';
 
 Object.assign(viewerActions, {draw});
 

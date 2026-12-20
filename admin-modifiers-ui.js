@@ -12,8 +12,8 @@ import {
   adminGlobalModifiersApi,
   adminModifiersApi,
   instantModifierApi,
-} from './supabase-api.js?v=wall-cat-costume-20261202';
-import {emit, escape, showStatus, ui} from './ui-core.js?v=trade-import-20261219';
+} from './supabase-api.js?v=population-losses-modular-20261220';
+import {emit, escape, showStatus, ui} from './ui-core.js?v=population-losses-modular-20261220';
 
 export async function renderAdminGlobalModifiers(panel) {
   if (!panel) return;

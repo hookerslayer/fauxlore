@@ -16,8 +16,8 @@ import {
   group,
   PANELS,
   ui,
-} from './ui-core.js?v=trade-import-20261219';
-import {armyBudgetMarkup} from './army-ui.js?v=trade-import-20261219';
+} from './ui-core.js?v=population-losses-modular-20261220';
+import {armyBudgetMarkup} from './army-ui.js?v=population-losses-modular-20261220';
 import {
   TRADE_STATUS_VALUES,
   ADMIN_TOOLS,
@@ -25,7 +25,7 @@ import {
   markerCreateMarkup,
   updateMarkerAdminList,
   bulkRulesMarkup,
-} from './admin-map-ui.js?v=trade-import-20261219';
+} from './admin-map-ui.js?v=population-losses-modular-20261220';
 
 export function updateDockState() {
   document.querySelectorAll('.dock-button').forEach(b => {

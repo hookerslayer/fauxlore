@@ -6,9 +6,9 @@ import {
   renderAuth,
   renderNotifications,
   renderProfile,
-} from './account-ui.js?v=trade-import-20261219';
-import {MASTER_TABS_ADMIN, renderMasterPage} from './admin-ui.js?v=trade-import-20261219';
-import {renderEconomyConstants} from './economy-ui.js?v=trade-import-20261219';
+} from './account-ui.js?v=population-losses-modular-20261220';
+import {MASTER_TABS_ADMIN, renderMasterPage} from './admin-ui.js?v=population-losses-modular-20261220';
+import {renderEconomyConstants} from './economy-ui.js?v=population-losses-modular-20261220';
 import {
   closeAllDrawers,
   closeDrawer,
@@ -17,15 +17,15 @@ import {
   renderLegend,
   togglePanel,
   updateDockState,
-} from './map-ui.js?v=trade-import-20261219';
+} from './map-ui.js?v=population-losses-modular-20261220';
 import {renderRules} from './rules.js?v=mobile-selection-20261214';
-import './army-marker-ui.js?v=trade-import-20261219';
-import './map-actions-ui.js?v=trade-import-20261219';
+import './army-marker-ui.js?v=population-losses-modular-20261220';
+import './map-actions-ui.js?v=population-losses-modular-20261220';
 import {
   renderPlayerStateSection,
   renderStatesContent,
   renderStatesMenu,
-} from './state-list-ui.js?v=trade-import-20261219';
+} from './state-list-ui.js?v=population-losses-modular-20261220';
 import {
   $,
   PANELS,
@@ -39,8 +39,8 @@ import {
   showStatus,
   ui,
   uiActions,
-} from './ui-core.js?v=trade-import-20261219';
-import {renderWall} from './wall.js?v=wall-verdict-drafts-20261216';
+} from './ui-core.js?v=population-losses-modular-20261220';
+import {renderWall} from './wall.js?v=population-losses-modular-20261220';
 
 // В ретро-режиме шапка сжимается по высоте под содержимое, поэтому её реальная
 // высота сообщается раскладке через --app-header-height: от неё зависят
@@ -883,4 +883,4 @@ export {
   api,
   loadInitialMap,
   consistentProvinceProjectionApi,
-} from './ui-core.js?v=trade-import-20261219';
+} from './ui-core.js?v=population-losses-modular-20261220';

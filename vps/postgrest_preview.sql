@@ -30,6 +30,8 @@ GRANT EXECUTE ON FUNCTION public.military_transport_api(text,bigint,bigint,integ
 GRANT EXECUTE ON FUNCTION public.state_development_growth_api(integer) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_resources_api(text,integer,text,integer) TO authenticated;
 GRANT EXECUTE ON FUNCTION fauxlore.admin_resources_api(text,integer,text,integer) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.state_population_loss_api(text,integer,bigint) TO authenticated;
+GRANT EXECUTE ON FUNCTION fauxlore.state_population_loss_api(text,integer,bigint) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_global_modifiers_api(text,jsonb) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_mercenaries_api(text,jsonb) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_colonization_modifiers_api(text,jsonb) TO authenticated;

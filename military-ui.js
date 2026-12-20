@@ -1,6 +1,6 @@
-import {militaryApi,militaryOrderApi,militarySplitApi,militaryTransportApi,militiaApi,garrisonApi,cityMercenariesApi} from './supabase-api.js?v=trade-import-20261219';
+import {militaryApi,militaryOrderApi,militarySplitApi,militaryTransportApi,militiaApi,garrisonApi,cityMercenariesApi} from './supabase-api.js?v=population-losses-modular-20261220';
 import {makeSortable,filterRows} from './table-tools.js?v=conquest-20261110f';
-import {renderGarrisonPanel} from './garrison-ui.js?v=conquest-20261110fb';
+import {renderGarrisonPanel} from './garrison-ui.js?v=population-losses-modular-20261220';
 
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=value=>Math.floor(Number(value)||0).toLocaleString('ru-RU');

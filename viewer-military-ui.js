@@ -4,9 +4,9 @@ import {
   schedule,
   tintedMilitaryIconCache,
   viewerState,
-} from './viewer-core.js?v=trade-import-20261219';
-import {updateFogVisibility} from './viewer-gl-ui.js?v=trade-import-20261219';
-import {militaryMapApi, militaryOrderApi} from './supabase-api.js?v=wall-cat-costume-20261202';
+} from './viewer-core.js?v=population-losses-modular-20261220';
+import {updateFogVisibility} from './viewer-gl-ui.js?v=population-losses-modular-20261220';
+import {militaryMapApi, militaryOrderApi} from './supabase-api.js?v=population-losses-modular-20261220';
 
 export function tintedMilitaryIcon(type, color) {
   const source = militaryTokenIcons[type];

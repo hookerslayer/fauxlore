@@ -1,8 +1,15 @@
 // Действия карточки провинции: колонизация, завоевание и строительство порта.
-import {$, showStatus, escape, clearSelectionInlines, emit, ui} from './ui-core.js?v=trade-import-20261219';
-import {loadColonizationMilitary, addFortBuildButton} from './army-ui.js?v=trade-import-20261219';
-import {syncLegendWithSelection} from './map-ui.js?v=trade-import-20261219';
-import {colonizationApi, conquestApi, militaryApi} from './supabase-api.js?v=wall-cat-costume-20261202';
+import {
+  $,
+  showStatus,
+  escape,
+  clearSelectionInlines,
+  emit,
+  ui,
+} from './ui-core.js?v=population-losses-modular-20261220';
+import {loadColonizationMilitary, addFortBuildButton} from './army-ui.js?v=population-losses-modular-20261220';
+import {syncLegendWithSelection} from './map-ui.js?v=population-losses-modular-20261220';
+import {colonizationApi, conquestApi, militaryApi} from './supabase-api.js?v=population-losses-modular-20261220';
 
 window.addEventListener('map:selection-changed', e => {
   ui.selectedProvince = e.detail || null;

@@ -7,8 +7,8 @@ import {
   tileSourceNeedsImage,
   view,
   viewerState,
-} from './viewer-core.js?v=trade-import-20261219';
-import {TERRAIN_FIELD_CONFIG} from './ui.js?v=trade-import-20261219';
+} from './viewer-core.js?v=population-losses-modular-20261220';
+import {TERRAIN_FIELD_CONFIG} from './ui.js?v=population-losses-modular-20261220';
 
 export function compile(type, source) {
   const shader = gl.createShader(type);

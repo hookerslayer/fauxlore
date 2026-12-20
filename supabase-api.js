@@ -27,7 +27,7 @@ async function client() {
   if (!clientPromise) clientPromise = (async () => {
     const config = window.FAUXLORE_CONFIG;
     if (config?.backend === 'vps-postgrest') {
-      const {createPostgrestClient} = await import('./vps-postgrest-client.js?v=trade-import-20261219');
+      const {createPostgrestClient} = await import('./vps-postgrest-client.js?v=population-losses-modular-20261220');
       return createPostgrestClient();
     }
     if (config?.backend === 'vps-preview') {
@@ -301,6 +301,19 @@ export async function adminResourcesApi(action, targetState = null, resource = n
   });
   if (error) {
     const failure = new Error(error.message || 'Не удалось изменить ресурсы государства');
+    failure.code = error.code;
+    throw failure;
+  }
+  return data;
+}
+
+export async function populationLossApi(action, targetState = null, amount = 0) {
+  const db = await client();
+  const {data, error} = await db.rpc('state_population_loss_api', {
+    action, target_state: targetState, amount,
+  });
+  if (error) {
+    const failure = new Error(error.message || 'Не удалось применить потери населения');
     failure.code = error.code;
     throw failure;
   }

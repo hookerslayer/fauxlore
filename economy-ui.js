@@ -8,7 +8,7 @@ import {
   showStatus,
   stateProvinceProjectionApi,
   ui,
-} from './ui-core.js?v=trade-import-20261219';
+} from './ui-core.js?v=population-losses-modular-20261220';
 
 window.addEventListener('state:resources-changed', () => {
   ui.economyFinanceCache.clear();
@@ -761,4 +761,4 @@ export {
   economyConfigMarkup,
   loadTaxEditor,
   renderEconomyConstants,
-} from './economy-config-ui.js?v=trade-import-20261219';
+} from './economy-config-ui.js?v=population-losses-modular-20261220';

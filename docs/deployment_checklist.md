@@ -35,6 +35,7 @@
 - После изменения формулы/данных проверить, что изменился `data_revision`/`live_revision`.
 - `stateProjectionCache` очищается на `state:resources-changed` и `map:refreshed`.
 - `state_resource_modifier_cache` инвалидируется по `data_revision:live_revision`.
+- `state_permanent_modifier_cache` хранит собранные постоянные модификаторы по `data_revision:live_revision`; его инвалидируют триггеры на таблицы-источники (назначения, события, трейты, календарь и ресурсные модификаторы).
 - `_SOURCE_CACHE`/`_INDICATOR_CACHE` projection-сервиса имеют TTL и revision-key; после выкладки projection-сервис перезапускается.
 - Пользователю после релиза может потребоваться обновить страницу, если старый JS уже загружен.
 
@@ -55,6 +56,8 @@
 - `tools/test_trade_settlement.sql` — `state_trade_forecast.contract_import` показывает ожидаемые поставки по действующим договорам, а исполнение договора берёт излишек до вычета его собственного объёма и доли (два договора по 40% излишка исполняются полностью); `tools/test_single_source.sql` — guard, что исполнение использует `trade_settlement_surplus`, а не `trade_resource_surplus`.
 - `tools/test_military_order_auto_approval.sql` — автоподтверждение приказов сухопутной армии и все блокирующие условия.
 - `tools/test_military_order_auto_ui.mjs` — сообщения интерфейса об автоподтверждении и ручном порядке для флотилий.
+- `tools/test_state_scope_and_modifier_cache.sql` — военный снимок не возвращает администратору все сухопутные провинции; кэш постоянных модификаторов обновляется после смены ревизии.
+- `tools/test_population_losses.sql` — доступ администратора и судьи к потерям, точное пропорциональное распределение по провинциям, история и запрет списать больше населения; `tools/test_population_losses.mjs` — вкладка «Потери» в модульной «Мастерской» и отсутствие клиентского расчёта.
 - При изменении торговли дополнительно проверять:
   - `state_resource_forecast.available` против `trade_resource_surplus`;
   - вычитание принятых договоров для доступности новых соглашений;

@@ -6,7 +6,7 @@ import {
   provinceProjectionApi as requestProvinceProjection,
   stateProvinceProjectionApi as requestStateProjection,
   supabaseApi,
-} from './supabase-api.js?v=wall-cat-costume-20261202';
+} from './supabase-api.js?v=population-losses-modular-20261220';
 
 export const uiActions = Object.create(null);
 

@@ -3,11 +3,20 @@ import {
   closeMarkerPopover,
   openFortDialog,
   positionMarkerPopover,
-} from './army-ui.js?v=trade-import-20261219';
-import {mountSiegePanel} from './army-siege-ui.js?v=trade-import-20261219';
-import {updateMarkerAdminList} from './admin-map-ui.js?v=trade-import-20261219';
-import {garrisonApi} from './supabase-api.js?v=wall-cat-costume-20261202';
-import {$, MARKERS, api, emit, escape, isAdmin, showStatus, ui} from './ui-core.js?v=trade-import-20261219';
+} from './army-ui.js?v=population-losses-modular-20261220';
+import {mountSiegePanel} from './army-siege-ui.js?v=population-losses-modular-20261220';
+import {updateMarkerAdminList} from './admin-map-ui.js?v=population-losses-modular-20261220';
+import {garrisonApi} from './supabase-api.js?v=population-losses-modular-20261220';
+import {
+  $,
+  MARKERS,
+  api,
+  emit,
+  escape,
+  isAdmin,
+  showStatus,
+  ui,
+} from './ui-core.js?v=population-losses-modular-20261220';
 
 window.addEventListener('map:marker-selected', event => {
   closeMarkerPopover();

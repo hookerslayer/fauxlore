@@ -27,7 +27,7 @@
 - Тесты: новый `tools/test_exhaustion.sql` в транзакции с откатом проверяет цены ×3, эффективную цену, экипажи, свою/ничейную/вражескую землю, прогнозы, автоматическое сухопутное истощение и списание населения, марш через триггер `approved`, 12 морских шагов по 10% до гибели двух галер и десанта, одновременность процентов и API истории. Пройдены на живой БД он и существующий `test_population_losses.sql`; все 30 `tools/test_*.mjs` прошли после обновления модульного контракта.
 - Бэкап БД перед миграциями: `/var/backups/fauxlore/fauxlore_production_candidate-20261220T212729Z-pre-exhaustion.dump`. Бэкап моста: `/var/backups/fauxlore/postgrest_bridge-20261220T212800Z-pre-exhaustion.py`. Бэкап конфига nginx: `/opt/fauxlore/nginx-configs/fauxlore-20261220T213000Z-pre-exhaustion.conf`.
 - Выпуск: `exhaustion-20261221` (140 файлов, 57 JS, 91 модификатор), проверен `tools/validate_release.mjs`, выложен в `/opt/fauxlore/releases/exhaustion-20261221`; nginx переключён после `nginx -t`. Production отдаёт тег `exhaustion-20261221`, `/api/health` — 200; мост перезапущен с новым allowlist.
-- Коммит: указывается в следующей записи после фиксации.
+- Коммит: `b96d69b` (`feat: implement exhaustion attrition, fleet crews and loss history`); эта отметка о коммите добавлена отдельной документационной фиксацией.
 
 ## 2026.12.20.4 — 2026-12-20
 

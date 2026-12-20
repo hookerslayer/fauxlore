@@ -11,6 +11,645 @@
 - Запись добавляется до коммита; изменение без записи не считается завершённым.
 - История до создания журнала остаётся в Git; журнал ведётся начиная с версии `2026.11.29.1`.
 
+## 2026.12.19.1 — 2026-12-19
+
+### Торговые договоры: плановый импорт в прогнозе и полное исполнение поставок
+
+- Тип: исправление серверного расчёта и пояснений торговой таблицы.
+- Причина: во вкладке «Торговля» колонка «Импорт: договор / зоны» показывала только
+  фактический ввоз прошлого расчётного хода (`state_trade_flows`), а «Экспорт: договор / зоны» —
+  согласованные объёмы действующих договоров. Поэтому у только что принятого договора
+  (на live — №57 Ансиенте ↔ «Золотая Смородина», а также №29, 30, 56) экспорт был виден,
+  импорт оставался 0, а «Баланс с поставками» не учитывал ожидаемый ввоз. На момент проверки
+  live календарь был 1467/16, последний расчётный ход — 1466/15; договор №57 принят в 1467/16
+  и ещё не исполнялся. Дополнительно найден серверный дефект исполнения:
+  `settle_trade_contracts_after_budget` брал стартовый запас из `trade_resource_surplus` →
+  `state_resource_forecast.available`, где уже вычтены все согласованные договоры и доля
+  «Остаётся, %». Получалось `min(requested, surplus − requested)`: на live за ход 1466/15
+  государство 6 отправило 1417 Леса из 4000 согласованных (излишек 5417) и 324 Красителей
+  из 800 (излишек 1124).
+- Миграция `20261219120000_trade_import_forecast_and_settlement.sql`:
+  `state_resource_forecast` дополнительно отдаёт `settlement_surplus` — стартовый излишек
+  `max(0, производство − потребление + фактический ввоз договоров и зон прошлого хода)`;
+  `available` и `zone_export` теперь считаются с плановым ввозом по действующим договорам
+  (`scheduled_in`) и фактическим ввозом из зон. Добавлен `trade_settlement_surplus`, его
+  использует `settle_trade_contracts_after_budget`; `state_trade_forecast.contract_import`
+  стал плановым ввозом по принятым договорам (импорт из зон остаётся фактическим ввозом
+  прошлого хода). Миграция `20261219130000_trade_forecast_contracts_single_source.sql`
+  переводит `state_trade_forecast` на готовые `contract_import`/`contract_export` из
+  `state_resource_forecast` и убирает повторный запрос по `trade_agreements` — плановый
+  договорный поток считается в одном месте. `data_revision` 3678 → 3680, публичная запись в `changelog_entries`
+  «Торговые договоры: поставки доходят до получателя» (версия 2026.12.19.1), `schema.sql`
+  обновлён с live-дампа.
+- Интерфейс: `trade-ui.js` — подсказка и заголовок колонки объясняют, что импорт по договорам
+  плановый, а из зон — фактический прошлого хода; версии ассетов подняты
+  `header-popovers-20261218` → `trade-import-20261219` (35 файлов, включая
+  `vps/production-index.html`).
+- Проверки: новый `tools/test_trade_settlement.sql` (два договора по 40% излишка подряд
+  отправляются полностью; прогноз импорта получателя равен сумме ожидаемых поставок) — прошёл
+  на live; обновлённые `tools/test_single_source.sql` (guard: исполнение использует
+  `trade_settlement_surplus`, а не `trade_resource_surplus`; импорт берётся из
+  `sf.contract_import` из `state_resource_forecast`), `tools/test_resource_balance.sql` (фактический ввоз входит в баланс и
+  `settlement_surplus`, ввоз из зоны — в доступность), `tools/test_trade_forecast.sql` (сумма
+  планового импорта по всем государствам равна сумме планового экспорта) — прошли. На live
+  также прошли `tools/test_runtime_contract.sql`, `tools/test_trade_availability_api.sql`,
+  `tools/test_trade_price.sql`, `tools/test_resource_balance_modifiers.sql`,
+  `tools/test_resource_modifier_import.sql`, `tools/test_projection_sql.sql`; после второй
+  миграции повторно прошли `test_single_source.sql`, `test_trade_settlement.sql`,
+  `test_resource_balance.sql`, `test_trade_availability_api.sql`, `test_projection_sql.sql`,
+  `test_trade_price.sql`, `test_runtime_contract.sql`, `test_trade_forecast.sql`. Все 29
+  `tools/test_*.mjs` прошли локально. После миграции live-прогноз для Ансиенте показывает
+  импорт Драгоценных металлов 500 (было 0), а у «Золотой Смородины» — Жемчуг 600 и Металлы
+  200; сумма планового импорта и экспорта по 16 государствам совпадает (34123).
+- Документация: `docs/fauxlore.md` (плановый импорт в торговой таблице и стартовый излишек
+  исполнения договоров), `docs/single_source_boundary.md`, `ARCHITECTURE.md`, `PROJECT_MAP.md`
+  (596 миграций), `docs/deployment_checklist.md`.
+- Бэкап БД: `/var/backups/fauxlore/fauxlore_production_candidate-20261219T191144Z-pre-trade-import-forecast.dump`
+  (49.7 МБ, `pg_restore --list` — 1982 записи) и перед второй миграцией
+  `/var/backups/fauxlore/fauxlore_production_candidate-20261219T192748Z-pre-trade-forecast-single-source.dump`
+  (1984 записи). Обе миграции применены к live `fauxlore_production_candidate` через
+  `psql --single-transaction -v ON_ERROR_STOP=1`.
+- Выпуск: `trade-import-20261219` (139 файлов, 56 JS, 91 модификатор) собран
+  `tools/build_vps_release.py`, проверен `tools/validate_release.mjs`, выложен в
+  `/opt/fauxlore/releases/trade-import-20261219`. Nginx переключён после `nginx -t`, бэкап
+  конфига `/opt/fauxlore/nginx-configs/fauxlore-20261219T192437Z.conf`, откат — релиз
+  `header-popovers-20261218` и этот конфиг. Главная — 200,
+  `viewer.js?v=trade-import-20261219`, `/api/health` — 200, `trade-ui.js` с новым тегом
+  содержит обновлённую подсказку. Коммит не создавался.
+
+## 2026.12.18.15 — 2026-12-18
+
+### Поповеры шапки поверх ретро-каркаса
+
+- Тип: исправление слоёв интерфейса; механики, расчёты, схема БД и сервер не менялись.
+- Причина: `.utility-popover` находится внутри `.app-header` (`z-index:20`). В разделах
+  «Стена», «Государство», «Правила и механики» и «Мастерская» показывается `#retro-shell`
+  с `z-index:30`, который перекрывал открытую панель. На карте каркас скрыт, поэтому
+  уведомления были видны только там. Обработчик клика срабатывал: панель получала
+  `hidden=false` и `aria-expanded=true`, но оказывалась под каркасом — со стороны
+  выглядело, будто нажатие ничего не делает. Та же причина затрагивала меню профиля
+  и календарь в этих разделах.
+- Исправление: `retro-shell.css` — в режиме `body.retro-shell-on` шапка поднята до
+  `z-index:35`, выше каркаса (`30`) и ниже его всплывающих меню (`40`). На карте правило
+  не действует. Обновлены версии кэша клиентских файлов на `header-popovers-20261218`
+  (в `vps/production-index.html` и связанных модулях), чтобы браузеры получили
+  исправленный CSS.
+- Регрессия: `tools/test_retro_nav.mjs` проверяет, что в разделах каркаса эффективный
+  `z-index` шапки выше `#retro-shell`. В headless Edge на настоящей странице для «Карты»,
+  «Стены», «Государства», «Правил и механик» и «Мастерской» проверено, что после клика
+  по колокольчику панель открыта и `elementFromPoint` в её точке попадает внутрь неё.
+  Все 29 `tools/test_*.mjs` прошли локально.
+- Документация: `docs/ui_new.md` (поповеры шапки поверх любого раздела), `PROJECT_MAP.md`
+  (`retro-shell.css`).
+- Миграций и изменений БД нет; `changelog_entries` не пополнялся (правила и баланс не
+  менялись).
+- Выпуск: `header-popovers-20261218` (139 файлов, 56 JS) собран `tools/build_vps_release.py`,
+  проверен `tools/validate_release.mjs`, выложен в
+  `/opt/fauxlore/releases/header-popovers-20261218`. Nginx переключён после `nginx -t`
+  и перезагружен; бэкап конфига `/opt/fauxlore/nginx-configs/fauxlore-20261218T190006Z.conf`,
+  откат — релиз `city-mercenaries-20261218c` и этот конфиг. При загрузке `scp -r` создал
+  каталог с правами `700`, из-за чего nginx временно отдавал 403/500; права сразу
+  исправлены на `755`/`644`, как у прошлых релизов. После этого главная,
+  `retro-shell.css?v=header-popovers-20261218` и `viewer.js?v=header-popovers-20261218`
+  отдаются с кодом 200; в живом CSS есть правило, в живом `index.html` — новый тег.
+  Коммит не создавался.
+
+## 2026.12.18.14 — 2026-12-18
+
+### Отправка торгового договора с длинным маршрутом
+
+- Тип: исправление серверной проверки схемы; игровой баланс и клиент не менялись.
+- Причина: `trade_api` уже допускал до 20 провинций по маршруту и проверял игровой лимит
+  через `state_trade_route_limit`, а CHECK `trade_agreements_route_province_ids_check`
+  с первой версии таблицы всё ещё ограничивал массив десятью провинциями. После
+  миграции `20261217160000_trade_route_limit.sql`, разрешившей государствам лимит больше
+  десяти, preview проходил, но `INSERT` падал на этом CHECK. Транзакция откатывалась
+  (престиж не списывался, договор и уведомление не создавались), а клиент показывал
+  только временное сообщение об ошибке в общей строке состояния. Для маршрута со
+  скриншота (12 провинций, лимит Ансиенте 15 по суше и 12 по морю) preview занимал
+  около 13 с и возвращал `proposal_cost: 3`, а `POST my/trade-agreements` через ~6 с
+  завершался ошибкой CHECK.
+- Миграция `20261218233000_trade_agreement_route_limit_constraint.sql`: CHECK
+  `trade_agreements_route_province_ids_check` теперь проверяет
+  `cardinality(route_province_ids) between 2 and 20`. Это только структурный предел
+  массива; максимальную длину по-прежнему единолично определяет
+  `fauxlore.state_trade_route_limit` в `trade_api`. `supabase/schema.sql` синхронизирован,
+  в `changelog_entries` добавлена публичная запись «Отправка торгового договора по
+  длинному маршруту» версии `2026.12.18.14`.
+- Регрессия: `tools/test_trade_route_limit.sql` теперь не только проверяет preview, но и
+  в транзакции с откатом создаёт договор с 11-провинцийным маршрутом через полный
+  `trade_api`, проверяет `pending`, длину сохранённого массива и новое уведомление
+  получателя. До миграции тест воспроизвёл падение на CHECK, после — прошёл.
+  Дополнительно на live в транзакции с откатом повторён маршрут со скриншота:
+  `POST my/trade-agreements` за 5.8 с создал `pending`-договор с `proposal_cost: 3` и
+  12 провинциями, начислил уведомление владельцу государства 10 и списал 3 ОП;
+  после `ROLLBACK` изменений в live нет.
+- Проверки: `tools/test_trade_route_limit.sql`, `tools/test_runtime_contract.sql` — прошли
+  на live; `tools/test_trade_route_limit_ui.mjs`,
+  `tools/test_resource_balance_projection.mjs` — прошли локально. Полный набор тестов
+  не запускался: клиентские файлы и игровые расчёты не изменялись.
+- Документация: `docs/fauxlore.md` (структурный предел 20 провинций),
+  `docs/single_source_boundary.md` (CHECK не является источником игрового лимита),
+  `docs/deployment_checklist.md`, `PROJECT_MAP.md` (594 миграции).
+- Бэкап БД: `/var/backups/fauxlore/fauxlore_production_candidate-20261218T184137Z-pre-trade-route-constraint.dump`
+  (48 МБ, проверен `pg_restore --list`). Миграция применена к live
+  `fauxlore_production_candidate` через `psql --single-transaction -v ON_ERROR_STOP=1`;
+  итоговый CHECK и запись истории проверены запросом к каталогу.
+- Выпуск: клиентские файлы не менялись, новый статический релиз не выпускался; live
+  продолжает обслуживать `city-mercenaries-20261218c`. Коммит не создавался.
+
+## 2026.12.18.13 — 2026-12-18
+
+### Городские наёмники Горожан
+
+- Механика: сословие Горожан автоматически формирует и содержит свободные городские наёмные
+  отряды в Городах и Столицах, а законный владелец неоккупированного города может их нанять.
+  Оккупант доступа не получает. При оккупации свободные отряды расформировываются, уже
+  нанятые законным владельцем остаются; при смене владельца расформировываются все.
+  Отряд рождается без Полководца, полководца можно назначить после найма. Базовая партия —
+  `floor(население / 15)`; состав зависит от расы и религии провинции, прибрежные города с
+  доступным портом могут выставлять отдельные флотские отряды. Рекруты государства и
+  население не расходуются.
+- Экономика: на смене хода сословие платит себестоимость формирования и готовности свободных
+  отрядов, наниматель — цену найма и равное ей содержание в ход; оба платежа нанимателя идут
+  в казну Горожан. Цена — себестоимость плюс 50% с поправкой на лояльность: ниже 60% надбавка
+  растёт на 2 п.п. себестоимости за пункт, выше 80% снижается на те же 2 п.п. до минимума
+  +10%. Потолок содержания — половина обычного свободного дохода Горожан без платежей
+  нанимателей; общая численность всех городских наёмников ограничена лимитом рекрутов
+  государства. Предусмотрены автоматическое расформирование при нехватке денег и
+  превышении лимита рекрутов, ручное расторжение договора, журнал платежей и запрет
+  дробления/объединения таких формирований.
+- Миграция `20261218220000_city_mercenaries.sql`: таблицы `city_mercenary_companies`,
+  `city_mercenary_state_budget`, `city_mercenary_ledger`; функции себестоимости, цены,
+  лояльности, состава, бюджета, снимка и API; триггер `city_mercenary_finish_turn_before`
+  на смене хода. `military_upkeep_summary`, `state_finance_forecast_prepared`,
+  `charge_army_upkeep_before_turn`, `military_actions_extra` и `public.military_api`
+  встроены в новую механику без изменения legacy-рынка администраторских наёмных групп.
+- Клиент: `military-ui.js` — бюджет и лояльность Горожан, списки свободных и нанятых
+  городских отрядов, наём, расторжение, назначение полководца, серверные причины
+  недоступности; `supabase-api.js`, `vps-postgrest-client.js`, `vps/postgrest_bridge.py` —
+  новый RPC `military_city_mercenaries_api`. Документация: `docs/fauxlore.md`,
+  `docs/single_source_boundary.md`, `docs/ui_new.md`, `PROJECT_MAP.md`, `ARCHITECTURE.md`.
+- Миграции `20261218220000_city_mercenaries.sql` и
+  `20261218223000_city_mercenary_budget_cadence.sql`: вторая пересчитывает бюджет не чаще
+  чем раз в восемь ходов и обновляет лимит рекрутов дешёвым `state_recruitment` каждый ход,
+  чтобы не добавлять тяжёлый финансовый прогноз ко всем 16 государствам на каждом ходе.
+- Проверки: `tools/test_city_mercenaries.sql` (формула бюджета и лояльности, веса рас и
+  религий, формирование, лимит рекрутов, оккупация, наём, платёж Корона → Горожане,
+  содержание, неоплата); все `tools/test_*.mjs` — 29 из 29, включая новый
+  `tools/test_city_mercenaries_ui.mjs`; на live прошли `test_single_source.sql`,
+  `test_runtime_contract.sql`, `test_projection_sql.sql`, `test_province_preview.sql`,
+  `test_cost_balance.sql`. `test_costs_dry_run.sql` завершился ожидаемым
+  `INTENTIONAL_DRY_RUN_ROLLBACK`; `test_turn_costs_dry_run.sql` требует отсутствующую на
+  live тестовую таблицу `turn_test_snapshot` и к этой задаче не относится.
+- Бэкап БД: `/var/backups/fauxlore/fauxlore_production_candidate-20261218T181253Z-pre-city-mercenaries.dump`.
+  Обе миграции применены к `fauxlore_production_candidate` одной транзакцией каждая;
+  бюджеты всех 16 государств засеяны сразу после миграции; старая запись в `changelog`
+  дополнена версией `2026.12.18.13` «Городские наёмники Горожан».
+- Выпуск: `city-mercenaries-20261218c` (139 файлов, 56 JS, 91 модификатор), проверен
+  `tools/validate_release.mjs`, выложен в `/opt/fauxlore/releases/city-mercenaries-20261218c`.
+  Перед финальной сборкой исправлена сумма расходов в обзоре военного раздела и обновлены
+  версии импортов изменённых модулей (`military-ui.js` → `supabase-api.js` →
+  `vps-postgrest-client.js`), чтобы браузер не использовал старые модули из кэша;
+  промежуточные каталоги удалены. Nginx переключён после `nginx -t`, бэкап конфига
+  `/opt/fauxlore/nginx-configs/fauxlore-20261218T182946Z.conf`; исходный конфиг для отката —
+  `/opt/fauxlore/nginx-configs/fauxlore-20261218T182209Z.conf` (root `trade-route-edit-20261218`). Обновлён
+  `/opt/fauxlore-auth/postgrest_bridge.py`, бэкап
+  `/var/backups/fauxlore/postgrest_bridge-20261218T182135Z-pre-city-mercenaries.py`,
+  `fauxlore-postgrest-bridge-production` перезапущен и активен, кэш схемы PostgREST
+  перезагружен. Главная — 200, `viewer.js?v=city-mercenaries-20261218c`, цепочка импортов
+  `state-ui.js → military-ui.js → supabase-api.js → vps-postgrest-client.js` отдаётся с тем же
+  тегом, `/api/health` — 200;
+  новый RPC для неавторизованного запроса отвечает 401 (маршрут распознан), под ролью
+  `authenticated` с JWT владельца возвращает снимок государства 13.
+
+## 2026.12.18.12 — 2026-12-18
+
+### Торговый договор: доступные ресурсы и правка маршрута
+
+- Причина «Доступно: 0» при верном значении в таблице торговли: `trade_availability_api`
+  вызывал `trade_resource_surplus` для каждого из 19 показываемых ресурсов, а тот каждый раз
+  заново считал `state_resource_forecast`. Запрос не укладывался в таймаут: агрегированный
+  запрос не завершился за 90 с, один расчёт для государства 13 — 3.1 с. После ошибки
+  `refreshAvailability` продолжал работать с пустым кэшем и выставлял `input.max=0`,
+  поэтому браузер писал «Минимальное значение (0,01) должно быть меньше максимального (0)».
+  Таблица торговли и `state_resource_forecast` для Ансиенте (state 13) давали одинаковые
+  3 129,06 Соли — серверный расчёт был верным.
+- Миграция `20261218210000_trade_availability_single_forecast.sql`: `trade_availability_api`
+  один раз материализует `state_resource_forecast(state_value)` в CTE `forecast` и
+  соединяет его со списком ресурсов; контракт ответа и грант `authenticated` сохранены.
+  Замер на live: ответ API для государства 13 — 3.7 с, Соль 3129.06, Металлы 1821, Фрукты 0.
+  В миграцию добавлена запись публичной истории изменений `changelog_entries`.
+- `trade-proposal-ui.js`: `loadTradeAvailability` объединяет одновременные запросы одного
+  государства и больше не подставляет 0 вместо ошибки: при неудаче показывается явное
+  сообщение, `max` снимается, а повторный выбор ресурса запускает повторную загрузку.
+  До ответа показывается «Загружаю доступное количество…». `trade-ui.js`: после успешной
+  смены доли ресурса (`trade-zone-share`) сбрасывается кэш доступности этого государства.
+- `trade-proposal-ui.js`, `viewer.js`, `viewer-shell.css`, `viewer-sections.css`: повторный
+  клик по уже выбранной провинции убирает её и все следующие провинции из маршрута,
+  пересчитывает `hasSea`/лимит и подсветку карты; на карте появилась панель маршрута с
+  кнопками «Вернуться к договору» и «Отменить маршрут». Возврат сохраняет `tradeRoutePick`
+  (выбранные провинции) и `tradeProposalDraft` (ресурсы, количества, золото), форма
+  показывает незавершённый маршрут и кнопки «Продолжить маршрут на карте» / «Отменить
+  выбор маршрута»; при продолжении карта снова подсвечивает уже выбранные провинции.
+  Завершение маршрута по-прежнему выбирает город получателя и возвращает к форме.
+- Документация: `docs/single_source_boundary.md` (потребитель `state_resource_forecast` —
+  `trade_availability_api`), `PROJECT_MAP.md`, `docs/deployment_checklist.md`; счётчик
+  миграций в карте — 591.
+- Проверки: синтаксис изменённых JS; полный набор `tools/test_*.mjs` — 28 из 28 прошли,
+  включая новые `tools/test_trade_route_edit_ui.mjs` и существующие
+  `tools/test_trade_route_limit_ui.mjs`, `tools/test_trade_resource_balance_ui.mjs`,
+  `tools/test_mobile_selection_panels.mjs`, `tools/test_ui_modules.mjs`; DOM-сценарии на
+  linkedom (локально) для отмены провинции, возврата/продолжения, сохранения формы и
+  доступности. На live после миграции: `tools/test_trade_availability_api.sql`,
+  `tools/test_single_source.sql`, `tools/test_runtime_contract.sql` — прошли.
+  Браузерный smoke на живом сайте не выполнялся: headless Edge в песочнице получает
+  `spawn EPERM`; HTTP-выдача и хэши файлов нового релиза проверены через curl на VPS.
+- Бэкап БД: `/var/backups/fauxlore/fauxlore_production_candidate-20261218T145425Z-pre-trade-availability.dump`.
+  Клиентский релиз `trade-route-edit-20261218` (139 файлов, 56 JS, 91 модификатор) собран,
+  проверен `validate_release.mjs`, выложен в `/opt/fauxlore/releases/trade-route-edit-20261218`;
+  nginx переключён с бэкапом `/opt/fauxlore/nginx-configs/fauxlore-20261218T145657Z.conf`,
+  `/api/health` — 200. Коммит не создавался.
+
+## 2026.12.18.11 — 2026-12-18
+
+### Ускорение остальных вкладок государства: Провинции, Политика, Торговля, обзор
+
+- Причины: для state-view строилась полная карта (`map`) ради двух полей ревизии; у preview
+  провинций и политики не было серверного кэша; `state_tax_forecast`/`province_tax_lines`
+  4 раза на провинцию повторяли `effective_province_control`/`effective_province_tax_efficiency`;
+  trade/finance запрашивали полный `trade-overview` и `tax-forecast` даже там, где они не
+  нужны; клиент «Экономики» отдельно запрашивал `tax-forecast`, а обзор — отдельно
+  `indicators`, хотя они уже были в projection-ответах.
+- Миграция `20261218194000_province_tax_lines_materialize_control.sql`: в `province_tax_lines`
+  контроль и налоговая эффективность материализуются один раз на провинцию (раньше — на
+  каждое из 4 сословий). Замер state 3: один `province_tax_lines` 518 → 216 мс,
+  `state_tax_forecast` 9.3 → 5.7 с.
+- Миграция `20261218195000_trade_summary_api.sql`: публичная обёртка
+  `state_trade_forecast_summary_api`; снимок trade/finance теперь передаёт лёгкий
+  `projection/trade-summary` вместо полного `trade-overview`, а `tax-forecast` запрашивается
+  только для finance. `index.js` читает новый маршрут; trade больше не получает неиспользуемый
+  `tax_forecast`.
+- Миграция `20261218200000_politics_projection_indicators.sql`: `state_politics_projection`
+  возвращает `indicators` из уже выполненного `state_indicators`; Python кладёт их в общий
+  кэш индикаторов, поэтому обзор/политика/финансы не делают повторный тяжёлый расчёт.
+- `vps/province_projection.py`: для state-view вместо полной `map` передаются только
+  ревизии; `provinces` и `trade` не запрашивают `indicators`; добавлены кэши
+  `cached_province_economy`, `cached_politics_projection`, `cached_trade_summary`,
+  `cached_tax_forecast`; TTL всех revision-кэшей увеличен с 120 до 600 с. Preview одной
+  провинции использует кэш того же state-preview.
+- Клиент: `economy-ui.js` читает `tax_forecast` из finance-проекции (лишний
+  `GET .../tax-forecast` удалён), `state-ui.js` в обзоре берёт `indicators` из
+  politics-проекции вместо отдельного `GET .../indicators` с fallback.
+- Замеры после выкладки (state 3, отдельный процесс, холодные кэши): provinces ~16.1 с,
+  politics 5.4 с, trade 2.4 с, finance после politics/trade 9.6 с; warm-повтор всех вкладок —
+  116–129 мс. До этих изменений (state 3): provinces 19.1 с, politics 4.8 с (при уже
+  прогретых индикаторах), trade 14.7 с, finance 25 с при холодном первом запросе.
+  Для state 1 после оптимизации: provinces 4.7 с, trade 1.3 с, politics ~1.8 с,
+  finance после них ~5.3 с; warm — ~130 мс.
+- Одиночная провинция: убраны лишние запросы `local_events`, `auth/me`, `states`, `indicators`
+  из `build_province_snapshot` и вложение неиспользуемых слотов; замер провинции 2704:
+  первый снимок 9.2 → 7.1 с, повторный 3.1 → 1.3 с (preview controller state кэшируется).
+- Проверки: на live после миграций прошли `test_projection_sql.sql`,
+  `test_province_preview.sql`, `test_single_source.sql`, `test_trade_forecast.sql`;
+  JS — `test_province_projection.mjs`, `test_resource_balance_projection.mjs`,
+  `test_ui_modules.mjs`, `vps/test_projection_adapter.mjs`,
+  `vps/test_state_trade_worker.mjs` (с разрешением на дочерний процесс). Полный набор не
+  запускался.
+- Бэкапы БД: `/var/backups/fauxlore/fauxlore_production_candidate-20261218T122943Z-pre-tax-lines-performance.dump`,
+  `...-20261218T123434Z-pre-trade-summary-api.dump`, `...-20261218T123838Z-pre-politics-indicators.dump`;
+  кода: `/var/backups/fauxlore/projection-code-20261218T123147Z-pre-other-tabs-optimization.tar.gz`,
+  `...-20261218T123503Z-pre-trade-summary-optimization.tar.gz`.
+- Клиентский релиз `single-source-cleanup-20261218d` (139 файлов, 56 JS, 91 модификатор)
+  собран и проверен `validate_release.mjs`, выложен в `/opt/fauxlore/releases/...d`;
+  nginx переключён с бэкапом `/opt/fauxlore/nginx-configs/fauxlore-20261218T123200Z.conf`.
+  Обновлены `/opt/fauxlore-auth/province_projection.py`, `rpc_preview.py` и
+  `/opt/fauxlore-projection/.../index.js`; `fauxlore-rpc-production` перезапущен, `/api/health` — 200.
+  Обновлены `schema.sql`, `ARCHITECTURE.md`, `PROJECT_MAP.md`, `single_source_boundary.md`
+  (590 миграций). Коммит не создавался.
+
+## 2026.12.18.10 — 2026-12-18
+
+### Ускорение загрузки вкладок «Экономика» и «Торговля»
+
+- Причина замедления: после переноса финансов в SQL каждый запрос `finance` заново вызывал
+  `state_finance_forecast`, который повторно считал уже полученные в снимке
+  `state_tax_forecast`, `state_indicators`, `state_trade_forecast_summary` и
+  `military_upkeep_summary` (6–16 с на вызов). Кроме того, снимок запрашивал неиспользуемые
+  `trade-duty`, `estate-tax-rates`, `resource-forecast`, `my/trade-agreements` и полный
+  `projection_source_api` ради двух полей ревизии. Единственный слот проекции приводил к
+  очереди и 503 при ожидании >20 с. Сервер — 2 CPU, load ~1; упирались не в CPU, а в
+  повторные SQL-вызовы.
+- Миграция `20261218193000_finance_forecast_reuse_inputs.sql`:
+  `state_finance_forecast_prepared(target_state, tax_buckets, trade_summary, military,
+  permanent_modifiers)` принимает уже полученные SQL-входы; канонический
+  `state_finance_forecast(target_state)` остался самодостаточной обёрткой с прежним
+  результатом (сверка state 1: old = wrapper = prepared). Добавлена
+  `public.state_finance_forecast_prepared_api`; обновлён `schema.sql`.
+- `vps/province_projection.py`: finance передаёт готовые входы в prepared-функцию и кэширует
+  результат по state+revision (TTL 120 с); `TRADE_DETAIL_SUFFIXES` сокращены до
+  `('trade-overview','tax-forecast')`; удалены неиспользуемые маршруты tax-rates/agreements;
+  для trade/finance вместо полного `projection_source_api` передаются только ревизии;
+  `vps/rpc_preview.py` теперь реально выводит `projection_timing` в журнал.
+- Замеры после выкладки (отдельный процесс, state 1): первый finance — 7906 мс, из них
+  finance_forecast 22 мс (ранее 6–16 с); первый trade — 6923 мс; повторные запросы с тёплым
+  кэшем — 130–160 мс. В finance-first сценарии: indicators 1556 мс, trade_details 5186 мс,
+  finance_inputs 986 мс, finance_forecast 22 мс.
+- Проверки: `test_projection_sql.sql` и `test_single_source.sql` на live после миграции;
+  JS `test_resource_balance_projection.mjs`, `test_province_projection.mjs`,
+  `test_ui_modules.mjs`; `vps/test_state_trade_worker.mjs` (с разрешением на дочерний процесс).
+  Полный набор не запускался.
+- Бэкапы: БД `/var/backups/fauxlore/fauxlore_production_candidate-20261218T121708Z-pre-finance-forecast-reuse.dump`;
+  кода `/var/backups/fauxlore/projection-code-20261218T121926Z-pre-finance-optimization.tar.gz`
+  и `/var/backups/fauxlore/projection-code-20261218T122108Z-pre-revision-shortcut.tar.gz`.
+  Обновлены `/opt/fauxlore-auth/province_projection.py` и `/opt/fauxlore-auth/rpc_preview.py`,
+  `fauxlore-rpc-production` перезапущен; `/api/health` — 200. Клиентский релиз не менялся
+  (`single-source-cleanup-20261218c`). Коммит не создавался.
+
+## 2026.12.18.9 — 2026-12-18
+
+### Последние UI-дубли убраны: база колонизации и порог повышения города
+
+- `map-actions-ui.js`: `openColonizationDialog` стала асинхронной и получает минимальную
+  ставку через `colonizationApi('modifiers')` → `gold_base` до отрисовки формы. Удалена
+  локальная стартовая константа `sea ? 4800 : 2400`; при ошибке сервера показывается
+  сообщение, форма не открывается. Последующий preview по-прежнему обновляет модификаторы.
+- `viewer-input-ui.js`: кнопка повышения города больше не проверяет на клиенте
+  `development >= 150`; для городка она доступна, а класс/развитие/лимит городов проверяет
+  `fauxlore.upgrade_province_city` (пользователь увидит серверную ошибку при отказе).
+- Обновлены `docs/single_source_boundary.md` (строка о серверной стоимости колонизации и
+  повышении города) и `tools/test_resource_balance_projection.mjs` (guard: нет `4800/2400`,
+  есть `gold_base` от сервера, нет клиентского порога 150).
+- Тесты: `tools/test_ui_modules.mjs`, `tools/test_resource_balance_projection.mjs`,
+  `tools/test_province_projection.mjs`, `tools/test_mobile_selection_panels.mjs`,
+  `tools/test_colonization_settlement.mjs` — прошли. Полный набор не запускался.
+- Релиз статики: тег `single-source-cleanup-20261218c` во всех 33 затронутых клиентских
+  файлах и `vps/production-index.html`; сборка `.local/releases/single-source-cleanup-20261218c`
+  (139 файлов, 56 JS, 91 модификатор) проверена `validate_release.mjs`; релиз выложен в
+  `/opt/fauxlore/releases/single-source-cleanup-20261218c`, nginx переключён на него с бэкапом
+  `/opt/fauxlore/nginx-configs/fauxlore-20261218T120349Z.conf` (откат — предыдущий релиз
+  `single-source-cleanup-20261218b`). `/api/health` — 200, live `index.html` отдаёт тег `c`,
+  live `map-actions-ui.js` содержит обращение к `gold_base`, live `viewer-input-ui.js` не
+  содержит проверки `>= 150`.
+- Миграций и изменений БД нет; коммит не создавался.
+
+## 2026.12.18.8 — 2026-12-18
+
+### Preview провинций перенесён в SQL; JS-расчёт projection удалён
+
+- Тип: завершение переноса оставшихся JS-расчётов projection в SQL без изменения правил
+  и баланса.
+- Добавлены SQL-помощники `province_state_share`, `province_tax_lines`,
+  `state_population_growth_factors`, `province_population_growth_rows`,
+  `province_recruitment_rows` и единая функция
+  `state_province_economy_preview(target_state)`, которая отдаёт production (slotLines),
+  налоги, торговое влияние, прирост населения, прирост/лимит рекрутов, контроль, ценность.
+  `state_tax_forecast`, `state_population_growth` и `state_recruitment` переведены на те же
+  per-province помощники; на всех 16 государствах результаты совпали с прежними SQL-функциями
+  (0 отличий).
+- `supabase/functions/province-projection/index.js` больше не считает preview: для view
+  `provinces` и для `/api/projection/province` читает готовый массив
+  `projection/province-economy`. `vps/province_projection.py` наполняет этот маршрут через
+  `public.state_province_economy_api` (SECURITY DEFINER-обёртка над
+  `fauxlore.state_province_economy_preview`, доступна только `fauxlore_rpc`). Для одиночной
+  провинции controller state выбирается по occupation/owner из `map.categories`.
+- Удалены `supabase/functions/province-projection/economy.js` и `estate-demography.js`
+  (`calculateProvinceEconomy`, `calculateProvinceValue`, `calculateProvinceEstateTaxes` и
+  JS-демография сословий), а также устаревшие JS-тесты `test_projection_slots.mjs`,
+  `test_resource_modifier_projection.mjs`, `test_livestock_population_growth.mjs`. Вместо них
+  добавлен SQL-guard `tools/test_province_preview.sql` (слоты = `province_slot_output`, сумма
+  налогов = `state_tax_forecast`, прирост = `state_population_growth`, рекруты =
+  `state_recruitment`, обязательные поля не пусты). Обновлены
+  `test_province_projection.mjs`, `test_resource_balance_projection.mjs`,
+  `docs/deployment_checklist.md`, реестр и `PROJECT_MAP.md`.
+- Миграция `supabase/migrations/20261218190000_province_preview_sql.sql` применена к
+  `fauxlore_production_candidate` после бэкапа
+  `/var/backups/fauxlore/fauxlore_production_candidate-20261218T114457Z-pre-province-preview.dump`.
+- Проверки: на live прошли `test_province_preview.sql`, `test_projection_sql.sql`,
+  `test_single_source.sql`, `test_trade_forecast.sql`, `test_trade_price.sql`; JS —
+  `test_province_projection.mjs`, `test_resource_balance_projection.mjs`,
+  `test_ui_modules.mjs`, `test_trade_route_limit_ui.mjs`,
+  `test_trade_resource_balance_ui.mjs`, `vps/test_projection_adapter.mjs`. Полный набор тестов
+  не запускался. Пример live: провинция 743 — production 8926, налоги 1442, value 57
+  (канонические SQL-значения вместо прежних JS 10249/1731/66).
+- Выложены обновлённые `/opt/fauxlore-projection/supabase/functions/province-projection/index.js`
+  и `/opt/fauxlore-auth/province_projection.py`, из `/opt/fauxlore-projection` удалены
+  неиспользуемые `economy.js`/`estate-demography.js`; бэкап projection-кода
+  `/var/backups/fauxlore/projection-code-20261218T114606Z-pre-province-preview.tar.gz`;
+  `fauxlore-rpc-production` перезапущен, `/api/health` — 200. Статический клиент не менялся,
+  остаётся релиз `single-source-cleanup-20261218b`. Коммит не создавался.
+
+## 2026.12.18.7 — 2026-12-18
+
+### Финансовый прогноз и разбивка политики перенесены в SQL
+
+- Тип: продолжение переноса оставшихся JS-расчётов projection в SQL без изменения игровых
+  правил и баланса.
+- Добавлены SQL-функции `fauxlore.state_finance_forecast(target_state)` (бюджеты сословий,
+  содержание, казна, престиж, следующий остаток) и `fauxlore.state_politics_projection(target_state)`
+  (estate/race/religion loyalty, influence, stability, breakdown и `system_effects`).
+  `state_finance_forecast` считает только из SQL-источников (`state_tax_forecast`,
+  `state_trade_forecast_summary`, `military_upkeep_summary`, договоры, колонии, казна);
+  `state_politics_projection` опирается на `state_indicators` и `effective_estate_loyalties`.
+- Из `supabase/functions/province-projection/` удалены `finance-projection.js`
+  (`buildFinanceProjection`), `calculateStatePolitics` и JS-формулы `system_effects` в `index.js`.
+  `index.js` читает готовые ответы `projection/politics` и `finance-forecast` из снимка
+  projection-воркера; `vps/province_projection.py` добавляет эти данные через публичные
+  SECURITY DEFINER-обёртки `public.state_finance_forecast_api` и
+  `public.state_politics_projection_api` (вызов после `RESET ROLE` от `fauxlore_rpc`).
+- Попутно исправлена ошибка projection в READ ONLY транзакции: `state_resource_modifier_rows`
+  больше не пытается писать `state_resource_modifier_cache` при `transaction_read_only='on'`
+  (из-за смены `data_revision` карта/projection получали `ReadOnlySqlTransaction`). Кэш
+  модификаторов прогрет для всех 16 государств в writeable-сессии.
+- Миграции: `20261218170000_finance_forecast_sql.sql`, `20261218173000_politics_projection_sql.sql`,
+  `20261218180000_projection_function_grants.sql`, `20261218181000_projection_public_wrappers.sql`,
+  `20261218182000_resource_modifier_cache_readonly.sql`; обновлён `supabase/schema.sql`.
+  Миграции применены к `fauxlore_production_candidate` после бэкапа
+  `/var/backups/fauxlore/fauxlore_production_candidate-20261218T111045Z-pre-projection-sql.dump`.
+- Сверка на live: `state_finance_forecast` совпал с прежним `buildFinanceProjection` без
+  отличий на государствах 1, 3, 10; `state_politics_projection` совпал с прежней
+  `calculateStatePolitics` + `system_effects` без отличий по всем 16 государствам
+  (с учётом `statusEffects`).
+- Guard-тесты: новый `tools/test_projection_sql.sql` (полнота и арифметика финансового
+  прогноза, совпадение политики с `state_indicators`/`estate_loyalties`); расширен
+  `tools/test_resource_balance_projection.mjs`; обновлён `tools/test_province_projection.mjs`.
+  Прошли: `tools/test_projection_sql.sql` на live; `tools/test_province_projection.mjs`,
+  `tools/test_resource_balance_projection.mjs`, `tools/test_ui_modules.mjs`,
+  `tools/test_projection_slots.mjs`, `tools/test_trade_route_limit_ui.mjs`,
+  `tools/test_trade_resource_balance_ui.mjs`, `vps/test_projection_adapter.mjs`; ранее
+  пройденные `test_trade_price.sql`, `test_single_source.sql`, `test_trade_forecast.sql`,
+  `test_slot_output.sql`, `test_resource_balance.sql`, `test_resource_balance_modifiers.sql`,
+  `test_runtime_contract.sql` не менялись по контракту. Полный набор тестов не запускался.
+- Файлы: новые миграции, `supabase/schema.sql`, `supabase/functions/province-projection/index.js`,
+  `economy.js`, удалён `finance-projection.js`, `vps/province_projection.py`,
+  `tools/test_projection_sql.sql`, `tools/test_province_projection.mjs`,
+  `tools/test_resource_balance_projection.mjs`, `docs/single_source_boundary.md`,
+  `PROJECT_MAP.md`, `ARCHITECTURE.md`, `changes-updates.md`.
+- Обновлены `/opt/fauxlore-projection` и `/opt/fauxlore-auth/province_projection.py`
+  (бэкап projection-кода `/var/backups/fauxlore/projection-code-20261218T112153Z-pre-politics-finance.tar.gz`),
+  `fauxlore-rpc-production` перезапущен; `/api/health` — 200. Статический клиент не менялся,
+  остаётся релиз `single-source-cleanup-20261218b`. Коммит не создавался.
+
+## 2026.12.18.6 — 2026-12-18
+
+### Удаление оставшихся JS-дублей и guard динамической цены
+
+- Тип: исправление единственного источника расчётов без изменения игровых правил и баланса.
+- `supabase/functions/province-projection/index.js`: удалён JS-fallback налогового прогноза
+  (`calculateProvinceEstateTaxes` + локальные карты статусов сословий). `taxForecast` теперь
+  берётся только из готовых `buckets`/`total` ответа `state_tax_forecast_api`; при сбое RPC
+  projection возвращает ошибку, а не подменяет SQL другим расчётом. Заодно убран лишний
+  запрос `estate-tax-rates` из trade/finance-ветки.
+- `supabase/functions/province-projection/economy.js` и `index.js`: удалены
+  `calculateStateProduction` и поле `production_rows`. Потребитель таблицы «Производство»
+  давно читает SQL `resource-forecast`; дубль больше не отдаётся.
+- `trade-ui.js`: лимит торговой дистанции читается из готовых
+  `land_trade_limit`/`sea_trade_limit` ответа `GET my/trade-agreements` вместо локальной
+  формулы по Принципам; баланс ресурса торговой зоны берётся из `balance`
+  `trade_zone_forecast`, а не как `local_supply - demand`.
+- `economy-config-ui.js`: стоимость смены налоговой ставки и статуса группы читается из
+  `rate_change_cost`/`status_change_cost` ответа SQL; локальные `×3`/`×10` и их pre-check
+  удалены. `economy-ui.js` берёт готовые налоговые `buckets`/`total`, не суммируя строки
+  `estates` на клиенте.
+- Миграция `supabase/migrations/20261218150000_remaining_js_duplicates.sql`: `state_tax_forecast_api`
+  дополнительно отдаёт готовые `buckets` и `total` (поле `estates` сохранено для
+  совместимости); `estate_tax_rates_api` (GET) возвращает `rate_change_cost` и
+  `status_change_cost` из `fauxlore.permanent_prestige_action_cost` (для администратора 0).
+  Формулы и данные не меняются. Миграция применена к `fauxlore_production_candidate` после
+  бэкапа `/var/backups/fauxlore/fauxlore_production_candidate-20261218T104703Z-pre-js-cleanup.dump`.
+  `data_revision` не менялся.
+- Guard-тесты: новый `tools/test_trade_price.sql` — прямые проверки `trade_dynamic_price`,
+  `trade_step_price`, `trade_resource_elasticity`, вызовов их в `state_trade_forecast`,
+  `trade_zone_forecast`, `finish_trade_value_turn`, `clear_trade_zones_after_budget` и инварианты
+  динамической цены на live-строках; расширен `tools/test_resource_balance_projection.mjs`
+  (запрет JS-fallback налогов, `calculateStateProduction`/`production_rows`, локальных формул
+  лимита маршрута/стоимости/баланса зоны, цены в клиенте); `tools/test_single_source.sql`
+  проверяет новые поля API и `permanent_prestige_action_cost`.
+- Файлы: `supabase/functions/province-projection/index.js`, `economy.js`, `trade-ui.js`,
+  `economy-config-ui.js`, `economy-ui.js`, `supabase/schema.sql`, новая миграция,
+  `tools/test_trade_price.sql`, `tools/test_single_source.sql`,
+  `tools/test_resource_balance_projection.mjs`, `tools/test_projection_slots.mjs`,
+  `tools/test_province_projection.mjs`, `vps/test_state_trade_worker.mjs`,
+  `docs/single_source_boundary.md`, `PROJECT_MAP.md`, `ARCHITECTURE.md`,
+  `changes-updates.md`; также тег версий клиентских модулей поднят с
+  `ui-modules-20261218` на `single-source-cleanup-20261218b` (промежуточный сбор
+  `single-source-cleanup-20261218` заменён после переноса длинных импортов, чтобы все
+  строки клиентских модулей были не длиннее 120 символов).
+- Проверки: `node --check` изменённых модулей; `tools/test_resource_balance_projection.mjs`,
+  `test_province_projection.mjs`, `test_projection_slots.mjs`,
+  `test_resource_modifier_projection.mjs`, `test_livestock_population_growth.mjs`,
+  `test_trade_route_limit_ui.mjs`, `test_trade_resource_balance_ui.mjs`,
+  `test_ui_modules.mjs`; на live после миграции прошли `test_trade_price.sql`,
+  `test_single_source.sql`, `test_trade_forecast.sql`, `test_trade_route_limit.sql`,
+  `test_runtime_contract.sql`, `test_slot_output.sql`, `test_resource_balance.sql`,
+  `test_resource_balance_modifiers.sql`; `vps/test_state_trade_worker.mjs` переведён на
+  актуальный SQL-контракт (в тестовый снимок добавлены `tax-forecast` и
+  `trade_forecast.resources`) и прошёл.
+- Запись в публичную историю изменений не добавлялась (правила и баланс не менялись).
+  Релиз `single-source-cleanup-20261218b` (139 файлов, 56 JS, 91 модификатор) прошёл
+  `tools/validate_release.mjs`; projection-файлы обновлены в `/opt/fauxlore-projection`,
+  `fauxlore-rpc-production` перезапущен; nginx переключён после `nginx -t`; live отдаёт
+  `viewer.js?v=single-source-cleanup-20261218b`, `trade-ui.js` с `land_trade_limit`,
+  `/api/health` — 200. Откат: релиз `single-source-cleanup-20261218` + конфиг
+  `/opt/fauxlore/nginx-configs/fauxlore-20261218T105934Z.conf` (крайний — релиз
+  `trade-forecast-sql-20261217` + `fauxlore-20261218T105730Z.conf`) + бэкап projection
+  `/var/backups/fauxlore/fauxlore-projection-20261218T105705Z-pre-js-cleanup.tar.gz`.
+  Коммит не создавался.
+
+## 2026.12.18.5 — 2026-12-18
+
+### Второй этап разбиения: все клиентские файлы короче 1000 строк
+
+- Тип: рефакторинг клиентского интерфейса и карты без изменения поведения, API и игровых механик.
+- `ui.js` (1673 → 887 строк) разделён дальше: учётная запись, вход, профиль, анкета и
+  уведомления вынесены в `account-ui.js`; `ui.js` оставлен оболочкой, меню, ретро-каркасом,
+  модальными окнами, инициализацией и реестром `uiActions`. Публичные экспорты `ui.js`
+  сохранены прежними.
+- `viewer.js` (1208 → 650 строк после форматирования) разбит на `viewer-core.js` (объект
+  состояния `viewerState` и `viewerActions`), `viewer-gl-ui.js`, `viewer-labels-ui.js`,
+  `viewer-overlays-ui.js`, `viewer-draw-ui.js`, `viewer-military-ui.js`,
+  `viewer-input-ui.js`, `viewer-data-ui.js` и точку входа `viewer.js`. Колбэк кадра
+  `schedule` идёт через `viewerActions.draw`, который регистрирует точка входа.
+- `state-ui.js` разделён на оркестратор `state-ui.js` и модули `state-dynasty-ui.js`,
+  `state-panels-ui.js`, `state-modifiers-ui.js`, `state-list-ui.js`,
+  `state-province-names-ui.js`. Большой блок «Власть и династия» и редактор названий
+  провинций вынесены из `renderStateDetails` в отдельные функции с прежним поведением.
+- `army-ui.js` разделён на `army-ui.js`, `army-formations-ui.js`, `army-siege-ui.js`,
+  `army-marker-ui.js`; `admin-ui.js` — на `admin-ui.js`, `admin-modifiers-ui.js`,
+  `admin-users-ui.js`; `economy-ui.js` — на `economy-ui.js` и `economy-config-ui.js`;
+  `trade-ui.js` — на `trade-ui.js` и `trade-proposal-ui.js`.
+- `viewer.css` (1055 строк) разбит на `viewer-base.css`, `viewer-shell.css`,
+  `viewer-sections.css`; `viewer.css` оставлен точкой входа с тремя `@import` в прежнем
+  порядке каскада. Содержимое CSS-правил не менялось.
+- Все JS-модули интерфейса и карты отформатированы до длины строки не более 120 символов.
+  После разбиения ни один клиентский файл кода (JS/CSS/Python/HTML) не превышает 1000 строк.
+- Сборка: `tools/build_supabase_site.py` публикует новые модули и части CSS;
+  `tools/validate_release.mjs` проверяет наличие всех модулей интерфейса, карты и частей
+  `viewer.css`. `tools/test_ui_modules.mjs` проверяет графы `ui.js` и `viewer.js`, длину
+  строк, достижимость и отсутствие циклов. Статические тесты читают модули через
+  `tools/ui-sources.mjs`, `tools/viewer-sources.mjs`, `tools/css-sources.mjs`.
+- Файлы: `ui.js`, `account-ui.js`, `viewer.js`, `viewer-core.js`, `viewer-gl-ui.js`,
+  `viewer-labels-ui.js`, `viewer-overlays-ui.js`, `viewer-draw-ui.js`,
+  `viewer-military-ui.js`, `viewer-input-ui.js`, `viewer-data-ui.js`,
+  `viewer.css`, `viewer-base.css`, `viewer-shell.css`, `viewer-sections.css`,
+  `state-ui.js`, `state-dynasty-ui.js`, `state-panels-ui.js`, `state-modifiers-ui.js`,
+  `state-list-ui.js`, `state-province-names-ui.js`, `army-ui.js`, `army-formations-ui.js`,
+  `army-siege-ui.js`, `army-marker-ui.js`, `admin-ui.js`, `admin-modifiers-ui.js`,
+  `admin-users-ui.js`, `economy-ui.js`, `economy-config-ui.js`, `trade-ui.js`,
+  `trade-proposal-ui.js`, `tools/build_supabase_site.py`, `tools/validate_release.mjs`,
+  `tools/ui-sources.mjs`, `tools/viewer-sources.mjs`, `tools/css-sources.mjs`,
+  `tools/test_ui_modules.mjs`, изменённые `tools/test_*.mjs`, `PROJECT_MAP.md`,
+  `ARCHITECTURE.md`, `changes-updates.md`.
+- Проверки: `node --check` всех модулей интерфейса и карты; jsdom-импорт и `initUI`;
+  импорт `viewer.js` в jsdom (инициализация WebGL в jsdom недоступна — ожидаемая ошибка
+  «требуется WebGL 2»); все 30 `tools/test_*.mjs`; `python tools/build_supabase_site.py`;
+  локальный бандл `ui-modules-20261218` пересобран и прошёл `tools/validate_release.mjs` —
+  139 файлов, 56 JS, 91 модификатор.
+- SQL-миграции больше 1000 строк (`20261027230000_military_route_mask_validation.sql`,
+  `20261028151510_military_pixel_terrain.sql`) не дробились: они уже применены и являются
+  неизменяемой историей; `supabase/schema.sql` исключён по условию. Документация и данные
+  (`docs/fauxlore.md`, `changes-updates.md`, `map-data/*`) — не код и не дробились.
+- Миграций и изменений БД нет; запись в публичную историю изменений не добавлялась.
+  Локальный бандл собран и проверен; на VPS не выкладывался, nginx не переключался;
+  коммит не создавался.
+
+## 2026.12.18.4 — 2026-12-18
+
+### Модульный интерфейс: ui.js разбит по разделам
+
+- Тип: рефакторинг клиентского интерфейса без изменения поведения, API и игровых механик.
+- `ui.js` разбит на общее ядро `ui-core.js` и модули разделов: `economy-ui.js` (экономика),
+  `trade-ui.js` (торговля), `diplomacy-ui.js` (дипломатия), `army-ui.js` (армия, гарнизоны,
+  осады, набеги и военные карточки), `admin-ui.js` и `admin-map-ui.js` (Мастерская и
+  редактор карты), а также `state-ui.js`, `map-ui.js` и `map-actions-ui.js` (страницы
+  государства, док-панели и действия карточки провинции).
+- Общее состояние и хелперы перенесены в `ui-core.js` (объект `ui`, `showStatus`, `settings`,
+  проекции). Навигационные вызовы из доменных модулей в оболочку идут через `uiActions`;
+  граф импортов интерфейса ацикличен. Публичные экспорты `ui.js` для `viewer.js` сохранены.
+- Длинные строки отформатированы (Prettier, ширина 120; длинные шаблоны и строки разбиты на
+  склеенные литералы без изменения результирующего текста). Все строки модулей интерфейса
+  не длиннее 120 символов.
+- Сборка и проверки: `tools/build_supabase_site.py` публикует новые модули;
+  `tools/validate_release.mjs` требует их наличия. Тесты, читавшие исходник `ui.js`,
+  переведены на `tools/ui-sources.mjs`; добавлен `tools/test_ui_modules.mjs` (состав
+  модулей, сборка, длина строк, отсутствие циклов импортов).
+- Версия ассетов в `vps/production-index.html` и импорт `ui.js` в `viewer.js` обновлены
+  на `?v=ui-modules-20261218`; внутренние импорты новых модулей используют тот же тег.
+- Файлы: `ui.js`, `ui-core.js`, `economy-ui.js`, `trade-ui.js`, `diplomacy-ui.js`,
+  `army-ui.js`, `admin-ui.js`, `admin-map-ui.js`, `state-ui.js`, `map-ui.js`,
+  `map-actions-ui.js`, `viewer.js`, `vps/production-index.html`, `tools/build_supabase_site.py`,
+  `tools/validate_release.mjs`, `tools/ui-sources.mjs`, `tools/test_ui_modules.mjs`,
+  изменённые `tools/test_*.mjs`, `PROJECT_MAP.md`, `ARCHITECTURE.md`, `changes-updates.md`.
+- Проверки: `node --check` всех 11 модулей интерфейса; импорт и `initUI` в jsdom-стенде;
+  все `tools/test_*.mjs` (30 файлов); сборка и `tools/validate_release.mjs` локального
+  релиза `ui-modules-20261218` — 115 файлов, 35 JS, 91 модификатор.
+- Python-тест `tools/test_site_build.py` в этом окружении не дошёл до проверок: sandbox
+  запретил создать временный каталог (`WinError 5`). Локальная команда
+  `python tools/build_supabase_site.py` при этом отработала успешно.
+- Миграций и изменений БД нет; запись в публичную историю изменений не добавлялась
+  (правила и баланс не менялись). Локальный бандл собран и проверен; на VPS не выкладывался,
+  nginx не переключался. Коммит не создавался (в рабочей копии ещё нет истории Git).
+
 ## 2026.12.18.3 — 2026-12-18
 
 ### Регламент проверок без лишних циклов

@@ -81,6 +81,10 @@
 
 body.retro-shell-on .dock{display:none}
 body.retro-shell-on{overflow:hidden}
+/* Каркас (z-index:30) начинается под шапкой, но её выпадающие панели лежат
+   в контексте наложения шапки (z-index:20). Поэтому в разделах каркаса шапка
+   должна быть выше каркаса — иначе окно уведомлений и профиль не видны. */
+body.retro-shell-on .app-header{z-index:35}
 /* На Стене и в Правилах навигация уже есть в верхней строке, поэтому боковое
    меню убирается и рабочая область занимает всю ширину. */
 #retro-shell.retro-no-sidebar .retro-sidebar{display:none}

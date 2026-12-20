@@ -1,0 +1,115 @@
+// Военные данные карты: значки, выбор формирований, прогноз движения и обновление.
+import {
+  militaryTokenIcons,
+  schedule,
+  tintedMilitaryIconCache,
+  viewerState,
+} from './viewer-core.js?v=trade-import-20261219';
+import {updateFogVisibility} from './viewer-gl-ui.js?v=trade-import-20261219';
+import {militaryMapApi, militaryOrderApi} from './supabase-api.js?v=wall-cat-costume-20261202';
+
+export function tintedMilitaryIcon(type, color) {
+  const source = militaryTokenIcons[type];
+  if (!source?.complete || !source.naturalWidth) return null;
+  const tint = /^#[0-9a-f]{6}$/i.test(color) ? color : '#6e7669',
+    key = `${type}:${tint}`;
+  if (tintedMilitaryIconCache.has(key)) return tintedMilitaryIconCache.get(key);
+  const icon = document.createElement('canvas');
+  icon.width = 32;
+  icon.height = 32;
+  const iconContext = icon.getContext('2d');
+  iconContext.drawImage(source, 0, 0, 32, 32);
+  iconContext.globalCompositeOperation = 'source-in';
+  iconContext.fillStyle = tint;
+  iconContext.fillRect(0, 0, 32, 32);
+  tintedMilitaryIconCache.set(key, icon);
+  return icon;
+}
+
+export function pickMilitary(x, y) {
+  if (viewerState.activeSettings.layer !== 'military') return null;
+  const hits = viewerState.militaryHitTargets.filter(
+    hit => x >= hit.left && x <= hit.right && y >= hit.top && y <= hit.bottom,
+  );
+  return hits.sort((a, b) => Math.hypot(x - a.x, y - a.y) - Math.hypot(x - b.x, y - b.y));
+}
+
+export function pickConstruction(x, y) {
+  for (let i = viewerState.constructionHitTargets.length - 1; i >= 0; i--) {
+    const hit = viewerState.constructionHitTargets[i];
+    if (x >= hit.left && x <= hit.right && y >= hit.top && y <= hit.bottom) return hit;
+  }
+  return null;
+}
+
+export async function refreshMapMilitary() {
+  const token = ++viewerState.militaryRequestToken;
+  try {
+    const [data, orderData] = await Promise.all([
+      militaryMapApi(),
+      militaryOrderApi('snapshot').catch(() => ({orders: []})),
+    ]);
+    if (token !== viewerState.militaryRequestToken) return;
+    viewerState.mapMilitary = data || {formations: [], garrisons: []};
+    for (const item of viewerState.mapMilitary.formations || [])
+      item.pending_order = (orderData.orders || []).find(order => Number(order.formation_id) === Number(item.id));
+    updateFogVisibility();
+    window.dispatchEvent(new CustomEvent('map:military-data', {detail: viewerState.mapMilitary}));
+    if (viewerState.selected) emitSelectedGarrisonInfo();
+    schedule();
+  } catch {
+    if (token === viewerState.militaryRequestToken) {
+      viewerState.mapMilitary = {formations: [], garrisons: []};
+      updateFogVisibility();
+      window.dispatchEvent(new CustomEvent('map:military-data', {detail: viewerState.mapMilitary}));
+      if (viewerState.selected) emitSelectedGarrisonInfo();
+      schedule();
+    }
+  }
+}
+
+export function emitSelectedGarrisonInfo() {
+  const item = (viewerState.mapMilitary.garrisons || []).find(
+    row => Number(row.province_id) === Number(viewerState.selected),
+  );
+  window.dispatchEvent(new CustomEvent('map:garrison-info', {detail: item || null}));
+}
+
+export async function requestMovementPreview() {
+  const draft = viewerState.militaryMoveDraft,
+    revision = ++viewerState.militaryPreviewRevision;
+  if (!draft) return;
+  const route = [...draft.route];
+  window.dispatchEvent(
+    new CustomEvent('map:movement-progress', {detail: {route, formation: draft.formation, forecast: null}}),
+  );
+  if (route.length < 2) return;
+  try {
+    const last = route.at(-1),
+      forecast = await militaryOrderApi('preview', Number(draft.formation.id), {
+        route: route.map(point => point.province_id),
+        x: last.x,
+        y: last.y,
+      });
+    if (revision !== viewerState.militaryPreviewRevision || viewerState.militaryMoveDraft !== draft) return;
+    window.dispatchEvent(
+      new CustomEvent('map:movement-progress', {detail: {route, formation: draft.formation, forecast}}),
+    );
+  } catch (error) {
+    if (revision !== viewerState.militaryPreviewRevision || viewerState.militaryMoveDraft !== draft) return;
+    window.dispatchEvent(
+      new CustomEvent('map:movement-progress', {
+        detail: {route, formation: draft.formation, forecast: {error: error.message}},
+      }),
+    );
+  }
+}
+
+export function scheduleMilitaryRefresh() {
+  clearTimeout(viewerState.militaryRefreshTimer);
+  if (document.hidden) return;
+  viewerState.militaryRefreshTimer = setTimeout(async () => {
+    await refreshMapMilitary();
+    scheduleMilitaryRefresh();
+  }, 45000);
+}

@@ -1,3 +1,5 @@
+import {readViewerCss} from './css-sources.mjs';
+import {readUiSource, uiIncludes} from './ui-sources.mjs';
 // Рост развития на ход и его показ в «Провинциях» считаются одной функцией
 // state_development_growth_rows. Ресурс берётся из слотов провинции, кэп — по
 // классу (Поселение/Городок), условия лояльности учитываются как при ходе.
@@ -53,10 +55,10 @@ assert.ok(/REVOKE ALL ON FUNCTION fauxlore\.state_development_growth_rows\(targe
   'В снимке нет отзыва прав на помощника');
 
 // 7. Кэпы помечены в интерфейсе модификаторов.
-const ui = read('ui.js');
-const css = read('viewer.css');
-assert.ok(ui.includes("item.condition==='Максимум'") && ui.includes('modifier-cap'), 'Кэпы не помечены в таблице');
-assert.ok(ui.includes('не более ${formatted}'), 'Значение кэпа не читается как «не более»');
+const ui = readUiSource();
+const css = readViewerCss();
+assert.ok(uiIncludes(ui, "item.condition==='Максимум'") && uiIncludes(ui, 'modifier-cap'), 'Кэпы не помечены в таблице');
+assert.ok(uiIncludes(ui, 'не более ${formatted}'), 'Значение кэпа не читается как «не более»');
 assert.ok(css.includes('.modifier-cap'), 'Нет стиля пометки «потолок»');
 
 console.log('PASS: рост развития считается одним кодом, расовые бонусы выше кэпа');

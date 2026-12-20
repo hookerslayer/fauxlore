@@ -1,6 +1,6 @@
 # Архитектура Fauxlore
 
-Последняя полная сверка с кодом и live-сервером: **2026-12-12** (релиз `retro-shell-20261212e`). Точечные обновления: **2026-12-18** — единый SQL-источник внутренней торговли, реестр источников.
+Последняя полная сверка с кодом и live-сервером: **2026-12-12** (релиз `retro-shell-20261212e`). Точечные обновления: **2026-12-18** — единый SQL-источник внутренней торговли, реестр источников, разбиение `ui.js` и `viewer.js` на модули, разбиение `viewer.css`.
 Файлы и зависимости — в [PROJECT_MAP.md](PROJECT_MAP.md). Правила работы — в [AGENTS.md](AGENTS.md). Канонические источники показателей — в [docs/single_source_boundary.md](docs/single_source_boundary.md).
 
 ## 1. Принципы
@@ -42,7 +42,25 @@ nginx (443/80). DNS-зону обслуживает Cloudflare, но A-запи�
 
 - `vps/production-index.html` подключает `viewer.js`, который создаёт карту и вызывает
   `initUI`/`hydrateUI` из `ui.js`.
-- `ui.js` — интерфейс и состояние пользователя; данные получает только через `supabase-api.js`.
+- `viewer.js` — точка входа карты: подписки на события и запуск `init()`. Состояние карты
+  лежит в `viewer-core.js` (`viewerState`), а отрисовка, подписи, оверлеи, ввод, военные данные
+  и загрузка снимка разнесены по `viewer-*-ui.js`; мост `viewerActions.draw` регистрирует
+  `viewer.js`, поэтому циклов импортов нет.
+- `ui.js` — точка входа интерфейса: оболочка, меню, маршрутизация, ретро-каркас, модальные
+  окна и инициализация. Публичный API для `viewer.js` реэкспортируется из `ui-core.js`.
+- `ui-core.js` — общее состояние `ui`, DOM-хелперы, `showStatus`, `settings`, `api()` и
+  проекции карты; доменные модули его только импортируют.
+- Учётная запись и уведомления вынесены в `account-ui.js`; разделы — в `economy-ui.js`,
+  `economy-config-ui.js`, `trade-ui.js`, `trade-proposal-ui.js`, `diplomacy-ui.js`,
+  `army-ui.js`, `army-formations-ui.js`, `army-siege-ui.js`, `army-marker-ui.js`,
+  `admin-ui.js`, `admin-modifiers-ui.js`, `admin-users-ui.js`, `admin-map-ui.js`,
+  `state-ui.js`, `state-dynasty-ui.js`, `state-panels-ui.js`, `state-modifiers-ui.js`,
+  `state-list-ui.js`, `state-province-names-ui.js`, `map-ui.js`, `map-actions-ui.js`.
+  Они читают состояние через `ui`, а навигацию и оболочку вызывают через `uiActions`
+  (мосты регистрирует `ui.js`), поэтому граф импортов остаётся ацикличным.
+- `viewer.css` — точка входа стилей с тремя `@import`: `viewer-base.css`, `viewer-shell.css`
+  и `viewer-sections.css`. Порядок импортов сохраняет исходный каскад.
+- Данные интерфейс получает только через `supabase-api.js`.
 - `supabase-api.js` выбирает транспорт по `window.FAUXLORE_CONFIG.backend`. В production
   сборка пишет `backend: 'vps-postgrest'`, поэтому все RPC идут в `vps-postgrest-client.js`
   → `POST /api/rpc/<name>`.
@@ -107,8 +125,55 @@ nginx (443/80). DNS-зону обслуживает Cloudflare, но A-запи�
 5. Сервис отдаёт JSON клиенту; одновременно работает не более одного воркера
    (`PROJECTION_SLOTS`), кэши привязаны к ревизии данных.
 
-Важно: этот JS — **серверный** расчёт. Клиент не содержит копий `economy.js`,
-`estate-demography.js`, `finance-projection.js`.
+Важно: этот JS — **серверный** слой и в текущем виде только передаёт готовые SQL-ответы.
+Клиент не содержит копий расчётных модулей.
+
+Торговый прогноз, налоговый прогноз (включая готовые `buckets`/`total`), стоимость действий
+за престиж, финансовый прогноз (`state_finance_forecast`), разбивка политики/стабильности
+(`state_politics_projection`) и read-only preview провинций
+(`state_province_economy_preview`) считаются в SQL. JS-функции `calculateProvinceEconomy`,
+`calculateProvinceValue`, `calculateProvinceEstateTaxes`, `calculateStatePolitics`,
+`buildFinanceProjection` и `estate-demography.js` удалены.
+
+Торговый прогноз «Внутренняя торговля» (`state_trade_forecast`) показывает плановый ввоз и
+вывоз по действующим принятым договорам; для зон импорт остаётся фактическим ввозом
+прошлого расчётного хода. `state_resource_forecast` — единственный источник плановых
+договорных потоков (`contract_import`, `contract_export`); `state_trade_forecast` читает их
+готовыми и не повторяет запрос по `trade_agreements`. Та же функция отдаёт `available`
+(остаток для новых договоров после согласованных объёмов и доли), `zone_export` и
+`settlement_surplus` — стартовый излишек исполнения договоров до вычета их объёмов и доли.
+`trade_resource_surplus` читает `available`, `trade_settlement_surplus` —
+`settlement_surplus`; `settle_trade_contracts_after_budget` использует только второй.
+Статусы и модификаторы по-прежнему считаются по фактическим потокам
+`state_trade_flows` → `state_resource_balances`.
+
+Городские наёмники Горожан считаются той же серверной границей. `city_mercenary_candidate_composition`
+собирает состав по расе и религии провинции, `city_mercenary_composition_cost` и
+`city_mercenary_composition_price` задают себестоимость и цену по эффективной лояльности,
+`city_mercenary_capacity_from_parts` — потолок содержания по обычному доходу Горожан без
+платежей нанимателей. `city_mercenary_state_summary` и `city_mercenary_ledger` дают начисленные
+и фактические суммы; их читают `military_upkeep_summary` и `state_finance_forecast_prepared`.
+Снимок для вкладки «Военное дело → Наёмники» возвращает `military_city_mercenaries_api`;
+`military-ui.js` только форматирует готовые `hire_price`, `upkeep_price`, `can_hire`,
+`blocked_reason` и показывает причину блокировки. Автоматическое формирование, оплата
+готовности, списание содержания, расформирование и соблюдение лимита рекрутов выполняются
+триггером `city_mercenary_finish_turn_before` на границе хода. Легаси-группы, создаваемые
+администратором через `mercenary_groups`, остаются отдельным рынком со своими правилами.
+
+Снимок `finance` переиспользует уже полученные SQL-ответы (`tax-forecast.buckets`,
+`projection/trade-summary`, `finance_inputs.military.upkeep_breakdown` и
+`indicators.permanent_modifiers`) через `state_finance_forecast_prepared`; канонический
+`state_finance_forecast` остаётся самодостаточным. Для `trade`/`finance` полный
+`projection_source_api` больше не строится — воркеру передаются только ревизии, торговый
+прогноз приходит из лёгкого `projection/trade-summary` (`state_trade_forecast_summary_api`),
+а `tax-forecast` запрашивается только для `finance`. Для state-view карта не строится
+целиком: передаются только `data_revision`/`live_revision`; `indicators` не запрашиваются
+для `provinces`/`trade`. Политика отдаёт `indicators` из того же
+`state_politics_projection`, Python кладёт их в общий кэш индикаторов. Все Python-кэши
+снимка (индикаторы, trade summary, tax-forecast, finance_inputs, finance forecast, preview
+провинций, политика) ключуются по state+data/live revision и живут 600 секунд.
+Снимок одной провинции больше не запрашивает неиспользуемые `local_events`/`auth/me`/`states`/
+`indicators`: ему нужны только карта провинции и кэш preview её controller state.
 
 ## 7. База данных
 
@@ -119,7 +184,7 @@ nginx (443/80). DNS-зону обслуживает Cloudflare, но A-запи�
 - `fauxlore_vps_preview` — серверные сессии и служебные представления проекций.
 - `extensions` — расширения PostgreSQL.
 
-Изменения схемы оформляются миграциями в `supabase/migrations/` (история из 579 файлов),
+Изменения схемы оформляются миграциями в `supabase/migrations/` (история из 596 файлов),
 а `supabase/schema.sql` держится как актуальный снимок. Миграции не являются действующими
 правилами игры: правила — в `docs/fauxlore.md`, актуальное состояние — в живой БД.
 

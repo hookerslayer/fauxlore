@@ -19,8 +19,16 @@ declare
   destination_state integer;
   sea_id integer;
   ids integer[];
+  extra_land_ids integer[];
+  saved_neighbors jsonb;
+  fake_neighbors jsonb;
   got_error text;
   result jsonb;
+  created_result jsonb;
+  created_id bigint;
+  created_route_len integer;
+  notice_count_before integer;
+  notice_count_after integer;
   i integer;
 begin
   -- 1. Помощник лимита — единый источник формулы для земли и моря.
@@ -46,6 +54,7 @@ begin
     and exists(select 1 from jsonb_array_elements(fauxlore.state_resource_modifier_rows(s.id)) m
       where m->>'source_kind'='resource' and m->>'source'='Соль'
         and m->>'key'='sea_trade_range' and (m->>'value')::numeric>0)
+    and fauxlore.state_trade_route_limit(s.id,false)>10
     and fauxlore.state_trade_route_limit(s.id,false) between 3 and 19
     and fauxlore.state_trade_route_limit(s.id,true) between 3 and 19
   order by s.id limit 1;
@@ -165,6 +174,66 @@ begin
   if got_error is distinct from 'Превышена торговая дистанция государства ('||expected_sea||' пров.)' then
     raise exception 'Морской маршрут длиной % (лимит %) дал ошибку: %', expected_sea+1, expected_sea, coalesce(got_error,'<успех>');
   end if;
+
+  -- 5. Полное создание договора, а не только preview: маршрут длиннее прежних
+  --    10 провинций должен пройти и проверку trade_api, и CHECK таблицы.
+  ids:=array[origin_id];
+  select array_agg(p.id order by p.id) into extra_land_ids
+  from (
+    select p.id from fauxlore.provinces p
+    where p.kind='land' and p.id not in(origin_id,destination_id)
+    order by p.id limit 9
+  ) p;
+  if coalesce(cardinality(extra_land_ids),0)<>9 then
+    raise exception 'Для регрессии длинного договора не найдено 9 сухопутных провинций';
+  end if;
+  ids:=ids||extra_land_ids||destination_id;
+  if cardinality(ids)<>11 or 11>expected_land then
+    raise exception 'Некорректный тестовый маршрут для договора: длина %, лимит %', cardinality(ids), expected_land;
+  end if;
+
+  -- Соседство меняется только внутри транзакции этого теста и затем откатывается.
+  saved_neighbors:=(select neighbors from fauxlore.map_adjacency where singleton);
+  fake_neighbors:=saved_neighbors;
+  for i in 1..cardinality(ids)-1 loop
+    fake_neighbors:=jsonb_set(fake_neighbors,array[ids[i]::text],
+      coalesce(fake_neighbors->ids[i]::text,'[]'::jsonb)||to_jsonb(ids[i+1]),true);
+    fake_neighbors:=jsonb_set(fake_neighbors,array[ids[i+1]::text],
+      coalesce(fake_neighbors->ids[i+1]::text,'[]'::jsonb)||to_jsonb(ids[i]),true);
+  end loop;
+  update fauxlore.map_adjacency set neighbors=fake_neighbors where singleton;
+  update fauxlore.state_profiles set prestige=greatest(coalesce(prestige,0),32767) where state_id=salt_state;
+
+  select count(*) into notice_count_before
+  from fauxlore.notifications n
+  where n.kind='trade_offer' and n.title='Предложен торговый договор'
+    and exists(select 1 from fauxlore.account_states recv
+      where recv.account_id=n.account_id and recv.layer='states' and recv.state_id=destination_state);
+
+  created_result:=fauxlore.trade_api('my/trade-agreements','POST',jsonb_build_object(
+    'from_state_id',salt_state,'to_state_id',destination_state,
+    'from_city_province_id',origin_id,'to_city_province_id',destination_id,
+    'route_province_ids',to_jsonb(ids),'from_goods','[]'::jsonb,'to_goods','[]'::jsonb,
+    'from_gold',1,'to_gold',0),gen_random_uuid());
+  if coalesce(created_result->>'status','')<>'pending' then
+    raise exception 'Создание договора с маршрутом из 11 провинций не дало pending: %', created_result;
+  end if;
+  created_id:=(created_result->>'id')::bigint;
+  select cardinality(route_province_ids) into created_route_len
+  from fauxlore.trade_agreements where id=created_id;
+  if created_route_len<>cardinality(ids) then
+    raise exception 'Создан договор с длиной маршрута %, ожидалось %', created_route_len, cardinality(ids);
+  end if;
+
+  select count(*) into notice_count_after
+  from fauxlore.notifications n
+  where n.kind='trade_offer' and n.title='Предложен торговый договор'
+    and exists(select 1 from fauxlore.account_states recv
+      where recv.account_id=n.account_id and recv.layer='states' and recv.state_id=destination_state);
+  if notice_count_after<=notice_count_before then
+    raise exception 'Получатель государства % не получил уведомление о договоре', destination_state;
+  end if;
+  update fauxlore.map_adjacency set neighbors=saved_neighbors where singleton;
 
   raise notice 'Trade route limit checks passed (state %, land %, sea %)', salt_state, expected_land, expected_sea;
 end $check$;

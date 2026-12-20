@@ -26,6 +26,10 @@ declare
   keep_value numeric;
   before_available numeric;
   after_available numeric;
+  before_surplus numeric;
+  after_surplus numeric;
+  old_zone_imports numeric;
+  old_contract_imports numeric;
   old_imports numeric;
   expected_available numeric;
 begin
@@ -61,7 +65,10 @@ begin
     raise exception 'Неверная сумма модификаторов: % <> % + %',full_count,base_count,resource_count;
   end if;
 
-  -- Фактический ввоз прошлого расчётного хода входит и в баланс, и в доступность.
+  -- Фактический ввоз прошлого расчётного хода входит в баланс и в стартовый
+  -- излишек исполнения договоров; фактический ввоз из торговой зоны входит
+  -- ещё и в прогноз доступности. Ожидаемый ввоз по действующим договорам
+  -- берётся из самих договоров, а не из журнала прошлого хода.
   select r.* into latest
   from fauxlore.trade_state_resource_turns r
   where r.state_id=1 and r.resource_name='Зерно'
@@ -72,31 +79,42 @@ begin
   old_net:=coalesce(latest.contract_import,0)+coalesce(latest.zone_import,0)
     -coalesce(latest.contract_export,0)-coalesce(latest.zone_export,0);
   old_imports:=coalesce(latest.contract_import,0)+coalesce(latest.zone_import,0);
+  old_zone_imports:=coalesce(latest.zone_import,0);
+  old_contract_imports:=coalesce(latest.contract_import,0);
   select coalesce((select keep_percent from fauxlore.state_resource_trade_policies
     where state_id=1 and resource_name='Зерно'),100) into keep_value;
   select b.amount into before_amount from fauxlore.state_resource_balances(1) b where b.resource_name='Зерно';
   select f.available into before_available from fauxlore.state_resource_forecast(1) f where f.resource_name='Зерно';
+  select f.settlement_surplus into before_surplus from fauxlore.state_resource_forecast(1) f where f.resource_name='Зерно';
   trade_year:=journal_turn.year+1000;
   insert into fauxlore.trade_state_resource_turns
     (year,turn,state_id,resource_name,production,consumption,contract_import,contract_export,
      zone_import,zone_export,base_price,dynamic_price,internal_quantity,turnover,duty_income)
-  values(trade_year,1,1,'Зерно',0,0,100000,0,0,0,latest.base_price,latest.dynamic_price,0,0,0)
+  values(trade_year,1,1,'Зерно',0,0,old_contract_imports+100000,latest.contract_export,old_zone_imports+100000,latest.zone_export,
+    latest.base_price,latest.dynamic_price,0,0,0)
   on conflict do nothing;
   select b.amount into after_amount from fauxlore.state_resource_balances(1) b where b.resource_name='Зерно';
-  if after_amount<>before_amount+100000-old_net then
+  if after_amount<>before_amount+200000 then
     raise exception 'Баланс не учитывает фактический ввоз: % -> % (старый поток %)',before_amount,after_amount,old_net;
   end if;
   select f.available into after_available from fauxlore.state_resource_forecast(1) f where f.resource_name='Зерно';
   if before_available>0 then
-    expected_available:=before_available+(100000-old_imports)*keep_value/100;
+    expected_available:=before_available+100000*keep_value/100;
     if after_available<>expected_available then
-      raise exception 'Доступность не учитывает фактический ввоз: % -> % (ожидалось %)',
+      raise exception 'Доступность не учитывает фактический ввоз из зоны: % -> % (ожидалось %)',
         before_available,after_available,expected_available;
     end if;
+  end if;
+  select f.settlement_surplus into after_surplus from fauxlore.state_resource_forecast(1) f where f.resource_name='Зерно';
+  if before_surplus>0 and after_surplus<>before_surplus+200000 then
+    raise exception 'Стартовый излишек договоров не учитывает фактический ввоз: % -> %',
+      before_surplus,after_surplus;
   end if;
   delete from fauxlore.trade_state_resource_turns where year=trade_year and state_id=1;
   select b.amount into after_amount from fauxlore.state_resource_balances(1) b where b.resource_name='Зерно';
   if after_amount<>before_amount then raise exception 'Удаление пробного потока не восстановило баланс'; end if;
+  select f.available into after_available from fauxlore.state_resource_forecast(1) f where f.resource_name='Зерно';
+  if after_available<>before_available then raise exception 'Удаление пробного потока не восстановило доступность'; end if;
 
   -- Государство без журнала не имеет торговых потоков, но его текущие
   -- ресурсные статусы и модификаторы считаются по собственному производству.

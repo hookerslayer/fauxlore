@@ -1,4 +1,4 @@
-import {militaryApi,militaryOrderApi,militarySplitApi,militaryTransportApi,militiaApi,garrisonApi} from './supabase-api.js?v=wall-cat-costume-20261202';
+import {militaryApi,militaryOrderApi,militarySplitApi,militaryTransportApi,militiaApi,garrisonApi,cityMercenariesApi} from './supabase-api.js?v=trade-import-20261219';
 import {makeSortable,filterRows} from './table-tools.js?v=conquest-20261110f';
 import {renderGarrisonPanel} from './garrison-ui.js?v=conquest-20261110fb';
 
@@ -19,6 +19,45 @@ async function run(host,action,stateId,payload,notify,refresh){
   catch(error){notify?.(error.message);buttons.forEach(button=>button.disabled=false);return null;}
 }
 
+async function runCityMercenary(host,action,stateId,payload,notify,refresh){
+  const buttons=[...host.querySelectorAll('button')];
+  const previous=buttons.map(button=>[button,button.disabled]);
+  buttons.forEach(button=>button.disabled=true);
+  try{
+    const result=await cityMercenariesApi(action,stateId,payload);
+    window.dispatchEvent(new Event('state:resources-changed'));
+    window.dispatchEvent(new Event('map:refresh'));
+    notify?.(action==='hire'?'Городской отряд нанят. Оплата поступила в казну Горожан':'Договор расторгнут, остатки отряда расформированы');
+    await refresh();
+    return result;
+  }catch(error){
+    notify?.(error.message);
+    previous.forEach(([button,disabled])=>{button.disabled=disabled;});
+    return null;
+  }
+}
+
+function cityMercenaryPanel(data,cityData,activeLeaders){
+  if(!cityData)return '<section class="application-panel"><p class="form-message">Не удалось загрузить городских наёмников.</p></section>';
+  const companies=cityData.companies||[];
+  const offered=companies.filter(company=>company.status==='offered');
+  const hired=companies.filter(company=>company.status==='hired');
+  const composition=company=>(company.units||[]).map(unit=>`${escape(unit.name)} × ${fmt(unit.quantity)}`).join(', ')||'—';
+  const loyalty=Number(cityData.loyalty_percent||0).toLocaleString('ru-RU',{maximumFractionDigits:1});
+  const multiplier=Number(cityData.loyalty_multiplier||0).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2});
+  const provinceName=id=>data.provinces.find(province=>Number(province.id)===Number(id))?.name||`№ ${id}`;
+  const offeredRows=offered.map(company=>{
+    const blocked=company.can_hire?'':`<br><span class="hint">${escape(company.blocked_reason||'Наём сейчас недоступен')}</span>`;
+    return `<tr><td><strong>${escape(company.name)}</strong><br><span class="hint">${escape(company.city_name)} · ${escape(company.race_name)} · ${escape(company.religion_name)}${company.city_occupied?' · город оккупирован':''}</span></td><td>${composition(company)}</td><td>${fmt(company.headcount)}</td><td>${fmt(company.hire_price)} G</td><td>${fmt(company.upkeep_price)} G / ход</td><td><button type="button" data-hire-city-mercenary="${company.id}" ${company.can_hire?'':'disabled'}>Нанять</button>${blocked}</td></tr>`;
+  }).join('');
+  const hiredRows=hired.map(company=>{
+    const leaderOptions=activeLeaders.filter(leader=>leader.domain===company.domain).map(leader=>`<option value="${leader.id}" ${Number(company.leader_id)===Number(leader.id)?'selected':''}>${escape(leader.name)}</option>`).join('');
+    return `<tr><td><strong>${escape(company.name)}</strong><br><span class="hint">${escape(company.city_name)} · ${escape(company.domain==='naval'?'флотилия':'сухопутный отряд')}${company.city_occupied?' · город оккупирован':''}</span></td><td>${composition(company)}</td><td>${fmt(company.headcount)}</td><td>${fmt(company.upkeep_price)} G / ход</td><td><select data-assign-city-leader="${company.formation_id}"><option value="">Без полководца</option>${leaderOptions}</select></td><td><button type="button" data-dismiss-city-mercenary="${company.id}">Расторгнуть договор</button></td></tr>`;
+  }).join('');
+  const legacyRows=(data.mercenaries||[]).map(group=>`<tr><td>${escape(provinceName(group.city_province_id))}</td><td>${escape(group.name)}</td><td>${escape(group.leader_name||'—')}</td><td>${(group.composition||[]).map(item=>`${escape(data.catalog.find(unit=>Number(unit.id)===Number(item.unit_id))?.name||item.unit_id)} × ${fmt(item.quantity)}`).join(', ')}</td><td>${fmt(group.hire_price??group.price)} G</td><td>${fmt(group.upkeep_price??group.price)} G</td><td>${group.hired_by?'Наняты':`<button type="button" data-hire-mercenary="${group.id}">Нанять</button>`}</td></tr>`).join('');
+  return `<section class="application-panel stack"><h4>Городские наёмники Горожан</h4><p class="hint">Горожане сами формируют и содержат свободные отряды в городах. Нанять их может только законный владелец неоккупированного города; полководца можно назначить после найма. Наём и содержание оплачиваются из казны Короны и поступают в казну Горожан, рекруты государства не расходуются.</p><div class="state-dashboard-card"><p>Лояльность Горожан: <strong>${loyalty}%</strong> · множитель цены <strong>× ${multiplier}</strong></p><p>Потолок содержания: <strong>${fmt(cityData.capacity_limit)} G / ход</strong> · занято по себестоимости: <strong>${fmt(cityData.exposure)} G</strong> · свободно: <strong>${fmt(cityData.remaining_finance)} G</strong></p><p>Численность: <strong>${fmt(cityData.headcount)}</strong> из лимита рекрутов <strong>${fmt(cityData.recruit_limit)}</strong> · свободно: <strong>${fmt(cityData.remaining_headcount)}</strong></p><p class="hint">Обычный доход Горожан: ${fmt(cityData.ordinary_income)} G · обычные расходы: ${fmt(cityData.ordinary_expense)} G · свободный доход: ${fmt(cityData.free_income)} G. На содержание отрядов направляется половина свободного дохода; оплата нанимателей в этот расчёт не входит. Бюджет обновлён на ходе ${fmt(cityData.budget_refreshed_year)}/${fmt(cityData.budget_refreshed_turn)}.</p></div></section><section class="application-panel"><h4>Свободные городские отряды</h4><div class="table-scroll"><table class="state-data-table"><thead><tr><th>Город и отряд</th><th>Состав</th><th>Численность</th><th>Наём</th><th>Содержание</th><th></th></tr></thead><tbody>${offeredRows||'<tr><td colspan="6">Свободных отрядов сейчас нет. Новые появятся на смене хода, если у Горожан достаточно бюджета и казны.</td></tr>'}</tbody></table></div></section><section class="application-panel"><h4>Нанятые городские отряды</h4><div class="table-scroll"><table class="state-data-table"><thead><tr><th>Отряд</th><th>Состав</th><th>Численность</th><th>Содержание</th><th>Полководец</th><th></th></tr></thead><tbody>${hiredRows||'<tr><td colspan="6">Нанятых городских отрядов нет.</td></tr>'}</tbody></table></div></section><section class="application-panel"><h4>Особые наёмные группы</h4><div class="table-scroll"><table class="state-data-table"><thead><tr><th>Город</th><th>Группа</th><th>Лидер</th><th>Состав</th><th>Найм</th><th>Цена за ход</th><th></th></tr></thead><tbody>${legacyRows||'<tr><td colspan="7">Особых групп нет.</td></tr>'}</tbody></table></div></section>`;
+}
+
 export async function renderMilitaryPanel(host,{stateId,notify,onMapChange}={}){
   if(!host)return;
   const alreadyRendered=Boolean(host.querySelector('.state-menu'));
@@ -26,7 +65,8 @@ export async function renderMilitaryPanel(host,{stateId,notify,onMapChange}={}){
   if(!alreadyRendered)host.innerHTML='<p class="hint">Загружаю военное дело…</p>';
   try{
     const withMilitia=activeMilitaryTab==='Ополчение';
-    const [data,militia,garrisons]=await Promise.all([militaryApi('snapshot',stateId),withMilitia?militiaApi('snapshot',stateId):Promise.resolve({call:null,preview:{total:0},turn:0}),garrisonApi('snapshot',stateId)]);
+    const withCityMercenaries=activeMilitaryTab==='Наёмники';
+    const [data,militia,garrisons,cityMercenaries]=await Promise.all([militaryApi('snapshot',stateId),withMilitia?militiaApi('snapshot',stateId):Promise.resolve({call:null,preview:{total:0},turn:0}),garrisonApi('snapshot',stateId),withCityMercenaries?cityMercenariesApi('snapshot',stateId):Promise.resolve(null)]);
     if(!host.isConnected)return;
     const refresh=()=>renderMilitaryPanel(host,{stateId,notify,onMapChange});
     const tabs=['Обзор','Армии и флот','Гарнизоны','Ополчение','Наёмники','Полководцы','Каталог'];
@@ -54,7 +94,7 @@ export async function renderMilitaryPanel(host,{stateId,notify,onMapChange}={}){
     const generals=leaders.filter(l=>l.domain==='land').length,admirals=leaders.filter(l=>l.domain==='naval').length;
     const upkeepBreakdown=data.upkeep_breakdown||{};
     const armyUpkeep=Number(upkeepBreakdown.army||0),fleetUpkeep=Number(upkeepBreakdown.fleet||0);
-    const militiaUpkeep=Number(upkeepBreakdown.militia||0),mercenaryUpkeep=Number(upkeepBreakdown.mercenaries||0);
+    const militiaUpkeep=Number(upkeepBreakdown.militia||0),mercenaryUpkeep=Number(upkeepBreakdown.mercenaries||0)+Number(upkeepBreakdown.city_mercenary_readiness||0);
     const upkeep=Number(upkeepBreakdown.total||0);
     const catalogTable=domain=>`<section class="application-panel"><h4>${domains[domain]}</h4><div class="table-scroll"><table class="state-data-table"><thead><tr><th>Юнит</th><th>Категория</th><th>Рекруты</th><th>Цена</th><th>Содержание</th><th>Условие</th></tr></thead><tbody>${data.catalog.filter(u=>u.domain===domain).map(u=>`<tr><td>${escape(u.name)}</td><td>${escape(u.category)}</td><td>${fmt(u.recruit_cost)}</td><td>${fmt(u.hire_price)}</td><td>${fmt(u.upkeep_price)}</td><td>${u.prerequisite==='saltpeter'?'Избыток селитры':'—'}</td></tr>`).join('')}</tbody></table></div></section>`;
     const locationOptions=domain=>placesFor(domain).map(p=>`<option value="${p.id}">${escape(p.name)}${p.port?' · порт':''}</option>`).join('');
@@ -74,7 +114,7 @@ export async function renderMilitaryPanel(host,{stateId,notify,onMapChange}={}){
       const separator=formationIndex?'<tr class="military-formation-gap"><td colspan="7"></td></tr>':'';
       const fleet=data.formations.find(item=>Number(item.id)===Number(f.transported_by));
       const location=fleet?`На борту «${escape(fleet.name)}»`:escape(provinceName(f.province_id));
-      return separator+heading+units.map((unit,index)=>`<tr>${index===0?`<td rowspan="${units.length}">${location}</td><td rowspan="${units.length}">${f.kind==='regular'?`<select data-assign-leader="${f.id}"><option value="">Без полководца</option>${leaderOptions}</select>`:'—'}</td>`:''}<td>${unit?escape(unit.name):'—'}</td><td>${unit?escape(domains[data.catalog.find(c=>Number(c.id)===Number(unit.unit_id))?.domain]||'Часть'):'—'}</td><td>${unit?fmt(unit.quantity):'—'}</td><td>${unit?fmt(unit.unit_upkeep):'—'}${unit?' G':''}</td><td>${unit?fmt(f.kind==='mercenary'&&index===0?Number(data.mercenaries.find(g=>Number(g.id)===Number(f.mercenary_group_id))?.upkeep_price??0):Number(unit.total_upkeep||0)):'—'}${unit?' G':''}</td></tr>`).join('');
+      return separator+heading+units.map((unit,index)=>`<tr>${index===0?`<td rowspan="${units.length}">${location}</td><td rowspan="${units.length}">${(f.kind==='regular'||f.city_company_id)?`<select data-assign-leader="${f.id}"><option value="">Без полководца</option>${leaderOptions}</select>`:'—'}</td>`:''}<td>${unit?escape(unit.name):'—'}</td><td>${unit?escape(domains[data.catalog.find(c=>Number(c.id)===Number(unit.unit_id))?.domain]||'Часть'):'—'}</td><td>${unit?fmt(unit.quantity):'—'}</td><td>${unit?fmt(unit.unit_upkeep):'—'}${unit?' G':''}</td><td>${unit?fmt(f.kind==='mercenary'&&index===0?Number(f.city_upkeep_price??data.mercenaries.find(g=>Number(g.id)===Number(f.mercenary_group_id))?.upkeep_price??0):Number(unit.total_upkeep||0)):'—'}${unit?' G':''}</td></tr>`).join('');
     }).join('');
     const formationDialogs=regular.map(f=>{
       const fleet=data.formations.find(item=>Number(item.id)===Number(f.transported_by));
@@ -93,7 +133,7 @@ export async function renderMilitaryPanel(host,{stateId,notify,onMapChange}={}){
       'Армии и флот':formationTable,
       'Гарнизоны':`<div data-garrison-panel></div>`,
       'Ополчение':`<div data-militia-panel></div>`,
-      'Наёмники':`<section class="application-panel"><h4>Доступные группы</h4><div class="table-scroll"><table class="state-data-table"><thead><tr><th>Город</th><th>Группа</th><th>Лидер и навыки</th><th>Состав</th><th>Найм</th><th>Цена за ход</th><th></th></tr></thead><tbody>${data.mercenaries.map(g=>`<tr><td>${escape(provinceName(g.city_province_id))}</td><td>${escape(g.name)}</td><td>${escape(g.leader_name)} · ${escape(JSON.stringify(g.leader_skills||{}))}</td><td>${(g.composition||[]).map(item=>`${escape(data.catalog.find(u=>Number(u.id)===Number(item.unit_id))?.name||item.unit_id)} × ${fmt(item.quantity)}`).join(', ')}</td><td>${fmt(g.hire_price??g.price)} G</td><td>${fmt(g.upkeep_price??g.price)} G</td><td>${g.hired_by?'Наняты':`<button data-hire-mercenary="${g.id}">Нанять</button>`}</td></tr>`).join('')}</tbody></table></div></section>`,
+      'Наёмники':cityMercenaryPanel(data,cityMercenaries,activeLeaders),
       'Полководцы':`<section class="application-panel"><h4>Генералы и адмиралы</h4>${data.leaders.map(l=>`<p><strong>${escape(l.name)}</strong> · ${l.domain==='naval'?'Адмирал':'Генерал'} · ${escape(l.estate)} · Ур. ${l.level} · ${escape(Object.entries(l.skills||{}).map(([k,v])=>`${k} ${v}`).join(', '))}</p>`).join('')||'<p class="hint">Полководцев пока нет.</p>'}</section><section class="application-panel"><h4>Нанять полководца</h4><p class="hint">Цена: ${fmt(data.leader_hire_cost)} G, ${fmt(data.leader_prestige_cost??10)} ОП и 5% соответствующей традиции. Сервер бросает кубики и записывает результат.</p><form data-hire-leader class="stack"><label class="field"><span>Имя</span><input name="name" required maxlength="100"></label><label class="field"><span>Роль</span><select name="domain"><option value="land">Генерал</option><option value="naval">Адмирал</option></select></label><label class="field"><span>Сословие</span><select name="estate">${['Знать','Духовенство','Горожане','Крестьяне'].map(x=>`<option>${x}</option>`).join('')}</select></label><button type="submit">Нанять полководца</button></form></section>`,
       'Каталог':Object.keys(domains).map(catalogTable).join(''),
     };
@@ -186,6 +226,21 @@ export async function renderMilitaryPanel(host,{stateId,notify,onMapChange}={}){
       host.querySelectorAll('[data-allocate-leader]').forEach(form=>form.onsubmit=event=>{event.preventDefault();const allocation=Object.fromEntries([...new FormData(form)].map(([name,value])=>[name,Number(value)]));void run(host,'allocate_leader',stateId,{leader_id:Number(form.dataset.allocateLeader),allocation},notify,refresh);});
     }
     host.querySelectorAll('[data-military-tab]').forEach(button=>button.onclick=()=>{if(button.dataset.militaryTab===activeMilitaryTab)return;activeMilitaryTab=button.dataset.militaryTab;const content=host.querySelector('.state-menu > .stack');if(content)content.innerHTML='<p class="hint" role="status">Загружаю раздел…</p>';host.querySelectorAll('[data-military-tab]').forEach(tab=>{const active=tab===button;tab.classList.toggle('active',active);if(active)tab.setAttribute('aria-current','page');else tab.removeAttribute('aria-current');});void refresh();});
+    if(activeMilitaryTab==='Наёмники'&&cityMercenaries){
+      host.querySelectorAll('[data-hire-city-mercenary]').forEach(button=>button.onclick=()=>{
+        const company=(cityMercenaries.companies||[]).find(item=>Number(item.id)===Number(button.dataset.hireCityMercenary));
+        if(!company)return;
+        if(!window.confirm(`Нанять городской отряд «${company.name}»? Наём — ${fmt(company.hire_price)} G, содержание — ${fmt(company.upkeep_price)} G в ход.`))return;
+        void runCityMercenary(host,'hire',stateId,{company_id:Number(company.id)},notify,refresh);
+      });
+      host.querySelectorAll('[data-dismiss-city-mercenary]').forEach(button=>button.onclick=()=>{
+        if(!window.confirm('Расторгнуть договор городского отряда? Плата за наём не возвращается, остатки отряда расформировываются.'))return;
+        void runCityMercenary(host,'dismiss',stateId,{company_id:Number(button.dataset.dismissCityMercenary)},notify,refresh);
+      });
+      host.querySelectorAll('[data-assign-city-leader]').forEach(select=>{
+        select.onchange=()=>void run(host,'assign_leader',stateId,{formation_id:Number(select.dataset.assignCityLeader),leader_id:select.value||null},notify,refresh);
+      });
+    }
     host.querySelectorAll('[data-hire-mercenary]').forEach(button=>button.onclick=()=>void run(host,'hire_mercenary',stateId,{group_id:Number(button.dataset.hireMercenary)},notify,refresh));
     host.querySelector('[data-hire-leader]')?.addEventListener('submit',event=>{event.preventDefault();void run(host,'hire_leader',stateId,Object.fromEntries(new FormData(event.currentTarget)),notify,refresh);});
     if(openFormationId){

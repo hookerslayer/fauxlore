@@ -27,7 +27,7 @@ async function client() {
   if (!clientPromise) clientPromise = (async () => {
     const config = window.FAUXLORE_CONFIG;
     if (config?.backend === 'vps-postgrest') {
-      const {createPostgrestClient} = await import('./vps-postgrest-client.js?v=conquest-20261110f');
+      const {createPostgrestClient} = await import('./vps-postgrest-client.js?v=trade-import-20261219');
       return createPostgrestClient();
     }
     if (config?.backend === 'vps-preview') {
@@ -113,6 +113,19 @@ export async function militaryApi(action, stateId, payload = {}) {
   const {data, error} = await db.rpc('military_api', {action, target_state: stateId || null, payload});
   if (error) {
     const failure = new Error(error.message || 'Не удалось выполнить военное действие');
+    failure.code = error.code;
+    throw failure;
+  }
+  return data;
+}
+
+export async function cityMercenariesApi(action, stateId, payload = {}) {
+  const db = await client();
+  const {data, error} = await db.rpc('military_city_mercenaries_api', {
+    action, target_state: stateId || null, payload,
+  });
+  if (error) {
+    const failure = new Error(error.message || 'Не удалось выполнить действие с городскими наёмниками');
     failure.code = error.code;
     throw failure;
   }

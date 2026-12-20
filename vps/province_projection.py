@@ -11,37 +11,96 @@ from psycopg.types.json import Jsonb
 PROJECTION_SLOTS = threading.BoundedSemaphore(1)
 WORKER = '/opt/fauxlore-projection/vps/province_worker.mjs'
 MAX_SNAPSHOT_BYTES = 12_000_000
-_SOURCE_CACHE = {'key': None, 'value': None, 'at': 0.0}
 _SOURCE_LOCK = threading.Lock()
-_SOURCE_TTL = 120.0
 _INDICATOR_CACHE = {}
-_INDICATOR_TTL = 120.0
+_INDICATOR_TTL = 600.0
 _INDICATOR_LIMIT = 64
 _FINANCE_CACHE = {}
-_FINANCE_TTL = 120.0
+_FINANCE_TTL = 600.0
 _FINANCE_LIMIT = 64
+_FINANCE_FORECAST_CACHE = {}
+_FINANCE_FORECAST_TTL = 600.0
+_FINANCE_FORECAST_LIMIT = 64
 _TRADE_CACHE = {}
-_TRADE_TTL = 120.0
+_TRADE_TTL = 600.0
 _TRADE_LIMIT = 64
-TRADE_DETAIL_SUFFIXES = ('trade-overview', 'trade-duty', 'estate-tax-rates',
-                         'resource-forecast', 'tax-forecast')
-
-
-def cached_trade_details(connection, prefix, state_id, rev_key):
-    """Cache the trade and finance detail routes per state and revision."""
-    key = (state_id, prefix, rev_key)
+_PROVINCE_ECONOMY_CACHE = {}
+_PROVINCE_ECONOMY_TTL = 600.0
+_PROVINCE_ECONOMY_LIMIT = 64
+_POLITICS_CACHE = {}
+_POLITICS_TTL = 600.0
+_POLITICS_LIMIT = 64
+def cached_trade_summary(connection, state_id, rev_key):
+    """Cache the SQL trade forecast summary per state and data revision."""
+    key = (state_id, rev_key)
     now = time.monotonic()
     with _SOURCE_LOCK:
         entry = _TRADE_CACHE.get(key)
         if entry is not None and now - entry[0] < _TRADE_TTL:
             return entry[1]
-    values = {suffix: _read(connection, f'{prefix}/states/{state_id}/{suffix}')
-              for suffix in TRADE_DETAIL_SUFFIXES}
+    connection.execute('RESET ROLE')
+    value = connection.execute(
+        'SELECT public.state_trade_forecast_summary_api(%s)', (state_id,)).fetchone()[0]
+    connection.execute('SET LOCAL ROLE authenticated')
     with _SOURCE_LOCK:
-        _TRADE_CACHE[key] = (now, values)
+        _TRADE_CACHE[key] = (now, value)
         if len(_TRADE_CACHE) > _TRADE_LIMIT:
             _TRADE_CACHE.pop(next(iter(_TRADE_CACHE)))
-    return values
+    return value
+
+
+def cached_tax_forecast(connection, prefix, state_id, rev_key):
+    """Cache the tax forecast route required only by the finance view."""
+    key = (state_id, prefix, rev_key)
+    now = time.monotonic()
+    with _SOURCE_LOCK:
+        entry = _TRADE_CACHE.get(('tax', key))
+        if entry is not None and now - entry[0] < _TRADE_TTL:
+            return entry[1]
+    value = _read(connection, f'{prefix}/states/{state_id}/tax-forecast')
+    with _SOURCE_LOCK:
+        _TRADE_CACHE[('tax', key)] = (now, value)
+        if len(_TRADE_CACHE) > _TRADE_LIMIT:
+            _TRADE_CACHE.pop(next(iter(_TRADE_CACHE)))
+    return value
+
+
+def cached_province_economy(connection, state_id, rev_key):
+    """Cache the SQL province preview batch per state and data revision."""
+    key = (state_id, rev_key)
+    now = time.monotonic()
+    with _SOURCE_LOCK:
+        entry = _PROVINCE_ECONOMY_CACHE.get(key)
+        if entry is not None and now - entry[0] < _PROVINCE_ECONOMY_TTL:
+            return entry[1]
+    connection.execute('RESET ROLE')
+    value = connection.execute(
+        'SELECT public.state_province_economy_api(%s)', (state_id,)).fetchone()[0]
+    connection.execute('SET LOCAL ROLE authenticated')
+    with _SOURCE_LOCK:
+        _PROVINCE_ECONOMY_CACHE[key] = (now, value)
+        if len(_PROVINCE_ECONOMY_CACHE) > _PROVINCE_ECONOMY_LIMIT:
+            _PROVINCE_ECONOMY_CACHE.pop(next(iter(_PROVINCE_ECONOMY_CACHE)))
+    return value
+
+
+def cached_politics_projection(connection, state_id, rev_key):
+    """Cache the SQL politics breakdown per state and data revision."""
+    key = (state_id, rev_key)
+    now = time.monotonic()
+    with _SOURCE_LOCK:
+        entry = _POLITICS_CACHE.get(key)
+        if entry is not None and now - entry[0] < _POLITICS_TTL:
+            return entry[1]
+    connection.execute('RESET ROLE')
+    value = connection.execute(
+        'SELECT public.state_politics_projection_api(%s)', (state_id,)).fetchone()[0]
+    connection.execute('SET LOCAL ROLE authenticated')
+    with _SOURCE_LOCK:
+        _POLITICS_CACHE[key] = (now, value)
+        if len(_POLITICS_CACHE) > _POLITICS_LIMIT:
+            _POLITICS_CACHE.pop(next(iter(_POLITICS_CACHE)))
+    return value
 
 
 def cached_finance_inputs(connection, state_id, prefix, rev_key):
@@ -61,25 +120,26 @@ def cached_finance_inputs(connection, state_id, prefix, rev_key):
     return value
 
 
-def cached_projection_source(connection, rev_key):
-    """Return the map source for the current revision, computed once per revision."""
+def cached_finance_forecast(connection, state_id, prefix, rev_key,
+                            tax_buckets, trade_summary, military, permanent_modifiers):
+    """Cache the finance forecast per state and data revision for a short TTL."""
+    key = (state_id, prefix, rev_key)
     now = time.monotonic()
     with _SOURCE_LOCK:
-        if (_SOURCE_CACHE['value'] is not None and _SOURCE_CACHE['key'] == rev_key
-                and now - _SOURCE_CACHE['at'] < _SOURCE_TTL):
-            return _SOURCE_CACHE['value'], True
+        entry = _FINANCE_FORECAST_CACHE.get(key)
+        if entry is not None and now - entry[0] < _FINANCE_FORECAST_TTL:
+            return entry[1]
+    params = [state_id] + [Jsonb(value) if value is not None else None
+                           for value in (tax_buckets, trade_summary, military, permanent_modifiers)]
     connection.execute('RESET ROLE')
-    source = connection.execute('SELECT public.projection_source_api()').fetchone()[0]
-    slots = connection.execute('SELECT public.fauxlore_resource_slots()').fetchone()[0] or {}
-    for province in source.get('provinces', []) if isinstance(source, dict) else []:
-        if isinstance(province, dict):
-            province['slots'] = slots.get(str(province.get('id'))) or []
+    value = connection.execute(
+        'SELECT public.state_finance_forecast_prepared_api(%s,%s,%s,%s,%s)', params).fetchone()[0]
     connection.execute('SET LOCAL ROLE authenticated')
     with _SOURCE_LOCK:
-        _SOURCE_CACHE['key'] = rev_key
-        _SOURCE_CACHE['value'] = source
-        _SOURCE_CACHE['at'] = now
-    return source, False
+        _FINANCE_FORECAST_CACHE[key] = (now, value)
+        if len(_FINANCE_FORECAST_CACHE) > _FINANCE_FORECAST_LIMIT:
+            _FINANCE_FORECAST_CACHE.pop(next(iter(_FINANCE_FORECAST_CACHE)))
+    return value
 
 
 def cached_indicators(connection, path, state_id, rev_key):
@@ -125,7 +185,6 @@ def build_province_snapshot(connection, province_id: int):
     """Called only after the server has bound a verified session and DB role."""
     map_data = _read(connection, 'map')
     snapshot = {'province_id': province_id, 'routes': {'map': map_data}, 'local_events': []}
-    _attach_resource_slots(snapshot['routes'])
     province = next((p for p in map_data.get('provinces', []) if p.get('id') == province_id), None)
     if not province or province.get('kind') != 'land':
         return snapshot
@@ -137,31 +196,14 @@ def build_province_snapshot(connection, province_id: int):
     if rates is None:
         return snapshot
 
-    snapshot['local_events'] = connection.execute(
-        'SELECT public.local_events_api(%s, %s)',
-        ('projection', Jsonb({'province_id': province_id})),
-    ).fetchone()[0]
-    # The original calculator treats this context as optional; a savepoint keeps
-    # an unavailable optional route from aborting the main read-only transaction.
-    try:
-        with connection.transaction():
-            identity = _read(connection, 'auth/me')
-            role = (identity.get('user') or {}).get('role')
-            prefix = 'admin' if role == 'admin' else 'my'
-            states_path = 'admin/states' if role == 'admin' else 'my/states'
-            states = _read(connection, states_path)
-            snapshot['routes']['auth/me'] = {'user': {'role': role}}
-            snapshot['routes'][states_path] = states
-            controlled_name = occupation if occupied else owner.get('name')
-            state = next((item for item in states if item.get('name') == controlled_name), None)
-            if state is not None:
-                state_id = state.get('id')
-                if type(state_id) is not int or not 1 <= state_id < 16777216:
-                    raise ValueError('Invalid state in database response')
-                path = f'{prefix}/states/{state_id}/indicators'
-                snapshot['routes'][path] = _read(connection, path)
-    except psycopg.Error:
-        pass
+    controlled_name = occupation if occupied else owner.get('name')
+    controller = next((category for category in map_data.get('categories', [])
+                       if category.get('layer') == 'states'
+                       and str(category.get('name', '')).casefold() == str(controlled_name or '').casefold()), None)
+    if controller and isinstance(controller.get('id'), int):
+        rev_key = (str(map_data.get('data_revision', '')), str(map_data.get('live_revision', '')))
+        snapshot['routes']['projection/province-economy'] = cached_province_economy(
+            connection, controller['id'], rev_key)
     return snapshot
 
 
@@ -175,42 +217,71 @@ def build_state_snapshot(connection, state_id: int, view: str):
     states = _read(connection, states_path)
     timings['auth_and_states_ms'] = round((time.perf_counter() - phase_started) * 1000)
     routes = {'auth/me': identity, states_path: states}
-    if view not in ('trade', 'finance'):
-        routes['map'] = _read(connection, 'map')
-        _attach_resource_slots(routes)
     # The worker independently checks membership before looking at private data.
     revision = connection.execute('select fauxlore.map_revision()').fetchone()[0] or {}
     rev_key = (str(revision.get('data_revision')), str(revision.get('live_revision')))
+    if view not in ('trade', 'finance'):
+        # State projections need only revisions; the full map is used only for a single province.
+        routes['map'] = {'data_revision': revision.get('data_revision'),
+                         'live_revision': revision.get('live_revision')}
     if any(item.get('id') == state_id for item in states):
-        phase_started = time.perf_counter()
         path = f'{prefix}/states/{state_id}/indicators'
-        routes[path] = cached_indicators(connection, path, state_id, rev_key)
-        timings['indicators_ms'] = round((time.perf_counter() - phase_started) * 1000)
+        if view == 'finance':
+            phase_started = time.perf_counter()
+            routes[path] = cached_indicators(connection, path, state_id, rev_key)
+            timings['indicators_ms'] = round((time.perf_counter() - phase_started) * 1000)
         if view == 'politics':
             path = f'{prefix}/states/{state_id}/politics'
             routes[path] = connection.execute('SELECT fauxlore_vps_preview.politics_snapshot(%s)',
                                               (state_id,)).fetchone()[0]
+            politics_projection = cached_politics_projection(connection, state_id, rev_key)
+            indicator_path = f'{prefix}/states/{state_id}/indicators'
+            indicators = politics_projection.get('indicators')
+            if indicators is None:
+                indicators = cached_indicators(connection, indicator_path, state_id, rev_key)
+            routes[indicator_path] = indicators
+            with _SOURCE_LOCK:
+                _INDICATOR_CACHE[(state_id, indicator_path, rev_key)] = (time.monotonic(), indicators)
+                if len(_INDICATOR_CACHE) > _INDICATOR_LIMIT:
+                    _INDICATOR_CACHE.pop(next(iter(_INDICATOR_CACHE)))
+            routes['projection/politics'] = {
+                key: value for key, value in politics_projection.items() if key != 'indicators'}
+        if view == 'provinces':
+            routes['projection/province-economy'] = cached_province_economy(
+                connection, state_id, rev_key)
         if view in ('trade', 'finance'):
             phase_started = time.perf_counter()
-            details = cached_trade_details(connection, prefix, state_id, rev_key)
-            for suffix, value in details.items():
-                routes[f'{prefix}/states/{state_id}/{suffix}'] = value
+            summary = cached_trade_summary(connection, state_id, rev_key)
+            routes['projection/trade-summary'] = summary
+            details = {'trade-overview': {'trade_forecast': summary}}
+            if view == 'finance':
+                tax_route = cached_tax_forecast(connection, prefix, state_id, rev_key)
+                routes[f'{prefix}/states/{state_id}/tax-forecast'] = tax_route
+                details['tax-forecast'] = tax_route
             timings['trade_details_ms'] = round((time.perf_counter() - phase_started) * 1000)
             phase_started = time.perf_counter()
-            source, source_cached = cached_projection_source(connection, rev_key)
-            timings['projection_source_ms'] = round((time.perf_counter() - phase_started) * 1000)
-            if source_cached:
-                timings['projection_source_cached'] = 1
+            # Handler trade/finance needs only revisions; the full private map
+            # is no longer used after moving calculations to SQL.
+            source = {'data_revision': revision.get('data_revision'),
+                      'live_revision': revision.get('live_revision')}
+            timings['revision_ms'] = round((time.perf_counter() - phase_started) * 1000)
             finance_inputs = None
             if view == 'finance':
                 phase_started = time.perf_counter()
                 finance_inputs = cached_finance_inputs(connection, state_id, prefix, rev_key)
                 timings['finance_inputs_ms'] = round((time.perf_counter() - phase_started) * 1000)
-                routes[f'{prefix}/states/{state_id}/tax-rates'] = finance_inputs['tax_rates']
-                routes['my/trade-agreements'] = finance_inputs['agreements']
-            else:
-                # The trade forecast needs the active agreement terms.
-                routes['my/trade-agreements'] = _read(connection, 'my/trade-agreements')
+                phase_started = time.perf_counter()
+                tax_route = details.get('tax-forecast') or {}
+                trade_overview = details.get('trade-overview') or {}
+                indicators = routes.get(f'{prefix}/states/{state_id}/indicators') or {}
+                military_input = (finance_inputs.get('military') or {}).get('upkeep_breakdown')
+                routes[f'{prefix}/states/{state_id}/finance-forecast'] = cached_finance_forecast(
+                    connection, state_id, prefix, rev_key,
+                    tax_route.get('buckets'),
+                    trade_overview.get('trade_forecast'),
+                    military_input,
+                    indicators.get('permanent_modifiers'))
+                timings['finance_forecast_ms'] = round((time.perf_counter() - phase_started) * 1000)
             snapshot = {'state_id': state_id, 'view': view, 'routes': routes,
                         'local_events': [], 'projection_source': source, 'finance_inputs': finance_inputs}
             snapshot['_timings'] = timings

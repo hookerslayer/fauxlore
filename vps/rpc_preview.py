@@ -21,6 +21,9 @@ _ORIGIN = 'https://sixiemeterre.ru'
 PROJECTION_WAIT_SECONDS = 20
 _LOGGER = logging.getLogger(__name__)
 _LOGGER.setLevel(logging.INFO)
+if not _LOGGER.handlers:
+    _LOGGER.addHandler(logging.StreamHandler())
+_LOGGER.propagate = False
 
 
 class StrictPayload(BaseModel):
@@ -232,6 +235,8 @@ def create_rpc_router(*, connection_factory):
         slot_wait_ms = snapshot_ms = worker_ms = 0
         status_code = 500
         view = getattr(payload, 'view', 'province')
+        target_id = getattr(payload, 'state_id', None) or getattr(payload, 'province_id', None)
+        snapshot_timings = {}
         acquired = False
         try:
             phase_started = time.perf_counter()
@@ -268,9 +273,11 @@ def create_rpc_router(*, connection_factory):
             if acquired:
                 PROJECTION_SLOTS.release()
             _LOGGER.info(
-                'projection_timing view=%s slot_wait_ms=%d snapshot_ms=%d worker_ms=%d total_ms=%d status=%d',
-                view, slot_wait_ms, snapshot_ms, worker_ms,
+                'projection_timing view=%s target=%s slot_wait_ms=%d snapshot_ms=%d '
+                'worker_ms=%d total_ms=%d status=%d phases=%s',
+                view, target_id, slot_wait_ms, snapshot_ms, worker_ms,
                 round((time.perf_counter() - started_at) * 1000), status_code,
+                json.dumps(snapshot_timings, sort_keys=True),
             )
 
     @router.post('/api/projection/province')

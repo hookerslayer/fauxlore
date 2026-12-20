@@ -3,8 +3,26 @@ import shutil
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PUBLIC = ('index.html', 'viewer.js', 'viewer.css', 'retro.css', 'retro-shell.css', 'ui.js', 'wall.js', 'wall-editor.js', 'modifier-catalog.js', 'rules.js', 'docs/fauxlore.md', 'military-ui.js', 'garrison-ui.js', 'neutral-forces-ui.js', 'admin-rollback-ui.js', 'state-principles.js', 'map-tools.js', 'table-tools.js',
-          'supabase-api.js', 'vps-preview-client.js', 'vps-client.js', 'vps-postgrest-client.js', 'projection-sync.js', 'view-state.js', 'local-events.js', 'supabase-return.html', 'supabase-return.js', 'app-config.js')
+PUBLIC = (
+    'index.html', 'viewer.js', 'viewer-core.js', 'viewer-gl-ui.js', 'viewer-labels-ui.js',
+    'viewer-overlays-ui.js', 'viewer-draw-ui.js', 'viewer-military-ui.js', 'viewer-input-ui.js',
+    'viewer-data-ui.js', 'viewer.css', 'viewer-base.css', 'viewer-shell.css', 'viewer-sections.css',
+    'retro.css', 'retro-shell.css',
+    'ui.js', 'ui-core.js', 'account-ui.js',
+    'economy-ui.js', 'economy-config-ui.js',
+    'trade-ui.js', 'trade-proposal-ui.js',
+    'diplomacy-ui.js',
+    'army-ui.js', 'army-formations-ui.js', 'army-siege-ui.js', 'army-marker-ui.js',
+    'admin-ui.js', 'admin-map-ui.js', 'admin-modifiers-ui.js', 'admin-users-ui.js',
+    'state-ui.js', 'state-dynasty-ui.js', 'state-panels-ui.js', 'state-modifiers-ui.js',
+    'state-list-ui.js', 'state-province-names-ui.js',
+    'map-ui.js', 'map-actions-ui.js',
+    'wall.js', 'wall-editor.js', 'modifier-catalog.js', 'rules.js', 'docs/fauxlore.md',
+    'military-ui.js', 'garrison-ui.js', 'neutral-forces-ui.js', 'admin-rollback-ui.js',
+    'state-principles.js', 'map-tools.js', 'table-tools.js', 'supabase-api.js',
+    'vps-preview-client.js', 'vps-client.js', 'vps-postgrest-client.js', 'projection-sync.js',
+    'view-state.js', 'local-events.js', 'supabase-return.html', 'supabase-return.js', 'app-config.js',
+)
 
 
 def public_source(name):

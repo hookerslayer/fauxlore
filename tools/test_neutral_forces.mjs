@@ -1,3 +1,4 @@
+import {readUiSource, uiIncludes} from './ui-sources.mjs';
 // Нейтральные силы: серверная функция, клиентский RPC, панель администратора
 // и включение модуля в публичную сборку должны существовать вместе.
 import fs from 'node:fs';
@@ -25,9 +26,9 @@ assert.ok(wrappers.includes('function public.neutral_forces_api'), 'Нет пу�
 const api = read('supabase-api.js');
 assert.ok(api.includes('export async function neutralForcesApi'), 'Нет обёртки neutralForcesApi');
 
-const ui = read('ui.js');
-assert.ok(ui.includes('renderNeutralForces'), 'Панель не подключена к профилю администратора');
-assert.ok(ui.includes('data-master-neutral'), 'Нет секции панели в профиле');
+const ui = readUiSource();
+assert.ok(uiIncludes(ui, 'renderNeutralForces'), 'Панель не подключена к профилю администратора');
+assert.ok(uiIncludes(ui, 'data-master-neutral'), 'Нет секции панели в профиле');
 
 const panel = read('neutral-forces-ui.js');
 assert.ok(panel.includes("'garrison_add'"), 'Панель не заполняет гарнизоны');

@@ -1,3 +1,5 @@
+import {readViewerCss} from './css-sources.mjs';
+import {readUiSource, uiIncludes} from './ui-sources.mjs';
 // Стена как форум: темы в левом меню (по умолчанию «Администратор»), внутри темы
 // свёрнутые посты с названием. Тест держит связку миграции, снимка схемы,
 // клиента, стилей и маршрутизации.
@@ -8,8 +10,8 @@ const read = name => fs.readFileSync(new URL(`../${name}`, import.meta.url), 'ut
 const migration = read('supabase/migrations/20261212190000_wall_forum.sql');
 const schema = read('supabase/schema.sql');
 const wall = read('wall.js');
-const ui = read('ui.js');
-const css = read('viewer.css');
+const ui = readUiSource();
+const css = readViewerCss();
 const index = read('vps/production-index.html');
 
 // 1. Схема: название поста с ограничением длины.
@@ -62,11 +64,11 @@ assert.ok(!wall.includes('Администратор пишет только'), 
 assert.ok(/composeHint\(\)\?`<p class="hint">/.test(wall), 'Пустая подсказка выводится как пустой абзац');
 
 // 6. Маршрутизация: тема в адресе.
-assert.ok(ui.includes("if(section==='Стена')return `#view=${encodeURIComponent(section)}${topic?"),
+assert.ok(uiIncludes(ui, "if(section==='Стена')return `#view=${encodeURIComponent(section)}${topic?"),
   'Ссылка на тему не попадает в адрес');
-assert.ok(ui.includes("if(section==='Стена'){wallRouteTopic=params.get('topic')||null;}"),
+assert.ok(uiIncludes(ui, "if(section==='Стена'){wallRouteTopic=params.get('topic')||null;}"),
   'Тема не восстанавливается из адреса');
-assert.ok(ui.includes('{topic:wallRouteTopic,onTopic:'), 'Карта не передаёт тему в Стену');
+assert.ok(uiIncludes(ui, '{topic:wallRouteTopic,onTopic:'), 'Карта не передаёт тему в Стену');
 
 // 7. Стили: колонки, активная тема и плотные посты.
 for (const selector of ['.wall-layout', '.wall-topic-nav', '.wall-topic.active', '.wall-topic-name',

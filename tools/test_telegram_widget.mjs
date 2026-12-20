@@ -1,3 +1,4 @@
+import {readUiSource, uiIncludes} from './ui-sources.mjs';
 // Плавающее окно Telegram-чата на карте: раскрыто на широком экране, свёрнуто
 // в кнопку на телефоне, сворачивается крестиком и запоминает выбор.
 import fs from 'node:fs';
@@ -6,7 +7,7 @@ import assert from 'node:assert/strict';
 const read = name => fs.readFileSync(new URL(`../${name}`, import.meta.url), 'utf8');
 const html = read('vps/production-index.html');
 const css = read('retro.css');
-const ui = read('ui.js');
+const ui = readUiSource();
 
 // 1. Разметка окна с нужной ссылкой и иконкой Telegram.
 assert.ok(html.includes('id="telegram-widget"'), 'Нет окна Telegram на карте');
@@ -22,13 +23,13 @@ assert.ok(/class="telegram-widget-toggle"[^>]*>\s*<svg/.test(html), 'Кнопк�
 
 // 2. Поведение: ширина экрана, крестик, кнопка, запоминание выбора.
 const init = ui.slice(ui.indexOf('function initTelegramWidget()'), ui.indexOf('export function initUI'));
-assert.ok(init.includes("matchMedia('(max-width:760px)')"), 'Не определяется телефонная ширина');
-assert.ok(init.includes("stored==='1'||stored==='0'"), 'Не читается сохранённый выбор');
-assert.ok(init.includes('let open=explicit?stored===\'1\':!phone.matches;'), 'По умолчанию окно не зависит от ширины экрана');
-assert.ok(init.includes("localStorage.setItem(key,value?'1':'0')"), 'Выбор не запоминается');
-assert.ok(init.includes("[data-telegram-close]") && init.includes("setOpen(false)"), 'Крестик не сворачивает окно');
-assert.ok(init.includes('toggle.addEventListener(\'click\',()=>setOpen(true))'), 'Кнопка не разворачивает окно');
-assert.ok(ui.includes('initTelegramWidget();'), 'Окно не инициализируется');
+assert.ok(uiIncludes(init, "matchMedia('(max-width:760px)')"), 'Не определяется телефонная ширина');
+assert.ok(uiIncludes(init, "stored==='1'||stored==='0'"), 'Не читается сохранённый выбор');
+assert.ok(uiIncludes(init, "let open=explicit?stored==='1':!phone.matches;"), 'По умолчанию окно не зависит от ширины экрана');
+assert.ok(uiIncludes(init, "localStorage.setItem(key,value?'1':'0')"), 'Выбор не запоминается');
+assert.ok(uiIncludes(init, '[data-telegram-close]') && uiIncludes(init, 'setOpen(false)'), 'Крестик не сворачивает окно');
+assert.ok(uiIncludes(init, "toggle.addEventListener('click',()=>setOpen(true))"), 'Кнопка не разворачивает окно');
+assert.ok(uiIncludes(ui, 'initTelegramWidget();'), 'Окно не инициализируется');
 
 // 3. Стили: только карта, нижний правый угол, телефонная кнопка.
 assert.ok(css.includes('.telegram-widget{position:fixed;right:12px;bottom:12px'), 'Окно не в правом нижнем углу');

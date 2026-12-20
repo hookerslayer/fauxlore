@@ -19,7 +19,12 @@ const snapshot = {state_id: 5, view: 'trade', local_events: [], projection_sourc
   'auth/me': {user: {role: 'player'}},
   'my/states': [state],
   'my/states/5/indicators': {permanent_modifiers: [], estate_loyalties: [], crime: 0.2, corruption: 0.2, stability: 0.5},
-  'my/states/5/trade-overview': {year: 1, turn: 1, resources: [], zones: []},
+  'projection/trade-summary': {
+    resources: [{resource_name: 'Зерно', contract_import: 120, zone_import: 0}],
+    internal_income: 0, estate_income_by_name: {}, adjusted_internal_income: 0,
+    adjusted_estate_income: {}, market_income: 0, zone_income_by_estate: {}, zones: []},
+  'my/states/5/tax-forecast': {state_id: 5, estates: [],
+    buckets: {'Корона': 0, 'Знать': 0, 'Духовенство': 0, 'Горожане': 0, 'Крестьяне': 0}, total: 0},
   'my/states/5/trade-duty': {rate: 15, cost: 3},
   'my/states/5/estate-tax-rates': {groups: []},
   'my/trade-agreements': {agreements: [{status: 'accepted', from_state_id: 6, to_state_id: 5,

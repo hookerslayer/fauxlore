@@ -1,7 +1,7 @@
 # Карта проекта Fauxlore
 
 Назначение: быстро найти нужный файл и его зависимости, не читая проект целиком.
-Последняя полная сверка с кодом и live-сервером: **2026-12-12** (релиз `retro-shell-20261212e`). Точечные обновления: **2026-12-18** — единый источник внутренней торговли и торговых зон, реестр источников.
+Последняя полная сверка с кодом и live-сервером: **2026-12-12** (релиз `retro-shell-20261212e`). Точечные обновления: **2026-12-18** — единый источник внутренней торговли и торговых зон, реестр источников, разбиение `ui.js` и `viewer.js` на модули, разбиение `viewer.css`; ни один клиентский файл кода не превышает 1000 строк. **2026-12-19** — плановый импорт по торговым договорам и отдельный стартовый излишек исполнения договоров (`trade_settlement_surplus`).
 
 Правила работы с этим файлом — в [AGENTS.md](AGENTS.md). Если карта расходится с кодом,
 актуален код; расхождение нужно исправить здесь и сообщить о нём.
@@ -20,9 +20,9 @@
 |---|---|---|
 | `vps/production-index.html` | Настоящая входная страница приложения. При сборке копируется в `index.html` релиза. Подключает `app-config.js?v=3`, `viewer.css?v=<тег>`, `viewer.js?v=<тег>`. **Прод** | asset-файлы, версии модулей |
 | `index.html` (корень) | Редирект GitHub Pages на `https://sixiemeterre.ru/`. Не приложение. **История** | — |
-| `viewer.css` | Стили всей карты и панелей. **Прод** | — |
+| `viewer.css`, `viewer-base.css`, `viewer-shell.css`, `viewer-sections.css` | Стили всей карты и панелей. `viewer.css` — только точка входа с тремя `@import`; правила лежат в `viewer-base.css` (база, меню, таблицы), `viewer-shell.css` (каркас, шапка, Стена) и `viewer-sections.css` (адаптивность, экономика и разделы). **Прод** | — |
 | `retro.css` | Единственная тема интерфейса (Gruvbox): плотная сетка, рубленые рамки. Класс `body.retro-ui` стоит в разметке страницы постоянно | — |
-| `retro-shell.css` | Каркас интерфейса: боковое меню разделов и рабочая область под общей шапкой. Для всех пользователей | — |
+| `retro-shell.css` | Каркас интерфейса: боковое меню разделов и рабочая область под общей шапкой; в разделах каркаса шапка поднята над ним (`z-index:35` против `30`), поэтому её поповеры уведомлений, профиля и календаря видны поверх. Для всех пользователей | — |
 | `404.html` | Статическая страница 404 для GitHub Pages. В релиз VPS не входит. **История** | — |
 | `app-config.js` (корень) | Конфиг разработки: `backend: 'supabase'`, публичный ключ Supabase. При сборке релиза **перезаписывается** на `backend: 'vps-postgrest'`. **Прод через сборку** | — |
 | `assets/` | `fonts/`, `icons/`, `markers/`, `vendor/`, `favicon.svg`. **Прод** | — |
@@ -36,24 +36,70 @@
 
 ### Карта
 
-**`viewer.js`** — точка входа карты: canvas, слои, зум, клики, отрисовка маркеров и формирований.
-Экспорта нет. Зависит от: `ui.js`, `supabase-api.js`, `local-events.js`, `projection-sync.js`, `map-tools.js`.
+**`viewer.js`** — точка входа карты: подписки на события, регистрация моста `viewerActions.draw`
+и запуск `init()`. Экспорта нет. Зависит от модулей карты, `ui.js`, `supabase-api.js`,
+`local-events.js`, `projection-sync.js`, `map-tools.js`.
+
+Модули карты:
+
+- `viewer-core.js` — `viewerState` (общее изменяемое состояние), `viewerActions`, DOM/GL-хелперы,
+  контекстные кэши и `schedule` (колбэк кадра приходит через `viewerActions.draw`).
+- `viewer-gl-ui.js` — WebGL: шейдеры, слои, тайлы, туман войны, обновление цветов.
+- `viewer-labels-ui.js` — подписи, тематические компоненты и размещение меток.
+- `viewer-overlays-ui.js` — локальные события, торговые пути, маршрут армии, измерения.
+- `viewer-draw-ui.js` — оркестратор кадра `draw()`.
+- `viewer-military-ui.js` — военные данные карты: значки, выбор формирований, прогноз движения.
+- `viewer-input-ui.js` — клики, масштаб, выделение, редакторы провинции и маркеров, жесты.
+- `viewer-data-ui.js` — сборка/установка снимка карты и фоновая синхронизация.
 
 **`map-tools.js`** — геометрия и форматирование карты: `distance`, `polygonArea`,
 `segmentsIntersect`, `simplePolygon`, `niceLength`. Зависимостей нет.
 
 ### Интерфейс
 
-**`ui.js`** — основной контроллер интерфейса: состояние пользователя, панели, диалоги,
-админские редакторы, запуск гидратации, подписки на события карты, окно «История изменений»
-(`openChangelog` → маршрут `changelog`).
+**`ui.js`** — точка входа интерфейса: оболочка, меню и маршрутизация, ретро-каркас,
+модальные окна, окно «История изменений» (`openChangelog` → маршрут `changelog`),
+инициализация/гидратация, подписки на события карты и мост `uiActions`. Реэкспортирует
+публичный API для `viewer.js`.
 Экспорт: `initUI`, `hydrateUI`, `api`, `loadInitialMap`, `settings`, `LAYERS`,
 `TERRAIN_FIELD_CONFIG`, `TERRAIN_FIELD_LAYERS`, `terrainFieldLabel`,
 `consistentProvinceProjectionApi`, `isAdmin`, `isAdminEditing`, `isAdminPainting`,
 `canRenameProvince`, `canRenameMarker`, `getCategories`.
-Зависит от: `modifier-catalog.js`, `supabase-api.js`, `projection-sync.js`, `view-state.js`,
-`state-principles.js`, `wall.js`, `rules.js`, `military-ui.js`, `local-events.js`,
-`table-tools.js`, `neutral-forces-ui.js`, `admin-rollback-ui.js`.
+Зависит от: `ui-core.js`, `account-ui.js`, `state-list-ui.js`, `map-ui.js`, `economy-ui.js`,
+`admin-ui.js`, `wall.js`, `rules.js`; `map-actions-ui.js` и `army-marker-ui.js` подключаются
+ради регистрации их обработчиков событий.
+
+Общий слой и разбиение интерфейса по разделам:
+
+| Файл | Назначение |
+|---|---|
+| `ui-core.js` | Общее состояние `ui`, DOM-хелперы (`$`, `escape`, `emit`, `group`, `checks`), `showStatus`, `settings`, обёртка `api`, проекции и общие константы. Не импортирует доменные модули. |
+| `account-ui.js` | Учётная запись: вход, профиль, анкета государства, уведомления и ресурсы шапки. |
+| `economy-ui.js` | «Экономика»: меню раздела, обзор и финансы государства, вкладка экономики. |
+| `economy-config-ui.js` | Константы экономики и ополчения, налоговая разметка и конструктор коэффициентов. |
+| `trade-ui.js` | «Торговля»: торговый обзор и договоры. |
+| `trade-proposal-ui.js` | Форма торгового предложения, доступность ресурсов, выбор товаров и редактируемый маршрут на карте: отмена провинции повторным кликом, возврат к договору с сохранением формы и выбранного маршрута. |
+| `diplomacy-ui.js` | «Дипломатия»: династические предложения, договоры, эмблемы государств. |
+| `army-ui.js` | Содержание армии, гарнизоны и крепости, набеги, общие хелперы военных карточек и маркеров. |
+| `army-formations-ui.js` | Формирования на карте: выбор, сведения и построение маршрута движения. |
+| `army-siege-ui.js` | Панель осады и запуск новой осады из карточки маркера. |
+| `army-marker-ui.js` | Карточка маркера: сведения, переименование и предпросмотр перемещения. |
+| `admin-ui.js` | «Мастерская»: оболочка вкладок, трейты, осады, наёмники, экономические редакторы и очередь приказов. |
+| `admin-map-ui.js` | Админский редактор карты: маркеры, массовые правила и цвета параметров. |
+| `admin-modifiers-ui.js` | Редакторы глобальных, колонизационных и предметных модификаторов. |
+| `admin-users-ui.js` | Игроки, судьи, назначения, анкеты и настройки регистрации. |
+| `state-ui.js` | Оркестратор `renderStateDetails`: обзор, провинции, производство и вкладки-заглушки; делегирует остальное профильным модулям. |
+| `state-dynasty-ui.js` | Вкладка «Власть и династия»: правитель, семья, браки и наследование. |
+| `state-panels-ui.js` | Лимиты хода, журнал, колонии, эмблема государства и рейтинг. |
+| `state-modifiers-ui.js` | Вкладка «Модификаторы» государства. |
+| `state-list-ui.js` | Список государств, меню разделов и `renderStatesContent`; открывает `renderStateDetails`. |
+| `state-province-names-ui.js` | Переименование провинций прямо в таблице государства. |
+| `map-ui.js` | Карта и док-панели: слои, легенда, раскладка, настройки, ящик редактора карты. |
+| `map-actions-ui.js` | Действия карточки провинции: колонизация, завоевание и строительство порта. |
+
+Доменные модули обмениваются состоянием через `ui` из `ui-core.js`, а вызовы навигации
+и оболочки из `ui.js` — через `uiActions` (заполняется в конце `ui.js`). Граф импортов
+интерфейса ацикличен; проверка структуры и длины строк — `tools/test_ui_modules.mjs`.
 
 **`table-tools.js`** — сортировка и фильтрация таблиц: `makeSortable`, `filterRows`.
 
@@ -82,7 +128,7 @@
 `militarySplitApi`, `militaryTransportApi`, `militiaApi`, `garrisonApi`, `colonizationApi`,
 `conquestApi`, `turnLimitsApi`, `turnReportApi`, `diplomacyMatrixApi`, `wallApi`,
 `wallVerdictManyApi`, `localEventsApi`, `neutralForcesApi`, `adminRollbackApi`,
-`playerContactsApi`, `stateJournalApi`, `governmentFormPreviewApi`,
+`playerContactsApi`, `stateJournalApi`, `governmentFormPreviewApi`, `cityMercenariesApi`,
 `adminModifiersApi`, `adminGlobalModifiersApi`, `adminColonizationModifiersApi`,
 `adminResourcesApi`, `adminMercenariesApi`, `instantModifierApi`, `judgeAssignmentsApi`,
 `judgeStateStatisticsApi`, `stateDevelopmentGrowthApi`, `stateRankingsApi`,
@@ -104,7 +150,7 @@
 
 | Файл | Что делает | Зависит от |
 |---|---|---|
-| `military-ui.js` | Панели армии, флотов, найма, приказов, админской очереди; `casusBelli` | `supabase-api.js`, `table-tools.js`, `garrison-ui.js` |
+| `military-ui.js` | Панели армии, флотов, найма, приказов, админской очереди; вкладка городских наёмников Горожан (снимок, наём, расторжение, назначение полководца); `casusBelli` | `supabase-api.js` (`militaryApi`, `cityMercenariesApi`), `table-tools.js`, `garrison-ui.js` |
 | `garrison-ui.js` | Панель гарнизонов и крепостей, `renderGarrisonPanel` | `supabase-api.js` |
 | `neutral-forces-ui.js` | Админская панель нейтральных сил | `supabase-api.js` |
 | `admin-rollback-ui.js` | Админский откат построек | `supabase-api.js` |
@@ -176,13 +222,13 @@
 | Путь | Роль |
 |---|---|
 | `schema.sql` | Снимок схемы `fauxlore`/`public` с функциями и правами. Обновляется при изменениях схемы |
-| `migrations/*.sql` | История изменений схемы: 579 файлов с 2026-10-20 по 2026-12-17. Не действующие правила, а журнал воспроизведения схемы |
-| `functions/province-projection/index.js` | **Действующий** расчётный модуль: `handleProvinceProjection`. Запускается VPS-воркером |
-| `functions/province-projection/economy.js`, `estate-demography.js`, `finance-projection.js` | Модули того же расчёта (производство, демография сословий, финансы) |
+| `migrations/*.sql` | История изменений схемы: 596 файлов с 2026-10-20 по 2026-12-19. Не действующие правила, а журнал воспроизведения схемы. Миграция `20261218220000_city_mercenaries.sql` — городские наёмники Горожан: таблицы `city_mercenary_companies`, `city_mercenary_state_budget`, `city_mercenary_ledger`, SQL-цены, составы, бюджеты, триггер смены хода и RPC `military_city_mercenaries_api`; `20261218223000_city_mercenary_budget_cadence.sql` — пересчёт бюджета раз в восемь ходов и дешёвое обновление лимита рекрутов; `20261218233000_trade_agreement_route_limit_constraint.sql` — CHECK `trade_agreements.route_province_ids` допускает 2–20 провинций, чтобы создание договора не расходилось с лимитом `state_trade_route_limit`; `20261219120000_trade_import_forecast_and_settlement.sql` — `state_trade_forecast.contract_import` стал плановым ввозом по действующим договорам, `state_resource_forecast` получил `settlement_surplus`, добавлен `trade_settlement_surplus`, триггер исполнения договоров читает его вместо `trade_resource_surplus`; `20261219130000_trade_forecast_contracts_single_source.sql` — `state_resource_forecast` отдаёт плановые `contract_import`/`contract_export`, а `state_trade_forecast` читает их готовыми и больше не повторяет запрос по `trade_agreements` |
+| `functions/province-projection/index.js` | **Действующий** обработчик проекций: `handleProvinceProjection`; сам не считает экономику/финансы/политику, читает SQL-ответы (`state_province_economy_preview`, `state_politics_projection`, `state_finance_forecast`, `state_trade_forecast_summary`) |
+| `functions/province-projection/*` | Других JS-файлов нет: `economy.js`, `estate-demography.js`, `finance-projection.js` удалены после переноса в SQL |
 | `test-*.sql` | SQL-тесты схемы (ручные, на копии базы) |
 | `README.md` | Заметки о схеме и её происхождении |
 
-Схемы в live-БД: `fauxlore` (игровая логика и данные, 116 таблиц), `public`
+Схемы в live-БД: `fauxlore` (игровая логика и данные, 120 таблиц), `public`
 (тонкие обёртки `*_api` для PostgREST), `auth` (пользователи и идентичности),
 `fauxlore_vps_preview` (серверные сессии, таблица `sessions`), `extensions`.
 
@@ -217,7 +263,13 @@
 `test_province_mask.py` — Python-проверки; `test_colonization_cost_base.sql` —
 минимальная ставка колонизации; `test_assimilation_status_recalc.sql` — пересчёт ассимиляции при смене статуса; `test_ten_province_applications.sql` — настройки регистрации: лимит провинций, стартовая казна и престиж; `test_family_registry.sql` — родственники правителя и отдельный список связанных с государством персонажей; `test_succession_window.sql` — окно выбора кандидата при смерти правителя; `test_character_name_pools.sql` — размеры пулов имён по расам и полу; `test_traits.sql` — каталог трейтов, шанс смерти, лимиты наследования и трейты в payload; `test_raids.sql` — шанс и лимит набегов, блокировка после провала, потери армии и гарнизона; `test_garrison_upkeep_wall_judge.sql` — содержание
 укреплений и портов, надбавка за недозаполненный гарнизон, Судья в постах Стены и
-престиж в снимке модификаторов. `test_trade_route_limit.sql` — лимит торгового маршрута с модификаторами Соли для земли и моря, отдача лимитов через `GET my/trade-agreements` и граница длины в `trade_api`; `test_trade_route_limit_ui.mjs` — выборщик маршрута использует серверный лимит вместо константы 10.
+престиж в снимке модификаторов. `test_trade_route_limit.sql` — лимит торгового маршрута с модификаторами Соли для земли и моря, отдача лимитов через `GET my/trade-agreements`, граница длины в `trade_api`, а также полное создание договора с маршрутом из 11 провинций и уведомление получателя; `test_trade_route_limit_ui.mjs` — выборщик маршрута использует серверный лимит вместо константы 10; `test_trade_availability_api.sql` — `trade_availability_api` совпадает с единым прогнозом и вызывает `state_resource_forecast` один раз на государство; `test_trade_route_edit_ui.mjs` — отмена провинции повторным кликом, возврат к договору с сохранением маршрута и защита от `max=0` при ошибке доступности; `test_trade_price.sql` — guard динамической цены (`trade_dynamic_price`, `trade_step_price`, `trade_resource_elasticity` и их SQL-потребители); `test_projection_sql.sql` — полнота и инварианты `state_finance_forecast` и `state_politics_projection`; `test_province_preview.sql` — preview провинции совпадает с `province_slot_output`, `state_tax_forecast`, `state_population_growth`, `state_recruitment`; `test_resource_balance_projection.mjs` — статический guard единственного источника для налогов, выпуска, лимита маршрута, стоимости действий, политики/финансов, preview и цены.
+
+Статические проверки интерфейса читают исходники всех модулей через `tools/ui-sources.mjs`,
+карты — через `tools/viewer-sources.mjs`, а стили `viewer.css` — через `tools/css-sources.mjs`.
+`test_ui_modules.mjs` проверяет, что модули `ui.js` и `viewer.js` подключены и входят в публичную
+сборку, импорты ацикличны, а все JS-модули интерфейса и карты отформатированы до длины строки
+не более 120 символов.
 
 ## 6. Документация
 
@@ -241,17 +293,21 @@
 
 | Задача | Файлы |
 |---|---|
-| Карта, слои, клики | `viewer.js`, `ui.js`, `map-tools.js`, `map-data/*` |
-| Панель государства, таблицы | `ui.js`, `table-tools.js` |
-| Армия, флот, найм | `military-ui.js`, `garrison-ui.js` → `military_api`, `garrison_api` |
-| Колонизация | `ui.js` (`openColonizationDialog`), `colonization_api` |
-| Осады | `ui.js` (`mountSiegePanel`, пути `my/sieges`) → `fauxlore_api`, `military_api`, `garrison_api` |
+| Карта, слои, клики | `viewer.js`, `viewer-core.js`, `viewer-gl-ui.js`, `viewer-input-ui.js`, `viewer-labels-ui.js`, `map-ui.js`, `map-tools.js`, `map-data/*` |
+| Карта: оверлеи, военные данные и загрузка | `viewer-overlays-ui.js`, `viewer-draw-ui.js`, `viewer-military-ui.js`, `viewer-data-ui.js` |
+| Панель государства, таблицы | `state-ui.js`, `state-list-ui.js`, `state-dynasty-ui.js`, `state-panels-ui.js`, `state-modifiers-ui.js`, `economy-ui.js`, `trade-ui.js`, `diplomacy-ui.js`, `table-tools.js` |
+| Профиль, вход, анкета, уведомления | `account-ui.js`, `ui.js`, `state-list-ui.js` |
+| Армия, флот, найм | `army-ui.js`, `army-formations-ui.js`, `military-ui.js`, `garrison-ui.js` → `military_api`, `garrison_api`, `military_city_mercenaries_api` |
+| Городские наёмники Горожан | `military-ui.js` → `military_city_mercenaries_api`; SQL `city_mercenary_*` (`city_mercenary_capacity_from_parts`, `city_mercenary_composition_price`, `city_mercenary_state_summary`, `city_mercenary_finish_turn_before`) → `military_upkeep_summary`, `state_finance_forecast_prepared`; тесты `tools/test_city_mercenaries.sql`, `tools/test_city_mercenaries_ui.mjs` |
+| Колонизация | `map-actions-ui.js` (`openColonizationDialog`), `colonization_api` |
+| Осады | `army-siege-ui.js` (`mountSiegePanel`, пути `my/sieges`) → `fauxlore_api`, `military_api`, `garrison_api` |
 | Стена (форум) | `wall.js`, `wall-editor.js` → `wall_api` (`filters` — темы, `list` — посты темы, `create`/`edit_post` — название) |
 | История изменений | `ui.js` (`openChangelog`) → `fauxlore_api` путь `changelog`, таблица `fauxlore.changelog_entries` |
-| Набеги | `ui.js` (`openRaidDialog`) → `fauxlore_api` пути `my/raids/*`, `admin/raids/*` |
-| Модификаторы | `modifier-catalog.js`, `ui.js` → `admin_modifiers_api` |
+| Набеги | `army-ui.js` (`openRaidDialog`) → `fauxlore_api` пути `my/raids/*`, `admin/raids/*` |
+| Модификаторы | `modifier-catalog.js`, `state-modifiers-ui.js`, `admin-modifiers-ui.js` → `admin_modifiers_api` |
 | Расчётные показатели (карта, карточка — read-only preview) | `province_projection.py`, `province_worker.mjs`, `supabase/functions/province-projection/*` |
-| Внутренняя торговля, торговые зоны, цены | SQL в `supabase/schema.sql`: `state_trade_forecast`, `state_trade_forecast_summary`, `trade_zone_forecast`, `trade_step_price`, `trade_resource_elasticity`; API `trade_overview_api` → `overview.trade_forecast`; `supabase/functions/province-projection/index.js` только передаёт его в `ui.js` |
+| Внутренняя торговля, торговые зоны, цены | SQL в `supabase/schema.sql`: `state_resource_forecast` (`available`, `settlement_surplus`), `trade_resource_surplus`, `trade_settlement_surplus`, `state_trade_forecast`, `state_trade_forecast_summary`, `trade_zone_forecast`, `trade_step_price`, `trade_resource_elasticity`, `settle_trade_contracts_after_budget`; API `trade_overview_api` → `overview.trade_forecast`; `supabase/functions/province-projection/index.js` только передаёт его в `trade-ui.js`; регрессии `tools/test_trade_settlement.sql`, `tools/test_trade_forecast.sql` |
+| Политика/стабильность, финансы и preview провинций | SQL `state_politics_projection` (возвращает и `indicators`), `state_finance_forecast` (в снимке — `state_finance_forecast_prepared` с готовыми SQL-входами), `state_province_economy_preview`; снимок projection-воркера передаёт их через `projection/politics`, `finance-forecast`, `projection/province-economy`; торговый прогноз — через лёгкий `projection/trade-summary` (`state_trade_forecast_summary_api`); Python-кэши ключуются на 600 с по ревизии; `state-ui.js`, `state-modifiers-ui.js`, `economy-ui.js`, `viewer-input-ui.js` |
 | Источники показателей и их потребители | `docs/single_source_boundary.md`, раздел «Реестр единственных источников» |
 | Вход и сессии | `auth_app.py`, `auth_router.py`, `session_store.py`, `vps-client.js` |
 | Новый RPC | SQL-функция в `fauxlore`/`public`, `postgrest_bridge.py` (`ALLOWED_RPC`), `vps-postgrest-client.js` (`enabled`), `supabase-api.js`, миграция, `schema.sql` |

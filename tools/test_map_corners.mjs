@@ -1,3 +1,5 @@
+import {readViewerCss} from './css-sources.mjs';
+import {readUiSource, uiIncludes} from './ui-sources.mjs';
 // Ретро-режим: знак Fauxlore, светлые иконки панелей, угол для легенды,
 // плашка хода без вложенной рамки и шапка, сжатая по высоте.
 // Тест держит связку разметки (production-index), стилей (retro.css, viewer.css)
@@ -8,9 +10,9 @@ import assert from 'node:assert/strict';
 const read = name => fs.readFileSync(new URL(`../${name}`, import.meta.url), 'utf8');
 const index = read('vps/production-index.html');
 const retro = read('retro.css');
-const viewerCss = read('viewer.css');
+const viewerCss = readViewerCss();
 const favicon = read('assets/favicon.svg');
-const ui = read('ui.js');
+const ui = readUiSource();
 
 // 1. Знак проекта: инлайновый SVG в цвете акцента, а не картинка favicon.
 const brand = index.match(/<span class="brand-mark"[^>]*>([\s\S]*?)<\/span><span class="brand-name">/);
@@ -63,11 +65,11 @@ const card = retro.match(/body\.retro-ui \.selection\{[^}]*\}/);
 assert.ok(card, 'Нет ретро-размера карточки объекта');
 assert.ok(card[0].includes('max-height:calc(100dvh - var(--app-header-height) - 24px)'),
   'Карточка объекта прокручивается вместо роста вверх');
-assert.ok(ui.includes('function syncLegendWithSelection()'), 'Нет согласования легенды с карточкой объекта');
-assert.ok(!ui.includes("classList.contains('retro-ui'))return"),
+assert.ok(uiIncludes(ui, 'function syncLegendWithSelection()'), 'Нет согласования легенды с карточкой объекта');
+assert.ok(!uiIncludes(ui, "classList.contains('retro-ui'))return"),
   'Согласование легенды снова ограничено переключателем темы');
-assert.ok(ui.includes('syncLegendWithSelection();}'), 'Карта не вызывает согласование легенды при смене выделения');
-assert.ok(ui.includes("legendButton.style.display=cardOpen?'none':''"), 'Кнопка легенды не скрывается под карточкой провинции');
+assert.ok(uiIncludes(ui, 'syncLegendWithSelection();}'), 'Карта не вызывает согласование легенды при смене выделения');
+assert.ok(uiIncludes(ui, "legendButton.style.display=cardOpen?'none':''"), 'Кнопка легенды не скрывается под карточкой провинции');
 
 // 6. Шапка на всю ширину, но по высоте — под содержимое.
 assert.ok(/body\.retro-ui \.header-resource img\{[^}]*invert\(72%\)/.test(retro), 'Иконки ресурсов не окрашены акцентным цветом');
@@ -76,10 +78,10 @@ assert.ok(header, 'Нет ретро-правил шапки');
 assert.ok(header[0].includes('height:auto'), 'Шапка осталась фиксированной высоты');
 assert.ok(!header[0].includes('width:max-content'), 'Шапка сужена по длине вместо высоты');
 assert.ok(!header[0].includes('right:auto'), 'Шапку сдвинули по горизонтали');
-assert.ok(ui.includes('function syncHeaderHeight()'), 'Нет передачи реальной высоты шапки раскладке');
-assert.ok(ui.includes('const height=Math.ceil(header.getBoundingClientRect().height)'),
+assert.ok(uiIncludes(ui, 'function syncHeaderHeight()'), 'Нет передачи реальной высоты шапки раскладке');
+assert.ok(uiIncludes(ui, 'const height=Math.ceil(header.getBoundingClientRect().height)'),
   'Высота шапки не измеряется по содержимому');
-assert.ok(ui.includes('for(const node of [root,body])'),
+assert.ok(uiIncludes(ui, 'for(const node of [root,body])'),
   'Высота шапки не применяется к body — каркас и страница съезжают');
 
 console.log('PASS: ретро-шапка, знак, иконки, легенда и карточка согласованы');

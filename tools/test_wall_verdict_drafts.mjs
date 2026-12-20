@@ -1,3 +1,4 @@
+import {readViewerCss} from './css-sources.mjs';
 // Вердикт по посту: адресат — государство автора поста, черновик до публикации,
 // стабильная раскладка строки модификатора.
 import fs from 'node:fs';
@@ -7,7 +8,7 @@ const read = name => fs.readFileSync(new URL(`../${name}`, import.meta.url), 'ut
 const migration = read('supabase/migrations/20261216100000_wall_verdict_state_drafts.sql');
 const schema = read('supabase/schema.sql');
 const wall = read('wall.js');
-const css = read('viewer.css');
+const css = readViewerCss();
 
 assert.ok(migration.includes('create table if not exists fauxlore.wall_verdict_drafts'), 'Нет таблицы черновиков');
 assert.ok(migration.includes('post_author bigint;'), 'Миграция не добавляет переменную автора поста');

@@ -44,18 +44,21 @@
 - `tools/test_slot_output.sql` — расчёт ячеек.
 - `tools/test_resource_balance_modifiers.sql` — текущие ресурсные модификаторы.
 - `tools/test_resource_modifier_import.sql` — ресурсные модификаторы учитывают фактический импорт/экспорт.
-- `tools/test_trade_route_limit.sql` — лимит торгового маршрута учитывает модификаторы (включая Соль) для земли и моря, отдаётся в `GET my/trade-agreements` и проверяется в `trade_api`; `tools/test_trade_route_limit_ui.mjs` — выборщик маршрута берёт лимит с сервера, а не из константы 10.
+- `tools/test_trade_route_limit.sql` — лимит торгового маршрута учитывает модификаторы (включая Соль) для земли и моря, отдаётся в `GET my/trade-agreements`, проверяется в `trade_api`, а договор с маршрутом длиннее 10 провинций полностью создаётся и уведомляет получателя; `tools/test_trade_route_limit_ui.mjs` — выборщик маршрута берёт лимит с сервера, а не из константы 10; `tools/test_trade_availability_api.sql` — доступность ресурсов совпадает с `state_resource_forecast` и считается один раз на государство; `tools/test_trade_route_edit_ui.mjs` — отмена выбранной провинции, возврат к договору с сохранением маршрута и ошибка доступности без `max=0`.
 - `tools/test_development_control.sql` — потолок контроля от перегруза, защита центров и влияние на налоги/рекрутов.
 - `tools/test_cost_balance.sql` — базовый лимит развития, стоимость юнитов, содержание фортов и колоний.
-- `tools/test_projection_slots.mjs` — JS-расчёт слотов и контрольных потолков.
-- `tools/test_resource_modifier_projection.mjs` — ресурсные модификаторы в JS-проекции производства, торгового влияния и прироста.
+- `tools/test_province_preview.sql` — SQL-preview провинции совпадает с `province_slot_output`, `state_tax_forecast`, `state_population_growth`, `state_recruitment`.
+- `tools/test_projection_sql.sql` — полнота и инварианты `state_finance_forecast` и `state_politics_projection`.
+- `tools/test_city_mercenaries.sql` — бюджет, составы, цены, лимит рекрутов, доступ по владению, наём, оплата и расформирование городских наёмников Горожан; `tools/test_city_mercenaries_ui.mjs` — контракт RPC, интерфейса и отсутствие клиентской формулы цены.
 - `tools/test_trade_resource_balance_ui.mjs` — импорт и экспорт в балансе торговой таблицы.
 - `tools/test_trade_forecast.sql` — единый SQL-прогноз внутренней торговли и зон: полнота, формула баланса, `keep_percent`, сводка; `tools/test_resource_balance_projection.mjs` — guard, что в JS-проекции нет отдельного расчёта торговли и динамических цен.
+- `tools/test_trade_settlement.sql` — `state_trade_forecast.contract_import` показывает ожидаемые поставки по действующим договорам, а исполнение договора берёт излишек до вычета его собственного объёма и доли (два договора по 40% излишка исполняются полностью); `tools/test_single_source.sql` — guard, что исполнение использует `trade_settlement_surplus`, а не `trade_resource_surplus`.
 - `tools/test_military_order_auto_approval.sql` — автоподтверждение приказов сухопутной армии и все блокирующие условия.
 - `tools/test_military_order_auto_ui.mjs` — сообщения интерфейса об автоподтверждении и ручном порядке для флотилий.
 - При изменении торговли дополнительно проверять:
-  - `state_resource_forecast` против `trade_resource_surplus`;
-  - вычитание принятых договоров;
+  - `state_resource_forecast.available` против `trade_resource_surplus`;
+  - вычитание принятых договоров для доступности новых соглашений;
+  - стартовый излишек исполнения `settlement_surplus` / `trade_settlement_surplus` без вычитания объёмов самих договоров и доли;
   - доступность до автоэкспорта в зону.
 
 ## 6. Граф кода

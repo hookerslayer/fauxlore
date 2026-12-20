@@ -19,22 +19,29 @@ SQL-функции являются единственным источнико�
 |---|---|---|---|
 | Выпуск ресурсов провинцией | `fauxlore.province_slot_output` (для статусов ресурсов — `province_slot_output_base`) | `state_resource_forecast`, `state_trade_forecast`, `state_resource_balances`, функции хода | `tools/test_slot_output.sql`, `tools/test_single_source.sql` |
 | Потребление ресурсов государством | `fauxlore.state_resource_consumption` | `state_resource_forecast`, `state_resource_balances`, `state_resource_modifier_rows` | `tools/test_resource_balance.sql`, `tools/test_resource_balance_modifiers.sql`, `tools/test_resource_modifier_import.sql` |
-| Прогноз и доступность ресурсов | `fauxlore.state_resource_forecast` | `trade_resource_surplus`, `state_trade_forecast`, проверки договоров и `trade_api` | `tools/test_single_source.sql`, `tools/test_runtime_contract.sql`, `tools/test_resource_balance.sql` |
+| Прогноз и доступность ресурсов | `fauxlore.state_resource_forecast`: плановые договорные потоки `contract_import`/`contract_export`; `available` — остаток для новых договоров; `settlement_surplus` — стартовый излишек исполнения договоров до вычета согласованных объёмов и доли | `trade_resource_surplus`, `trade_settlement_surplus` → `settle_trade_contracts_after_budget`, `state_trade_forecast` (читает готовые `contract_import`/`contract_export`), `trade_availability_api` (один расчёт прогноза на государство), проверки договоров и `trade_api` | `tools/test_single_source.sql`, `tools/test_runtime_contract.sql`, `tools/test_resource_balance.sql`, `tools/test_trade_availability_api.sql`, `tools/test_trade_settlement.sql` |
 | Баланс и статус ресурса для модификаторов | `fauxlore.state_resource_balances` | `state_resource_modifier_rows` → `state_permanent_modifiers` → `state_permanent_modifier_total` | `tools/test_resource_balance.sql`, `tools/test_resource_balance_modifiers.sql` |
-| Строка таблицы «Внутренняя торговля» (баланс, доступность, доля, импорт/экспорт, цены, пошлина) | `fauxlore.state_trade_forecast`; сводка для финансов — `fauxlore.state_trade_forecast_summary` | `trade_overview_api` → ключ `trade_forecast` → projection → `ui.js` | `tools/test_trade_forecast.sql`, `tools/test_resource_balance_projection.mjs` |
-| Прогноз торговых зон | `fauxlore.trade_zone_forecast` | `state_trade_forecast_summary` → `trade_forecast.zones` → вкладка зоны в `ui.js` | `tools/test_trade_forecast.sql` |
-| Динамическая цена торговли | `fauxlore.trade_step_price` (целевая — `trade_dynamic_price`), эластичность — `trade_resource_elasticity` | `state_trade_forecast`, `trade_zone_forecast`, функции хода | отдельного guard-теста пока нет — известный пробел |
-| Лимит торгового маршрута | `fauxlore.state_trade_route_limit` | `trade_api` (проверка и `preview-route`), `GET my/trade-agreements` → `ui.js` | `tools/test_trade_route_limit.sql`, `tools/test_trade_route_limit_ui.mjs` |
-| Налоги | `fauxlore.state_tax_forecast` | финансовый прогноз, `ui.js` | `tools/test_development_control.sql` (косвенно) |
+| Строка таблицы «Внутренняя торговля» (баланс, доступность, доля, импорт/экспорт, цены, пошлина) | `fauxlore.state_trade_forecast`: импорт по договорам — плановый ввоз по действующим принятым договорам (`state_resource_forecast.contract_import`), импорт из зон — фактический ввоз прошлого расчётного хода; сводка — `fauxlore.state_trade_forecast_summary` | `trade_overview_api` → `trade-ui.js`; projection читает лёгкий `projection/trade-summary` (`state_trade_forecast_summary_api`) | `tools/test_trade_forecast.sql`, `tools/test_resource_balance_projection.mjs` |
+| Прогноз торговых зон | `fauxlore.trade_zone_forecast` | `state_trade_forecast_summary` → `trade_forecast.zones` → вкладка зоны в `trade-ui.js` | `tools/test_trade_forecast.sql` |
+| Динамическая цена торговли | `fauxlore.trade_step_price` (целевая — `trade_dynamic_price`), эластичность — `trade_resource_elasticity` | `state_trade_forecast`, `trade_zone_forecast`, функции хода | `tools/test_trade_price.sql`, `tools/test_resource_balance_projection.mjs` (запрет JS-расчёта цены) |
+| Лимит торгового маршрута | `fauxlore.state_trade_route_limit` | `trade_api` (проверка и `preview-route`), `GET my/trade-agreements` → `trade-proposal-ui.js` и `trade-ui.js` (читает готовые `land_trade_limit`/`sea_trade_limit`); CHECK `trade_agreements.route_province_ids` (2–20) — только структурный предел массива для вставки, а не игровой лимит | `tools/test_trade_route_limit.sql`, `tools/test_trade_route_limit_ui.mjs`, `tools/test_resource_balance_projection.mjs` |
+| Налоги | `fauxlore.state_tax_forecast` | `state_tax_forecast_api` отдаёт готовые `estates`/`buckets`/`total`; projection finance получает `tax_forecast` из `finance`-проекции, `economy-ui.js` читает `tradeProjection.tax_forecast` без второго запроса; JS-fallback запрещён | `tools/test_development_control.sql` (косвенно), `tools/test_single_source.sql`, `tools/test_resource_balance_projection.mjs` |
+| Стоимость действия за престиж | `fauxlore.permanent_prestige_action_cost` | `estate_tax_rates_api` (`rate_change_cost`/`status_change_cost`), `group_status_api`, `succession_api` и другие API; `economy-config-ui.js` только читает готовые суммы | `tools/test_single_source.sql`, `tools/test_resource_balance_projection.mjs` |
+| Финансовый прогноз (бюджеты сословий, казна, престиж, следующий остаток) | `fauxlore.state_finance_forecast` (самодостаточная обёртка; снимок передаёт уже полученные SQL-входы в `state_finance_forecast_prepared`) | projection finance → `economy-ui.js` | `tools/test_projection_sql.sql`, `tools/test_resource_balance_projection.mjs` |
+| Прогноз политики: влияние, лояльность, стабильность и разбивка по сословиям/группам | `fauxlore.state_politics_projection` (опирается на `state_indicators` и `effective_estate_loyalties`) | projection politics → `state-modifiers-ui.js`, `state-ui.js` | `tools/test_projection_sql.sql`, `tools/test_resource_balance_projection.mjs` |
 | Продовольствие | `trade_state_resource_turns` (отчёт `finish_trade_value_turn`) | `report_food_security_after_turn`, интерфейс | `tools/test_single_source.sql` |
-| Показатели провинции на карте и в карточке | `calculateProvinceEconomy` в projection — **только read-only preview** | `/api/projection/province`, карта, карточка; не влияет на ход и не используется для торговли | `tools/test_province_projection.mjs` |
+| Показатели провинции на карте и в карточке (read-only preview) | `fauxlore.state_province_economy_preview(target_state)`; `state_tax_forecast`, `state_population_growth`, `state_recruitment` используют те же per-province SQL-помощники | projection `provinces`/`province` → `/api/projection/province`, `/api/projection/state`, карта, карточка; не влияет на ход и не используется для торговли | `tools/test_province_preview.sql`, `tools/test_resource_balance_projection.mjs` |
+| Минимальная ставка колонизации и доступность повышения города | `fauxlore.colonization_api('modifiers')` → `gold_base`; `fauxlore.upgrade_province_city` | `map-actions-ui.js` и `viewer-input-ui.js` показывают серверную стоимость/ошибку и не считают порог на клиенте | `tools/test_resource_balance_projection.mjs` |
+| Себестоимость, цена, лояльность и состав городских наёмников Горожан | `city_mercenary_composition_cost` → `city_mercenary_composition_price` / `city_mercenary_company_*`; лояльность — `city_mercenary_loyalty` и `city_mercenary_loyalty_multiplier`; состав — `city_mercenary_candidate_composition` | `city_mercenary_state_summary`, `city_mercenary_snapshot`, `military_city_mercenaries_api` → `military-ui.js`; `military_upkeep_summary` → `state_finance_forecast_prepared` | `tools/test_city_mercenaries.sql`, `tools/test_city_mercenaries_ui.mjs` |
+| Бюджет городских наёмников Горожан | `city_mercenary_capacity_from_parts` (входы налогового, торгового и военного прогнозов); `city_mercenary_refresh_state_budget` сохраняет снимок по ходу | `state_finance_forecast_prepared`, `city_mercenary_generate_for_state`, `city_mercenary_snapshot` → `military-ui.js` | `tools/test_city_mercenaries.sql`, `tools/test_resource_balance_projection.mjs` |
+| Расходы и доходы Горожан от городских наёмников | `city_mercenary_state_summary` (начисленные содержание и готовность), `military_upkeep_summary` (сводка), фактические платежи — `city_mercenary_ledger` | `state_finance_forecast_prepared` → финансовая проекция; `city_mercenary_snapshot` → `military-ui.js` | `tools/test_city_mercenaries.sql` |
 
-## Исключение: серверная проекция
+## Серверная проекция
 
-Карточка провинции и карта показывают показатели, которые считает
-`calculateProvinceEconomy` в серверном projection-воркере
-(`vps/province_worker.mjs` → `supabase/functions/province-projection/`). Это
-**read-only preview**:
+Карточка провинции и карта показывают показатели, которые считает SQL-функция
+`fauxlore.state_province_economy_preview(target_state)`; projection-воркер
+(`vps/province_worker.mjs` → `supabase/functions/province-projection/index.js`) только
+передаёт готовые строки. Это **read-only preview**:
 
 - значения не записываются в БД;
 - не участвуют в расчёте хода;
@@ -44,8 +51,17 @@ SQL-функции являются единственным источнико�
 Браузер получает готовые строки из `/api/projection/province` и
 `/api/projection/state` и сам ничего не пересчитывает.
 
+JS-расчёты `calculateProvinceEconomy`, `calculateProvinceValue`, `calculateProvinceEstateTaxes`
+и `estate-demography.js` удалены; preview использует SQL-помощники
+`province_slot_output`, `province_tax_lines`, `province_population_growth_rows`,
+`province_recruitment_rows` и `province_state_share`. Значения по-прежнему только для
+отображения и не должны использоваться в игровой логике, торговле или проверках действий.
+
 ## Почему так
 
-Полный SQL-контракт `province_economy` должен одновременно отдавать производство, налоги, торговое влияние, прирост и лимит рекрутов, ценность. Для карты его пришлось бы вызывать на каждую провинцию, что дороже и рискованнее, чем оставить один preview-расчёт.
+SQL-функция `state_province_economy_preview` отдаёт production, налоги, торговое влияние,
+прирост, лимит рекрутов и ценность одним батчем по провинциям государства и переиспользует
+канонические SQL-помощники; JS-формул в projection больше нет.
 
-Любая механика, влияющая на состояние игры, обязана использовать SQL-функции. Если preview-значение когда-либо понадобится для расчёта, оно должно быть заменено вызовом SQL, а не продублировано в JS.
+Любая механика, влияющая на состояние игры, обязана использовать SQL-функции. Preview
+провинции тоже считается в SQL; JS-слой только передаёт готовые строки клиенту.

@@ -1,5 +1,6 @@
 -- Единый SQL-прогноз внутренней торговли: полнота, формула баланса,
--- доля keep_percent и отсутствие JS-дубля (статическая часть — в mjs-тесте).
+-- доля keep_percent, плановый импорт по действующим договорам и отсутствие
+-- JS-дубля (статическая часть — в mjs-тесте).
 -- Скрипт выполняется в транзакции и завершается откатом.
 begin;
 
@@ -27,6 +28,14 @@ begin
   where s.layer='states'
     and abs(f.balance-round(f.production-f.consumption+f.contract_import+f.zone_import-f.contract_export-f.zone_export,6))>0.01;
   if bad>0 then raise exception 'Баланс не совпадает с производством, потреблением, импортом и экспортом: %',bad; end if;
+
+  select count(*) into bad
+  from (select coalesce(sum(f.contract_import),0) imp,coalesce(sum(f.contract_export),0) exp
+        from fauxlore.map_categories s
+        cross join lateral fauxlore.state_trade_forecast(s.id) f
+        where s.layer='states') totals
+  where abs(imp-exp)>0.01;
+  if bad>0 then raise exception 'Плановый импорт по договорам не совпадает с плановым экспортом'; end if;
 
   select count(*) into bad
   from fauxlore.map_categories s

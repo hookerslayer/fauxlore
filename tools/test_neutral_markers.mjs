@@ -1,3 +1,4 @@
+import {readViewerSource, viewerIncludes} from './viewer-sources.mjs';
 // Правило «нейтральный маркер»: у маркера нет государства, а провинция сухопутная.
 // Тест читает реальный helper из viewer.js, поэтому ловит и расхождение
 // клиентской подсветки со схемным ограничением колонизации.
@@ -5,8 +6,8 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
 
-const source = fs.readFileSync(new URL('../viewer.js', import.meta.url), 'utf8');
-const match = source.match(/function neutralMarkersInProvince\(id\)\{[\s\S]*?\n\}/);
+const source = readViewerSource();
+const match = source.match(/function neutralMarkersInProvince\(id\) \{[\s\S]*?\n\}/);
 assert.ok(match, 'В viewer.js не найден helper neutralMarkersInProvince');
 
 const markers = [
@@ -15,7 +16,7 @@ const markers = [
   { id: 3, province_id: 42, type: 'city', state_id: 5 },
   { id: 4, province_id: 43, type: 'fortress', state_id: null },
 ];
-const context = { mapMarkers: markers };
+const context = {viewerState: {mapMarkers: markers}};
 vm.createContext(context);
 vm.runInContext(match[0], context);
 const neutralIn = vm.runInContext('neutralMarkersInProvince', context);

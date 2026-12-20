@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict XKGvTzpsR91XlEW4MeLJiGmCd0gSdHvWcHBhGw5OlVnt3HwSdzwJhyqKbGu8PYs
+\restrict qnbyixx3N2NKhQtlfaKBbNgb0ZtgZRhbJmCFMwSBjzxlsOfRJJhglUSfzdHEwY1
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -741,6 +741,71 @@ begin
   raise sqlstate '22023' using message='Неизвестное действие отката';
 end
 $$;
+
+
+--
+-- Name: admin_traits_api(text, text, jsonb, uuid); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.admin_traits_api(path text, method text, body jsonb, request_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $_$
+declare a fauxlore.accounts; key_value text; character_value bigint; result jsonb;
+begin
+  a:=fauxlore.current_account();
+  if a.role<>'admin' then raise sqlstate '42501' using message='Нужна роль администратора'; end if;
+  if path='admin/traits' and method='GET' then
+    return coalesce((select jsonb_agg(to_jsonb(td) order by td.category,td.sort_order,td.name) from fauxlore.trait_definitions td),'[]'::jsonb);
+  end if;
+  if path='admin/traits' and method='POST' then
+    key_value:=btrim(coalesce(body->>'key',''));
+    if key_value !~ '^[a-z][a-z0-9_]{0,49}$' then raise sqlstate '22023' using message='Ключ трейта: латиница, цифры и подчёркивание'; end if;
+    if length(btrim(coalesce(body->>'name',''))) not between 1 and 100 then raise sqlstate '22023' using message='Укажите название трейта'; end if;
+    if body->>'category' not in ('genetic','personality') then raise sqlstate '22023' using message='Категория должна быть genetic или personality'; end if;
+    if jsonb_typeof(coalesce(body->'effects','[]'::jsonb)) is distinct from 'array' then raise sqlstate '22023' using message='Эффекты должны быть массивом'; end if;
+    if exists(select 1 from jsonb_array_elements(coalesce(body->'effects','[]'::jsonb)) e
+      where jsonb_typeof(e->'value') is distinct from 'number'
+        or coalesce(e->>'key','') not in (select distinct modifier_key from fauxlore.permanent_modifier_definitions)
+           and coalesce(e->>'key','') not in ('death_chance','birth_chance')) then
+      raise sqlstate '22023' using message='Неизвестный параметр эффекта или нечисловое значение'; end if;
+    insert into fauxlore.trait_definitions(key,name,description,category,is_dangerous,is_harmful,generation_chance,
+      inherit_chance_one,inherit_chance_both,effects,incompatible,active,sort_order,updated_at)
+    values(key_value,btrim(body->>'name'),coalesce(body->>'description',''),body->>'category',
+      coalesce((body->>'is_dangerous')::boolean,false),coalesce((body->>'is_harmful')::boolean,false),
+      coalesce((body->>'generation_chance')::numeric,0),coalesce((body->>'inherit_chance_one')::numeric,0),
+      coalesce((body->>'inherit_chance_both')::numeric,0),coalesce(body->'effects','[]'::jsonb),
+      coalesce((select array_agg(x) from jsonb_array_elements_text(coalesce(body->'incompatible','[]'::jsonb)) x),'{}'::text[]),
+      coalesce((body->>'active')::boolean,true),coalesce((body->>'sort_order')::integer,0),now())
+    on conflict (key) do update set name=excluded.name,description=excluded.description,category=excluded.category,
+      is_dangerous=excluded.is_dangerous,is_harmful=excluded.is_harmful,generation_chance=excluded.generation_chance,
+      inherit_chance_one=excluded.inherit_chance_one,inherit_chance_both=excluded.inherit_chance_both,
+      effects=excluded.effects,incompatible=excluded.incompatible,active=excluded.active,sort_order=excluded.sort_order,updated_at=now();
+    update fauxlore._settings set value_json=to_jsonb((value_json#>>'{}')::bigint+1) where key='data_revision';
+    return jsonb_build_object('saved',true,'key',key_value);
+  end if;
+  if path like 'admin/traits/%' and method='DELETE' then
+    key_value:=split_part(path,'/',3);
+    delete from fauxlore.trait_definitions where key=key_value;
+    if not found then raise sqlstate 'P0002' using message='Трейт не найден'; end if;
+    update fauxlore._settings set value_json=to_jsonb((value_json#>>'{}')::bigint+1) where key='data_revision';
+    return jsonb_build_object('deleted',true,'key',key_value);
+  end if;
+  if path ~ '^admin/characters/[0-9]+/traits$' and method='PATCH' then
+    character_value:=split_part(path,'/',3)::bigint;
+    if not exists(select 1 from fauxlore.state_characters where id=character_value) then raise sqlstate 'P0002' using message='Персонаж не найден'; end if;
+    if jsonb_typeof(body->'traits') is distinct from 'array' then raise sqlstate '22023' using message='Передайте список трейтов'; end if;
+    if exists(select 1 from jsonb_array_elements_text(body->'traits') k where not exists(select 1 from fauxlore.trait_definitions td where td.key=k)) then
+      raise sqlstate '22023' using message='Неизвестный трейт'; end if;
+    delete from fauxlore.character_traits where character_id=character_value;
+    insert into fauxlore.character_traits(character_id,trait_key,source,acquired_turn)
+      select character_value,k,'admin',(select turn from fauxlore.game_calendar where singleton)
+      from jsonb_array_elements_text(body->'traits') k;
+    update fauxlore._settings set value_json=to_jsonb((value_json#>>'{}')::bigint+1) where key='data_revision';
+    return jsonb_build_object('saved',true,'character_id',character_value);
+  end if;
+  raise sqlstate 'P0002' using message='Метод API трейтов не найден';
+end $_$;
 
 
 --
@@ -1502,19 +1567,18 @@ begin
   end if;
   perform fauxlore.advance_province_class_growth();
   return new;
-end $$;
+end
+$$;
 
 
 --
 -- Name: apply_permanent_prestige_on_turn(); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.apply_permanent_prestige_on_turn()
- RETURNS trigger
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $$
+CREATE FUNCTION fauxlore.apply_permanent_prestige_on_turn() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
 declare state_row record; change_value numeric; ids integer[]:='{}'; changes numeric[]:='{}';
 begin
   if (new.year,new.turn) is not distinct from (old.year,old.turn) then return new; end if;
@@ -2075,15 +2139,84 @@ end $$;
 
 
 --
+-- Name: changelog_api(text, text, jsonb, uuid); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.changelog_api(path text, method text, body jsonb, request_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare a fauxlore.accounts; entry_id bigint;
+begin
+  if path='changelog' and method='GET' then
+    return coalesce((select jsonb_agg(jsonb_build_object('id',e.id,'published',to_char(e.published_at,'DD.MM.YYYY'),'title',e.title,'body',e.body,'category',e.category) order by e.published_at desc,e.id desc)
+      from (select * from fauxlore.changelog_entries where is_published order by published_at desc,id desc limit 50) e),'[]'::jsonb);
+  end if;
+  a:=fauxlore.current_account();
+  if a.role<>'admin' then raise sqlstate '42501' using message='Нужна роль администратора'; end if;
+  if path='admin/changelog' and method='POST' then
+    if length(btrim(coalesce(body->>'title',''))) not between 1 and 200 then raise sqlstate '22023' using message='Укажите заголовок записи'; end if;
+    if body->>'category' not in ('mechanics','rules','balance','fix','content') then raise sqlstate '22023' using message='Неверная категория'; end if;
+    entry_id:=nullif(body->>'id','')::bigint;
+    if entry_id is null then
+      insert into fauxlore.changelog_entries(published_at,version,title,body,category,is_published)
+      values(coalesce((body->>'published_at')::date,current_date),coalesce(body->>'version',''),btrim(body->>'title'),coalesce(body->>'body',''),body->>'category',coalesce((body->>'is_published')::boolean,true));
+    else
+      update fauxlore.changelog_entries set published_at=coalesce((body->>'published_at')::date,published_at),
+        version=coalesce(body->>'version',version),title=btrim(body->>'title'),body=coalesce(body->>'body',body),
+        category=body->>'category',is_published=coalesce((body->>'is_published')::boolean,is_published) where id=entry_id;
+    end if;
+    return jsonb_build_object('saved',true);
+  end if;
+  if path like 'admin/changelog/%' and method='DELETE' then
+    entry_id:=split_part(path,'/',3)::bigint;
+    delete from fauxlore.changelog_entries where id=entry_id;
+    if not found then raise sqlstate 'P0002' using message='Запись не найдена'; end if;
+    return jsonb_build_object('deleted',true);
+  end if;
+  raise sqlstate 'P0002' using message='Метод API истории не найден';
+end $$;
+
+
+--
+-- Name: character_death_chance(bigint, integer, text); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.character_death_chance(target_character_id bigint, target_age integer, race_name text) RETURNS numeric
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select least(0.95, greatest(0,
+    (case
+      when race_name in ('Люди','Полуэльфы','Зверолюди') then
+        case when target_age<60 then 0 when target_age<=70 then .05 when target_age<=80 then .15
+             when target_age<=90 then .25 when target_age<=100 then .50 else .70 end
+      when race_name='Дварфы' then
+        case when target_age<80 then 0 when target_age<=90 then .05 when target_age<=100 then .15
+             when target_age<=110 then .25 when target_age<=120 then .50 else .70 end
+      when race_name='Эльфы' then
+        case when target_age<100 then 0 when target_age<=120 then .05 when target_age<=140 then .15
+             when target_age<=160 then .25 when target_age<=180 then .50 else .70 end
+      else 0 end)
+    + case when target_age>=16 then coalesce((
+        select sum((e->>'value')::numeric)
+        from fauxlore.character_traits ct
+        join fauxlore.trait_definitions td on td.key=ct.trait_key
+        cross join lateral jsonb_array_elements(td.effects) e
+        where ct.character_id=target_character_id and (e->>'key')='death_chance'
+      ),0) else 0 end
+  ))
+$$;
+
+
+--
 -- Name: character_lifecycle_api(text, text, jsonb, uuid); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.character_lifecycle_api(path text, method text, body jsonb, request_id uuid)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $
+CREATE FUNCTION fauxlore.character_lifecycle_api(path text, method text, body jsonb, request_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $_$
 declare a fauxlore.accounts; state_value integer; birth_value bigint; child_id bigint; candidate_value bigint; state_row fauxlore.state_profiles;
   ruler fauxlore.state_characters; event_row fauxlore.state_birth_events; calendar_row fauxlore.game_calendar;
   result jsonb; fingerprint text; previous fauxlore.operations; names_value jsonb; child jsonb; candidate fauxlore.state_marriage_candidates; spouse_row fauxlore.state_characters;
@@ -2207,19 +2340,111 @@ begin
     return result;
   end if;
   raise sqlstate '22023' using message='Недопустимый запрос';
-end $;
+end $_$;
+
+
+--
+-- Name: characters_api(text, text, jsonb, uuid); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.characters_api(path text, method text, body jsonb, request_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $_$
+declare a fauxlore.accounts; state_value integer; result jsonb;
+begin
+  if method<>'GET' or body<>'{}'::jsonb then
+    raise sqlstate '22023' using message='Недопустимый запрос';
+  end if;
+  a:=fauxlore.current_account();
+  if path ~ '^my/states/[0-9]+/characters$' then
+    state_value:=split_part(path,'/',3)::integer;
+    if not exists(select 1 from fauxlore.account_states ast where ast.account_id=a.id and ast.state_id=state_value) then
+      raise sqlstate '42501' using message='Нет доступа к этому государству';
+    end if;
+  elsif path ~ '^admin/states/[0-9]+/characters$' then
+    if a.role<>'admin' then raise sqlstate '42501' using message='Нужна роль администратора'; end if;
+    state_value:=split_part(path,'/',3)::integer;
+  else
+    raise sqlstate '22023' using message='Некорректный запрос';
+  end if;
+  if not exists(select 1 from fauxlore.state_profiles where state_id=state_value) then
+    raise sqlstate 'P0002' using message='Государство не найдено';
+  end if;
+  result:=fauxlore.state_characters_payload(state_value);
+  return result;
+end $_$;
+
+
+--
+-- Name: charge_army_upkeep_before_turn(); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.charge_army_upkeep_before_turn() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare report_value jsonb; state_row record; formation_row record; cost numeric; total_cost numeric;
+ crown_balance numeric; closing_balance numeric; details jsonb; unpaid_mercenaries integer; home_city integer;
+begin
+ if new.year=old.year and new.turn=old.turn then return new; end if;
+ select report into report_value from fauxlore.turn_economy_reports where year=old.year and turn=old.turn for update;
+ if report_value is null then raise sqlstate '22023' using message='Не найден налоговый отчёт для расчётного хода'; end if;
+ for state_row in select state_id from fauxlore.state_profiles order by state_id loop
+  select balance into crown_balance from fauxlore.state_treasuries where state_id=state_row.state_id and estate='Корона' for update;
+  crown_balance:=coalesce(crown_balance,0);total_cost:=0;details:='[]'::jsonb;unpaid_mercenaries:=0;
+  for formation_row in select f.*,g.price mercenary_price,g.city_province_id,
+     (select coalesce(sum(case when u.name='Копейщик' then greatest(0,fu.quantity-f.free_upkeep_quantity)*u.upkeep*fauxlore.military_unit_cost_factor(f.state_id,u.id,'upkeep')
+       else fu.quantity*u.upkeep*fauxlore.military_unit_cost_factor(f.state_id,u.id,'upkeep') end),0) from fauxlore.military_formation_units fu
+       join fauxlore.military_unit_catalog u on u.id=fu.unit_id where fu.formation_id=f.id) regular_cost
+     from fauxlore.military_formations f left join fauxlore.mercenary_groups g on g.id=f.mercenary_group_id
+     where f.state_id=state_row.state_id and f.active and f.kind<>'militia' and not exists(select 1 from fauxlore.city_mercenary_companies cc where cc.formation_id=f.id and cc.status='hired') order by f.id loop
+    cost:=case when formation_row.kind='mercenary' then formation_row.mercenary_price*greatest(0,1+fauxlore.state_permanent_modifier_total(state_row.state_id,array['mercenary_upkeep'],null,null))*fauxlore.state_cost_multiplier(state_row.state_id) else formation_row.regular_cost end;
+    if formation_row.kind='mercenary' and crown_balance-total_cost<cost then
+      update fauxlore.military_formations set active=false,province_id=formation_row.city_province_id where id=formation_row.id;
+      update fauxlore.provinces set development=greatest(0,coalesce(development,0)-5) where id=formation_row.city_province_id;
+      unpaid_mercenaries:=unpaid_mercenaries+1;
+      details:=details||jsonb_build_array(jsonb_build_object('formation_id',formation_row.id,'name',formation_row.name,'dissolved',true));
+    else
+      total_cost:=total_cost+cost;
+      details:=details||jsonb_build_array(jsonb_build_object('formation_id',formation_row.id,'name',formation_row.name,'cost',cost));
+    end if;
+  end loop;
+  if unpaid_mercenaries>0 then
+    insert into fauxlore.military_mercenary_loyalty(state_id,remaining) values(state_row.state_id,.05*unpaid_mercenaries)
+      on conflict(state_id) do update set remaining=fauxlore.military_mercenary_loyalty.remaining+excluded.remaining;
+    update fauxlore.state_group_politics set loyalty=greatest(0,loyalty-.05*unpaid_mercenaries)
+      where state_id=state_row.state_id and group_type='estate' and group_key='Горожане';
+  end if;
+  if total_cost<>0 then
+    update fauxlore.state_treasuries set balance=balance-total_cost,updated_at=now()
+      where state_id=state_row.state_id and estate='Корона';
+    insert into fauxlore.state_budget_ledger(state_id,estate,year,turn,kind,unit_type_id,cash_delta,debt_delta,details)
+      values(state_row.state_id,'Корона',old.year,old.turn,'army_upkeep',null,-total_cost,0,
+        jsonb_build_object('formations',details));
+  end if;
+  select coalesce(sum(balance),0) into closing_balance from fauxlore.state_treasuries where state_id=state_row.state_id;
+  update fauxlore.state_profiles set treasury=closing_balance where state_id=state_row.state_id;
+  select coalesce(jsonb_agg(case when (x.value->>'id')::integer=state_row.state_id then
+   x.value||jsonb_build_object('army_upkeep',total_cost,'army_upkeep_paid',total_cost,
+     'army_upkeep_arrears',0,'closing_treasury',closing_balance,'army_details',details,
+     'tax_buckets',coalesce(x.value->'tax_buckets','{}'::jsonb)||jsonb_build_object('Корона',crown_balance-total_cost))
+   else x.value end order by x.ord),'[]'::jsonb) into report_value
+   from jsonb_array_elements(report_value) with ordinality x(value,ord);
+ end loop;
+ update fauxlore.turn_economy_reports set report=report_value where year=old.year and turn=old.turn;
+ return new;
+end $$;
 
 
 --
 -- Name: charge_garrison_before_turn(); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.charge_garrison_before_turn()
- RETURNS trigger
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $$
+CREATE FUNCTION fauxlore.charge_garrison_before_turn() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
 declare state_row record; site jsonb; sites jsonb; troop_cost numeric; total_cost numeric; fort_cost numeric;
   payer_row record; payers jsonb; closing numeric; tax jsonb; patches jsonb:='{}';
   s_ids integer[]:='{}'; s_troop numeric[]:='{}'; s_fort numeric[]:='{}'; s_payers jsonb[]:='{}';
@@ -2354,12 +2579,10 @@ end $$;
 -- Name: charge_port_upkeep_before_turn(); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.charge_port_upkeep_before_turn()
- RETURNS trigger
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $$
+CREATE FUNCTION fauxlore.charge_port_upkeep_before_turn() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
 declare r record; expense numeric; ids integer[]:='{}'; expenses numeric[]:='{}';
   closing numeric; tax jsonb; patches jsonb:='{}'; i integer;
 begin
@@ -2411,6 +2634,1131 @@ CREATE FUNCTION fauxlore.child_race_for_parents(race_a text, race_b text) RETURN
       then case when race_a='Люди' and race_b='Люди' then 'Люди'
                 when race_a='Эльфы' and race_b='Эльфы' then 'Эльфы' else 'Полуэльфы' end
     else null end;
+$$;
+
+
+--
+-- Name: city_mercenary_api(text, integer, jsonb); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.city_mercenary_api(action text, target_state integer DEFAULT NULL::integer, payload jsonb DEFAULT '{}'::jsonb) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  actor fauxlore.accounts;
+  sid integer;
+  company_row fauxlore.city_mercenary_companies;
+  company_key bigint;
+  price_value numeric;
+  crown_balance numeric;
+  formation_key bigint;
+  calendar_row record;
+begin
+  actor:=fauxlore.current_account();
+  if actor.id is null then raise sqlstate '42501' using message='Требуется авторизация'; end if;
+  sid:=coalesce(target_state,(select state_id from fauxlore.account_states where account_id=actor.id order by state_id limit 1));
+  if sid is null or not exists(select 1 from fauxlore.state_profiles where state_id=sid) then
+    raise sqlstate '22023' using message='Не выбрано государство';
+  end if;
+  if actor.role<>'admin' and not exists(select 1 from fauxlore.account_states
+      where account_id=actor.id and state_id=sid and layer='states') then
+    raise sqlstate '42501' using message='Нет доступа к государству';
+  end if;
+  select year,turn into calendar_row from fauxlore.game_calendar where singleton;
+
+  if action='snapshot' then
+    perform fauxlore.city_mercenary_reconcile_all();
+    return fauxlore.city_mercenary_snapshot(sid);
+  end if;
+
+  if action not in ('hire','dismiss') then
+    raise sqlstate '22023' using message='Неизвестное действие с городскими наёмниками';
+  end if;
+  if jsonb_typeof(payload) is distinct from 'object' then
+    raise sqlstate '22023' using message='Некорректные данные действия';
+  end if;
+  company_key:=nullif(payload->>'company_id','')::bigint;
+  if company_key is null then raise sqlstate '22023' using message='Не выбран городской отряд'; end if;
+  perform fauxlore.city_mercenary_reconcile_all();
+  perform 1 from fauxlore.state_profiles where state_id=sid for update;
+  select * into company_row from fauxlore.city_mercenary_companies
+    where id=company_key and state_id=sid for update;
+  if not found then raise sqlstate '22023' using message='Городской отряд не найден'; end if;
+
+  if action='hire' then
+    if company_row.status<>'offered' then raise sqlstate '22023' using message='Этот отряд уже нанят или расформирован'; end if;
+    if not fauxlore.city_mercenary_city_eligible(company_row.city_province_id,sid) then
+      raise sqlstate '22023' using message='Городской отряд доступен только законному владельцу неоккупированного города';
+    end if;
+    if company_row.domain='naval' and not exists(
+      select 1 from fauxlore.map_markers m
+      where m.province_id=company_row.home_province_id and m.type='port'
+        and fauxlore.military_port_accessible(sid,m.province_id)
+    ) then
+      raise sqlstate '22023' using message='Нет доступного порта для найма флотского отряда';
+    end if;
+    price_value:=fauxlore.city_mercenary_composition_price(sid,company_row.composition);
+    select balance into crown_balance from fauxlore.state_treasuries
+      where state_id=sid and estate='Корона' for update;
+    if coalesce(crown_balance,0)<price_value then
+      raise sqlstate '22023' using message='В казне Короны недостаточно монет для найма городского отряда';
+    end if;
+    insert into fauxlore.military_formations(state_id,name,domain,kind,province_id)
+      values(sid,company_row.name,company_row.domain,'mercenary',company_row.home_province_id)
+      returning id into formation_key;
+    update fauxlore.city_mercenary_companies
+      set status='hired',formation_id=formation_key,hired_year=calendar_row.year,
+          hired_turn=calendar_row.turn,updated_at=now()
+      where id=company_key;
+    update fauxlore.state_treasuries set balance=balance-price_value,updated_at=now()
+      where state_id=sid and estate='Корона';
+    update fauxlore.state_treasuries set balance=balance+price_value,updated_at=now()
+      where state_id=sid and estate='Горожане';
+    update fauxlore.state_profiles
+      set treasury=(select coalesce(sum(balance),0) from fauxlore.state_treasuries where state_id=sid)
+      where state_id=sid;
+    insert into fauxlore.city_mercenary_ledger(state_id,company_id,year,turn,kind,amount,payer_estate,recipient_estate,details)
+      values(sid,company_key,calendar_row.year,calendar_row.turn,'hire',price_value,'Корона','Горожане',
+        jsonb_build_object('formation_id',formation_key,'city_province_id',company_row.city_province_id));
+    return jsonb_build_object('formation_id',formation_key,'company_id',company_key,
+      'cost',price_value,'city_province_id',company_row.city_province_id,'domain',company_row.domain);
+  end if;
+
+  -- action='dismiss'
+  if company_row.status<>'hired' or company_row.formation_id is null then
+    raise sqlstate '22023' using message='Расторгнуть можно только действующий договор наёмного отряда';
+  end if;
+  if exists(select 1 from fauxlore.military_orders o
+      where o.formation_id=company_row.formation_id and o.status in ('pending','approved')) then
+    raise sqlstate '22023' using message='Сначала отмените приказ отряда';
+  end if;
+  if exists(select 1 from fauxlore.colonization_missions m
+      where m.fleet_id=company_row.formation_id and m.status='active') then
+    raise sqlstate '22023' using message='Флотилия занята колонизационной миссией';
+  end if;
+  if exists(select 1 from fauxlore.military_formations f
+      where f.transported_by=company_row.formation_id and f.active) then
+    raise sqlstate '22023' using message='На борту флотилии находятся войска';
+  end if;
+  if exists(select 1 from fauxlore.military_formations f
+      where f.id=company_row.formation_id and f.transported_by is not null) then
+    raise sqlstate '22023' using message='Отряд находится на борту флотилии';
+  end if;
+  perform fauxlore.city_mercenary_disband(company_key,'dismissed',calendar_row.year,calendar_row.turn);
+  return jsonb_build_object('dismissed',true,'company_id',company_key,'formation_id',company_row.formation_id);
+end
+$$;
+
+
+--
+-- Name: city_mercenary_band_size(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.city_mercenary_band_size(target_city integer) RETURNS integer
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select greatest(1,floor(p.population::numeric/15.0))::integer
+  from fauxlore.provinces p where p.id=target_city
+$$;
+
+
+--
+-- Name: city_mercenary_candidate_composition(integer, text); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.city_mercenary_candidate_composition(target_city integer, target_domain text) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  party_size integer;
+  race_name text;
+  religion_name text;
+  total_weight numeric;
+  composition jsonb := '{}'::jsonb;
+  result jsonb;
+  ship record;
+  ships_count integer;
+  used_slots integer := 0;
+  remaining_slots integer;
+begin
+  if target_domain not in ('land','naval') then return null; end if;
+  select fauxlore.city_mercenary_band_size(target_city) into party_size;
+  if party_size is null or party_size<1 then return null; end if;
+  select coalesce(race.name,'Люди'),coalesce(religion.name,'Стратерианство')
+    into race_name,religion_name
+  from fauxlore.provinces p
+  left join fauxlore.province_values rv on rv.province_id=p.id and rv.layer='races'
+  left join fauxlore.map_categories race on race.layer='races' and race.id=rv.category_id
+  left join fauxlore.province_values lv on lv.province_id=p.id and lv.layer='religions'
+  left join fauxlore.map_categories religion on religion.layer='religions' and religion.id=lv.category_id
+  where p.id=target_city;
+
+  if target_domain='land' then
+    with weights as (
+      select * from fauxlore.city_mercenary_unit_weights(race_name,religion_name,'land')
+    ), total as (
+      select sum(weight) total_weight from weights
+    ), exact_rows as (
+      select w.unit_id,w.weight,
+        party_size*w.weight/t.total_weight as exact_quantity,
+        floor(party_size*w.weight/t.total_weight)::integer as quantity
+      from weights w cross join total t
+    ), with_rank as (
+      select unit_id,weight,quantity,
+        row_number() over(order by exact_quantity-quantity desc,weight desc,unit_id) as extra_rank,
+        party_size-(select sum(quantity) from exact_rows) as extra_count
+      from exact_rows
+    ), final_rows as (
+      select unit_id,quantity+
+        case when extra_rank<=extra_count then 1 else 0 end as quantity
+      from with_rank
+    )
+    select coalesce(jsonb_agg(jsonb_build_object('unit_id',unit_id,'quantity',quantity)
+      order by unit_id) filter(where quantity>0),'[]'::jsonb)
+      into result
+    from final_rows;
+    if result='[]'::jsonb then return null; end if;
+    return result;
+  end if;
+
+  select sum(weight) into total_weight
+  from fauxlore.city_mercenary_unit_weights(race_name,religion_name,'naval');
+  if coalesce(total_weight,0)<=0 then return null; end if;
+
+  -- Сначала даём каждому типу кораблей его долю мест, затем заполняем
+  -- остаток судами, которые ещё помещаются в партию.
+  for ship in
+    select w.unit_id,w.crew,w.weight,
+      floor(party_size*w.weight/total_weight/w.crew)::integer as quantity
+    from fauxlore.city_mercenary_unit_weights(race_name,religion_name,'naval') w
+  loop
+    if ship.quantity>0 then
+      composition:=composition||jsonb_build_object(ship.unit_id::text,ship.quantity);
+      used_slots:=used_slots+ship.quantity*ship.crew;
+    end if;
+  end loop;
+
+  loop
+    remaining_slots:=party_size-used_slots;
+    exit when remaining_slots<=0;
+    select w.unit_id,w.crew,
+      party_size*w.weight/total_weight-
+        coalesce((composition->>w.unit_id::text)::integer,0)*w.crew as remaining_weight
+      into ship
+    from fauxlore.city_mercenary_unit_weights(race_name,religion_name,'naval') w
+    where w.crew<=remaining_slots
+    order by remaining_weight desc,w.weight desc,w.unit_id
+    limit 1;
+    exit when not found;
+    composition:=composition||jsonb_build_object(ship.unit_id::text,
+      coalesce((composition->>ship.unit_id::text)::integer,0)+1);
+    used_slots:=used_slots+ship.crew;
+  end loop;
+
+  if composition='{}'::jsonb then return null; end if;
+  select coalesce(jsonb_agg(jsonb_build_object('unit_id',key::bigint,'quantity',value::integer)
+    order by key::bigint),'[]'::jsonb)
+    into result
+  from jsonb_each_text(composition);
+  return result;
+end
+$$;
+
+
+--
+-- Name: city_mercenary_capacity_from_parts(jsonb, jsonb, jsonb); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.city_mercenary_capacity_from_parts(tax_buckets jsonb, trade_summary jsonb, military jsonb) RETURNS jsonb
+    LANGUAGE plpgsql IMMUTABLE
+    SET search_path TO ''
+    AS $$
+declare
+  ordinary_income numeric;
+  ordinary_expense numeric;
+  free_income numeric;
+begin
+  ordinary_income:=floor(
+    coalesce((tax_buckets->>'Горожане')::numeric,0)
+    +coalesce((trade_summary->'zone_income_by_estate'->>'Горожане')::numeric,0)
+    +coalesce((trade_summary->'adjusted_estate_income'->>'Горожане')::numeric,0)
+  );
+  ordinary_expense:=floor(
+    coalesce((military->'garrison_by_estate'->>'Горожане')::numeric,0)
+    +coalesce((military->'militia_by_estate'->>'Горожане')::numeric,0)
+  );
+  free_income:=greatest(0,ordinary_income-ordinary_expense);
+  return jsonb_build_object(
+    'ordinary_income',ordinary_income,
+    'ordinary_expense',ordinary_expense,
+    'free_income',free_income,
+    'capacity_limit',floor(free_income*0.5)
+  );
+end
+$$;
+
+
+--
+-- Name: city_mercenary_city_eligible(integer, integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.city_mercenary_city_eligible(target_province integer, target_state integer) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select fauxlore.city_mercenary_is_city(target_province)
+    and fauxlore.city_mercenary_owner(target_province)=target_state
+    and not fauxlore.city_mercenary_is_occupied(target_province)
+$$;
+
+
+--
+-- Name: city_mercenary_company_cost(bigint); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.city_mercenary_company_cost(company_key bigint) RETURNS numeric
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select fauxlore.city_mercenary_composition_cost(c.state_id,c.composition)
+  from fauxlore.city_mercenary_companies c where c.id=company_key
+$$;
+
+
+--
+-- Name: city_mercenary_company_price(bigint); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.city_mercenary_company_price(company_key bigint) RETURNS numeric
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select fauxlore.city_mercenary_composition_price(c.state_id,c.composition)
+  from fauxlore.city_mercenary_companies c where c.id=company_key
+$$;
+
+
+--
+-- Name: city_mercenary_composition_cost(integer, jsonb); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.city_mercenary_composition_cost(target_state integer, composition_value jsonb) RETURNS numeric
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select floor(coalesce(sum((item->>'quantity')::numeric*u.hire_cost*
+    fauxlore.city_mercenary_unit_hire_factor(target_state,u.id)),0))
+  from jsonb_array_elements(composition_value) item
+  join fauxlore.military_unit_catalog u on u.id=(item->>'unit_id')::bigint
+$$;
+
+
+--
+-- Name: city_mercenary_composition_headcount(jsonb); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.city_mercenary_composition_headcount(composition_value jsonb) RETURNS numeric
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select coalesce(sum((item->>'quantity')::numeric*u.recruit_cost),0)
+  from jsonb_array_elements(composition_value) item
+  join fauxlore.military_unit_catalog u on u.id=(item->>'unit_id')::bigint
+$$;
+
+
+--
+-- Name: city_mercenary_composition_price(integer, jsonb); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.city_mercenary_composition_price(target_state integer, composition_value jsonb) RETURNS numeric
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select floor(fauxlore.city_mercenary_composition_cost(target_state,composition_value)*
+    fauxlore.city_mercenary_loyalty_multiplier(fauxlore.city_mercenary_loyalty(target_state)))
+$$;
+
+
+--
+-- Name: city_mercenary_disband(bigint, text, integer, integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.city_mercenary_disband(company_key bigint, reason_value text, year_value integer, turn_value integer) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare company_row fauxlore.city_mercenary_companies;
+begin
+  select * into company_row from fauxlore.city_mercenary_companies
+  where id=company_key for update;
+  if not found or company_row.status='disbanded' then return false; end if;
+  if company_row.status='hired' and company_row.formation_id is not null then
+    update fauxlore.military_formations
+      set active=false,leader_id=null
+      where id=company_row.formation_id and active;
+  end if;
+  update fauxlore.city_mercenary_companies
+    set status='disbanded',disbanded_reason=reason_value,updated_at=now()
+    where id=company_key;
+  insert into fauxlore.city_mercenary_ledger(state_id,company_id,year,turn,kind,amount,details)
+    values(company_row.state_id,company_key,coalesce(year_value,0),coalesce(turn_value,0),
+      'disbanded',0,jsonb_build_object('reason',reason_value,'city_province_id',company_row.city_province_id));
+  return true;
+end
+$$;
+
+
+--
+-- Name: city_mercenary_enforce_recruit_limit(integer, integer, integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.city_mercenary_enforce_recruit_limit(target_state integer, year_value integer, turn_value integer) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  limit_value integer;
+  total_people numeric;
+  company_key bigint;
+  company_status text;
+  changed_count integer:=0;
+begin
+  select recruit_limit into limit_value from fauxlore.city_mercenary_state_budget where state_id=target_state;
+  if limit_value is null then return 0; end if;
+  loop
+    select coalesce(sum(fauxlore.city_mercenary_composition_headcount(c.composition)),0)
+      into total_people
+    from fauxlore.city_mercenary_companies c
+    where c.state_id=target_state and c.status in ('offered','hired');
+    exit when total_people<=limit_value;
+    company_key:=null;company_status:=null;
+    select c.id,c.status into company_key,company_status
+      from fauxlore.city_mercenary_companies c
+      where c.state_id=target_state and c.status='offered'
+      order by c.id desc limit 1;
+    if company_key is null then
+      select c.id,c.status into company_key,company_status
+        from fauxlore.city_mercenary_companies c
+        where c.state_id=target_state and c.status='hired'
+        order by c.id desc limit 1;
+    end if;
+    exit when company_key is null;
+    if fauxlore.city_mercenary_disband(company_key,'recruit_limit',year_value,turn_value) then changed_count:=changed_count+1; end if;
+  end loop;
+  return changed_count;
+end
+$$;
+
+
+--
+-- Name: city_mercenary_ensure_state_budget(integer, integer, integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.city_mercenary_ensure_state_budget(target_state integer, year_value integer, turn_value integer) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  budget_row fauxlore.city_mercenary_state_budget;
+  recruit_limit_value integer;
+begin
+  select * into budget_row from fauxlore.city_mercenary_state_budget
+    where state_id=target_state for update;
+  if not found or budget_row.refreshed_turn is null
+     or turn_value-budget_row.refreshed_turn>=8 then
+    return fauxlore.city_mercenary_refresh_state_budget(target_state);
+  end if;
+  recruit_limit_value:=greatest(0,coalesce((fauxlore.state_recruitment(target_state)->>'recruit_limit')::integer,0));
+  update fauxlore.city_mercenary_state_budget
+    set recruit_limit=recruit_limit_value
+    where state_id=target_state;
+  return jsonb_build_object('cached',true,'capacity_limit',budget_row.capacity_limit,
+    'ordinary_income',budget_row.ordinary_income,'ordinary_expense',budget_row.ordinary_expense,
+    'free_income',budget_row.free_income,'recruit_limit',recruit_limit_value);
+end
+$$;
+
+
+--
+-- Name: city_mercenary_finish_turn_before(); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.city_mercenary_finish_turn_before() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare state_row record;
+begin
+  if (new.year,new.turn)=(old.year,old.turn) then return new; end if;
+  perform fauxlore.city_mercenary_reconcile_all();
+  for state_row in select state_id from fauxlore.state_profiles order by state_id loop
+    perform fauxlore.city_mercenary_ensure_state_budget(state_row.state_id,old.year,old.turn);
+    perform fauxlore.city_mercenary_enforce_recruit_limit(state_row.state_id,old.year,old.turn);
+    perform fauxlore.city_mercenary_settle_state(state_row.state_id,old.year,old.turn);
+    perform fauxlore.city_mercenary_generate_for_state(state_row.state_id,old.year,old.turn);
+  end loop;
+
+  update fauxlore.turn_economy_reports rep
+    set report=(
+      select jsonb_agg(
+        e.value||jsonb_build_object(
+          'army_upkeep',coalesce((e.value->>'army_upkeep')::numeric,0)+coalesce(mc.upkeep,0),
+          'army_upkeep_paid',coalesce((e.value->>'army_upkeep_paid')::numeric,0)+coalesce(mc.upkeep,0),
+          'city_mercenary_upkeep',coalesce(mc.upkeep,0),
+          'city_mercenary_income',coalesce(mc.upkeep,0),
+          'city_mercenary_readiness',coalesce(mc.readiness,0),
+          'city_mercenary_formation',coalesce(mc.formation,0),
+          'closing_treasury',(select coalesce(sum(st.balance),0) from fauxlore.state_treasuries st
+            where st.state_id=(e.value->>'id')::integer),
+          'tax_buckets',(select coalesce(jsonb_object_agg(st.estate,st.balance),'{}'::jsonb)
+            from fauxlore.state_treasuries st where st.state_id=(e.value->>'id')::integer)
+        ) order by e.ord
+      )
+      from jsonb_array_elements(rep.report) with ordinality e(value,ord)
+      left join (
+        select l.state_id,
+          sum(l.amount) filter(where l.kind='upkeep') as upkeep,
+          sum(l.amount) filter(where l.kind='readiness') as readiness,
+          sum(l.amount) filter(where l.kind='formation') as formation
+        from fauxlore.city_mercenary_ledger l
+        where l.year=old.year and l.turn=old.turn
+        group by l.state_id
+      ) mc on mc.state_id=(e.value->>'id')::integer
+    )
+  where rep.year=old.year and rep.turn=old.turn;
+  return new;
+end
+$$;
+
+
+--
+-- Name: city_mercenary_generate_for_state(integer, integer, integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.city_mercenary_generate_for_state(target_state integer, year_value integer, turn_value integer) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  budget_row record;
+  summary jsonb;
+  remaining_finance numeric;
+  remaining_people numeric;
+  created_count integer:=0;
+  inner_created boolean;
+  changed boolean;
+  city_row record;
+  preferred_domain text;
+  domain_try text;
+  try_no integer;
+  composition_value jsonb;
+  headcount_value numeric;
+  cost_value numeric;
+  balance_value numeric;
+  company_key bigint;
+begin
+  if not exists(select 1 from fauxlore.city_mercenary_state_budget where state_id=target_state) then
+    perform fauxlore.city_mercenary_refresh_state_budget(target_state);
+  end if;
+  select * into budget_row from fauxlore.city_mercenary_state_budget where state_id=target_state;
+  summary:=fauxlore.city_mercenary_state_summary(target_state);
+  remaining_finance:=greatest(0,budget_row.capacity_limit-coalesce((summary->>'exposure')::numeric,0));
+  remaining_people:=greatest(0,budget_row.recruit_limit-coalesce((summary->>'headcount')::numeric,0));
+  if remaining_finance<=0 or remaining_people<=0 then
+    return jsonb_build_object('created',0);
+  end if;
+
+  for attempt in 1..2000 loop
+    changed:=false;
+    for city_row in
+      select p.id,p.name,p.population,
+        fauxlore.city_mercenary_port(p.id,target_state) as port_key,
+        (select count(*) from fauxlore.city_mercenary_companies c
+          where c.city_province_id=p.id and c.state_id=target_state and c.status in ('offered','hired')) as company_count,
+        (select count(*) from fauxlore.city_mercenary_companies c
+          where c.city_province_id=p.id and c.state_id=target_state and c.status in ('offered','hired') and c.domain='land') as land_count,
+        (select count(*) from fauxlore.city_mercenary_companies c
+          where c.city_province_id=p.id and c.state_id=target_state and c.status in ('offered','hired') and c.domain='naval') as naval_count
+      from fauxlore.provinces p
+      join fauxlore.province_values pv on pv.province_id=p.id and pv.layer='states' and pv.category_id=target_state
+      where p.kind='land'
+        and exists(select 1 from fauxlore.map_markers m
+          where m.province_id=p.id and m.type in ('city','capital'))
+        and not fauxlore.city_mercenary_is_occupied(p.id)
+      order by company_count,p.population desc,p.id
+    loop
+      if city_row.port_key is not null and city_row.naval_count<=city_row.land_count then
+        preferred_domain:='naval';
+      else
+        preferred_domain:='land';
+      end if;
+      inner_created:=false;
+      for try_no in 1..2 loop
+        if try_no=1 then
+          domain_try:=preferred_domain;
+        else
+          domain_try:=case preferred_domain when 'land' then 'naval' else 'land' end;
+        end if;
+        continue when domain_try='naval' and city_row.port_key is null;
+        composition_value:=fauxlore.city_mercenary_candidate_composition(city_row.id,domain_try);
+        continue when composition_value is null;
+        headcount_value:=fauxlore.city_mercenary_composition_headcount(composition_value);
+        cost_value:=fauxlore.city_mercenary_composition_cost(target_state,composition_value);
+        continue when headcount_value<=0 or cost_value>remaining_finance or headcount_value>remaining_people;
+        select balance into balance_value from fauxlore.state_treasuries
+          where state_id=target_state and estate='Горожане' for update;
+        continue when coalesce(balance_value,0)<cost_value;
+
+        insert into fauxlore.city_mercenary_companies(state_id,city_province_id,home_province_id,domain,name,
+          composition,status,created_year,created_turn)
+        values(target_state,city_row.id,
+          case when domain_try='naval' then city_row.port_key else city_row.id end,
+          domain_try,'Городской отряд',
+          composition_value,'offered',year_value,turn_value)
+        returning id into company_key;
+        update fauxlore.city_mercenary_companies
+          set name=left(city_row.name,60)||' · горожане '||company_key
+          where id=company_key;
+        update fauxlore.state_treasuries set balance=balance-cost_value,updated_at=now()
+          where state_id=target_state and estate='Горожане';
+        insert into fauxlore.city_mercenary_ledger(state_id,company_id,year,turn,kind,amount,payer_estate,details)
+          values(target_state,company_key,year_value,turn_value,'formation',cost_value,'Горожане',
+            jsonb_build_object('city_province_id',city_row.id,'domain',domain_try,'headcount',headcount_value));
+        remaining_finance:=remaining_finance-cost_value;
+        remaining_people:=remaining_people-headcount_value;
+        created_count:=created_count+1;
+        changed:=true;
+        inner_created:=true;
+        exit;
+      end loop;
+      exit when remaining_finance<=0 or remaining_people<=0;
+    end loop;
+    exit when not changed or remaining_finance<=0 or remaining_people<=0;
+  end loop;
+
+  if created_count>0 then
+    update fauxlore.state_profiles
+      set treasury=(select coalesce(sum(balance),0) from fauxlore.state_treasuries where state_id=target_state)
+      where state_id=target_state;
+  end if;
+  return jsonb_build_object('created',created_count,'remaining_finance',remaining_finance,
+    'remaining_people',remaining_people);
+end
+$$;
+
+
+--
+-- Name: city_mercenary_is_city(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.city_mercenary_is_city(target_province integer) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select exists(select 1 from fauxlore.map_markers m
+    where m.province_id=target_province and m.type in ('city','capital'))
+$$;
+
+
+--
+-- Name: city_mercenary_is_occupied(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.city_mercenary_is_occupied(target_province integer) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select coalesce(p.occupation is not null
+    and lower(p.occupation)<>lower(coalesce(owner.name,'')),false)
+  from fauxlore.provinces p
+  left join fauxlore.province_values pv on pv.province_id=p.id and pv.layer='states'
+  left join fauxlore.map_categories owner on owner.layer='states' and owner.id=pv.category_id
+  where p.id=target_province
+$$;
+
+
+--
+-- Name: city_mercenary_loyalty(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.city_mercenary_loyalty(target_state integer) RETURNS numeric
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select round(100*greatest(0,least(1,coalesce((
+    select l.effective_loyalty from fauxlore.effective_estate_loyalties(target_state) l
+    where l.name='Горожане'
+  ),0.5))),6)
+$$;
+
+
+--
+-- Name: city_mercenary_loyalty_multiplier(numeric); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.city_mercenary_loyalty_multiplier(loyalty_points numeric) RETURNS numeric
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO ''
+    AS $$
+  select case
+    when greatest(0,least(100,loyalty_points))<60
+      then 1.5+0.02*(60-greatest(0,least(100,loyalty_points)))
+    when greatest(0,least(100,loyalty_points))<=80 then 1.5
+    else greatest(1.10,1.5-0.02*(greatest(0,least(100,loyalty_points))-80))
+  end
+$$;
+
+
+--
+-- Name: city_mercenary_owner(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.city_mercenary_owner(target_province integer) RETURNS integer
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select pv.category_id
+  from fauxlore.province_values pv
+  where pv.province_id=target_province and pv.layer='states'
+  limit 1
+$$;
+
+
+--
+-- Name: city_mercenary_port(integer, integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.city_mercenary_port(target_city integer, target_state integer) RETURNS integer
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select m.province_id
+  from fauxlore.map_markers m
+  join fauxlore.map_adjacency adj on adj.singleton
+  where m.type='port'
+    and exists(
+      select 1 from jsonb_array_elements_text(
+        coalesce(adj.neighbors->target_city::text,'[]'::jsonb)
+      ) n(value)
+      where n.value::integer=m.province_id
+    )
+    and fauxlore.military_port_accessible(target_state,m.province_id)
+  order by case when m.state_id=target_state then 0 else 1 end,m.id
+  limit 1
+$$;
+
+
+--
+-- Name: city_mercenary_reconcile_all(); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.city_mercenary_reconcile_all() RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  company_row fauxlore.city_mercenary_companies;
+  calendar_row record;
+  changed_count integer:=0;
+begin
+  select year,turn into calendar_row from fauxlore.game_calendar where singleton;
+  for company_row in
+    select * from fauxlore.city_mercenary_companies
+    where status in ('offered','hired')
+    order by id
+    for update
+  loop
+    if not fauxlore.city_mercenary_is_city(company_row.city_province_id) then
+      if fauxlore.city_mercenary_disband(company_row.id,'not_a_city',calendar_row.year,calendar_row.turn) then changed_count:=changed_count+1; end if;
+    elsif fauxlore.city_mercenary_owner(company_row.city_province_id) is distinct from company_row.state_id then
+      if fauxlore.city_mercenary_disband(company_row.id,'owner_changed',calendar_row.year,calendar_row.turn) then changed_count:=changed_count+1; end if;
+    elsif company_row.status='offered' and fauxlore.city_mercenary_is_occupied(company_row.city_province_id) then
+      if fauxlore.city_mercenary_disband(company_row.id,'city_occupied',calendar_row.year,calendar_row.turn) then changed_count:=changed_count+1; end if;
+    elsif company_row.status='hired' and (
+      company_row.formation_id is null
+      or not exists(select 1 from fauxlore.military_formations f
+        where f.id=company_row.formation_id and f.active and f.kind='mercenary')
+    ) then
+      if fauxlore.city_mercenary_disband(company_row.id,'formation_lost',calendar_row.year,calendar_row.turn) then changed_count:=changed_count+1; end if;
+    end if;
+  end loop;
+  return changed_count;
+end
+$$;
+
+
+--
+-- Name: city_mercenary_refresh_state_budget(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.city_mercenary_refresh_state_budget(target_state integer) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  tax_buckets jsonb;
+  trade_summary jsonb;
+  military jsonb;
+  capacity jsonb;
+  recruit_limit_value integer;
+  calendar_row record;
+begin
+  select coalesce(jsonb_object_agg(f.estate,f.amount),'{}'::jsonb)
+    into tax_buckets
+  from fauxlore.state_tax_forecast(target_state) f;
+  trade_summary:=fauxlore.state_trade_forecast_summary(target_state);
+  military:=fauxlore.military_upkeep_summary(target_state);
+  capacity:=fauxlore.city_mercenary_capacity_from_parts(tax_buckets,trade_summary,military);
+  recruit_limit_value:=greatest(0,coalesce((fauxlore.state_recruitment(target_state)->>'recruit_limit')::integer,0));
+  select year,turn into calendar_row from fauxlore.game_calendar where singleton;
+  insert into fauxlore.city_mercenary_state_budget(state_id,ordinary_income,ordinary_expense,free_income,
+      capacity_limit,recruit_limit,refreshed_year,refreshed_turn,refreshed_at)
+    values(target_state,(capacity->>'ordinary_income')::numeric,(capacity->>'ordinary_expense')::numeric,
+      (capacity->>'free_income')::numeric,(capacity->>'capacity_limit')::numeric,
+      recruit_limit_value,calendar_row.year,calendar_row.turn,now())
+  on conflict(state_id) do update set
+    ordinary_income=excluded.ordinary_income,ordinary_expense=excluded.ordinary_expense,
+    free_income=excluded.free_income,capacity_limit=excluded.capacity_limit,
+    recruit_limit=excluded.recruit_limit,refreshed_year=excluded.refreshed_year,
+    refreshed_turn=excluded.refreshed_turn,refreshed_at=now();
+  return capacity||jsonb_build_object('recruit_limit',recruit_limit_value);
+end
+$$;
+
+
+--
+-- Name: city_mercenary_settle_state(integer, integer, integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.city_mercenary_settle_state(target_state integer, year_value integer, turn_value integer) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  company_row record;
+  loyalty_multiplier numeric;
+  company_cost numeric;
+  company_price numeric;
+  crown_balance numeric;
+  burgher_balance numeric;
+  paid_upkeep numeric:=0;
+  paid_readiness numeric:=0;
+  paid_count integer:=0;
+begin
+  loyalty_multiplier:=fauxlore.city_mercenary_loyalty_multiplier(fauxlore.city_mercenary_loyalty(target_state));
+  for company_row in
+    select c.* from fauxlore.city_mercenary_companies c
+    where c.state_id=target_state and c.status='hired'
+    order by c.id for update
+  loop
+    company_cost:=fauxlore.city_mercenary_company_cost(company_row.id);
+    company_price:=floor(company_cost*loyalty_multiplier);
+    select balance into crown_balance from fauxlore.state_treasuries
+      where state_id=target_state and estate='Корона' for update;
+    if coalesce(crown_balance,0)<company_price then
+      perform fauxlore.city_mercenary_disband(company_row.id,'unpaid_upkeep',year_value,turn_value);
+    else
+      update fauxlore.state_treasuries set balance=balance-company_price,updated_at=now()
+        where state_id=target_state and estate='Корона';
+      update fauxlore.state_treasuries set balance=balance+company_price,updated_at=now()
+        where state_id=target_state and estate='Горожане';
+      insert into fauxlore.city_mercenary_ledger(state_id,company_id,year,turn,kind,amount,payer_estate,recipient_estate,details)
+        values(target_state,company_row.id,year_value,turn_value,'upkeep',company_price,'Корона','Горожане',
+          jsonb_build_object('formation_id',company_row.formation_id,'city_province_id',company_row.city_province_id));
+      paid_upkeep:=paid_upkeep+company_price;
+      paid_count:=paid_count+1;
+    end if;
+  end loop;
+
+  for company_row in
+    select c.* from fauxlore.city_mercenary_companies c
+    where c.state_id=target_state and c.status='offered'
+    order by c.id for update
+  loop
+    company_cost:=fauxlore.city_mercenary_company_cost(company_row.id);
+    select balance into burgher_balance from fauxlore.state_treasuries
+      where state_id=target_state and estate='Горожане' for update;
+    if coalesce(burgher_balance,0)<company_cost then
+      perform fauxlore.city_mercenary_disband(company_row.id,'unpaid_readiness',year_value,turn_value);
+    else
+      update fauxlore.state_treasuries set balance=balance-company_cost,updated_at=now()
+        where state_id=target_state and estate='Горожане';
+      insert into fauxlore.city_mercenary_ledger(state_id,company_id,year,turn,kind,amount,payer_estate,details)
+        values(target_state,company_row.id,year_value,turn_value,'readiness',company_cost,'Горожане',
+          jsonb_build_object('city_province_id',company_row.city_province_id));
+      paid_readiness:=paid_readiness+company_cost;
+      paid_count:=paid_count+1;
+    end if;
+  end loop;
+
+  if paid_count>0 then
+    update fauxlore.state_profiles
+      set treasury=(select coalesce(sum(balance),0) from fauxlore.state_treasuries where state_id=target_state)
+      where state_id=target_state;
+  end if;
+  return jsonb_build_object('upkeep',paid_upkeep,'readiness',paid_readiness,'paid_count',paid_count);
+end
+$$;
+
+
+--
+-- Name: city_mercenary_snapshot(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.city_mercenary_snapshot(target_state integer) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  budget_row record;
+  summary jsonb;
+  calendar_row record;
+  companies jsonb:='[]'::jsonb;
+  company_row record;
+  city_name text;
+  race_name text;
+  religion_name text;
+  city_occupied boolean;
+  owner_state integer;
+  crown_balance numeric;
+  cost_value numeric;
+  price_value numeric;
+  headcount_value numeric;
+  loyalty_multiplier numeric;
+  leader_id_value bigint;
+  leader_name_value text;
+  unit_list jsonb;
+  blocked_reason_value text;
+  can_hire_value boolean;
+begin
+  if not exists(select 1 from fauxlore.city_mercenary_state_budget where state_id=target_state) then
+    perform fauxlore.city_mercenary_refresh_state_budget(target_state);
+  end if;
+  select * into budget_row from fauxlore.city_mercenary_state_budget where state_id=target_state;
+  select year,turn into calendar_row from fauxlore.game_calendar where singleton;
+  summary:=fauxlore.city_mercenary_state_summary(target_state);
+  loyalty_multiplier:=(summary->>'loyalty_multiplier')::numeric;
+  select balance into crown_balance from fauxlore.state_treasuries
+    where state_id=target_state and estate='Корона';
+  crown_balance:=coalesce(crown_balance,0);
+
+  for company_row in
+    select c.* from fauxlore.city_mercenary_companies c
+    where c.state_id=target_state and c.status in ('offered','hired')
+    order by case when c.status='offered' then 0 else 1 end,c.city_province_id,c.id
+  loop
+    select p.name,coalesce(race.name,'—'),coalesce(religion.name,'—'),
+      fauxlore.city_mercenary_is_occupied(p.id),fauxlore.city_mercenary_owner(p.id)
+      into city_name,race_name,religion_name,city_occupied,owner_state
+    from fauxlore.provinces p
+    left join fauxlore.province_values rv on rv.province_id=p.id and rv.layer='races'
+    left join fauxlore.map_categories race on race.layer='races' and race.id=rv.category_id
+    left join fauxlore.province_values lv on lv.province_id=p.id and lv.layer='religions'
+    left join fauxlore.map_categories religion on religion.layer='religions' and religion.id=lv.category_id
+    where p.id=company_row.city_province_id;
+    cost_value:=fauxlore.city_mercenary_composition_cost(target_state,company_row.composition);
+    price_value:=floor(cost_value*loyalty_multiplier);
+    headcount_value:=fauxlore.city_mercenary_composition_headcount(company_row.composition);
+    leader_id_value:=null;leader_name_value:=null;
+    if company_row.formation_id is not null then
+      select f.leader_id,l.name into leader_id_value,leader_name_value
+      from fauxlore.military_formations f
+      left join fauxlore.military_leaders l on l.id=f.leader_id
+      where f.id=company_row.formation_id;
+    end if;
+    select coalesce(jsonb_agg(jsonb_build_object(
+        'unit_id',u.id,'name',u.name,'quantity',(item->>'quantity')::integer,'crew',u.recruit_cost)
+      order by u.id),'[]'::jsonb)
+      into unit_list
+    from jsonb_array_elements(company_row.composition) item
+    join fauxlore.military_unit_catalog u on u.id=(item->>'unit_id')::bigint;
+
+    blocked_reason_value:=null;
+    if company_row.status='offered' then
+      if city_occupied then
+        blocked_reason_value:='Город оккупирован: нанимать городских наёмников нельзя';
+      elsif owner_state is distinct from target_state then
+        blocked_reason_value:='Город больше не принадлежит государству';
+      elsif crown_balance<price_value then
+        blocked_reason_value:='В казне Короны недостаточно монет для найма';
+      elsif company_row.domain='naval' and not exists(
+        select 1 from fauxlore.map_markers m
+        where m.province_id=company_row.home_province_id and m.type='port'
+          and fauxlore.military_port_accessible(target_state,m.province_id)
+      ) then
+        blocked_reason_value:='Нет доступного порта для найма флотского отряда';
+      end if;
+    end if;
+    can_hire_value:=company_row.status='offered' and blocked_reason_value is null;
+
+    companies:=companies||jsonb_build_array(jsonb_build_object(
+      'id',company_row.id,'state_id',company_row.state_id,'name',company_row.name,
+      'city_province_id',company_row.city_province_id,'city_name',city_name,
+      'home_province_id',company_row.home_province_id,'domain',company_row.domain,
+      'race_name',race_name,'religion_name',religion_name,
+      'composition',company_row.composition,'units',unit_list,
+      'status',company_row.status,'formation_id',company_row.formation_id,
+      'leader_id',leader_id_value,'leader_name',leader_name_value,
+      'cost',cost_value,'hire_price',price_value,'upkeep_price',price_value,
+      'headcount',headcount_value,'city_occupied',city_occupied,
+      'can_hire',can_hire_value,'blocked_reason',blocked_reason_value,
+      'created_year',company_row.created_year,'created_turn',company_row.created_turn,
+      'hired_year',company_row.hired_year,'hired_turn',company_row.hired_turn
+    ));
+  end loop;
+
+  return jsonb_build_object(
+    'state_id',target_state,'year',calendar_row.year,'turn',calendar_row.turn,
+    'loyalty_percent',summary->'loyalty_percent','loyalty_multiplier',loyalty_multiplier,
+    'ordinary_income',budget_row.ordinary_income,'ordinary_expense',budget_row.ordinary_expense,
+    'free_income',budget_row.free_income,'capacity_limit',budget_row.capacity_limit,
+    'exposure',summary->'exposure','headcount',summary->'headcount',
+    'upkeep',summary->'upkeep','readiness',summary->'readiness','income',summary->'income',
+    'recruit_limit',budget_row.recruit_limit,
+    'remaining_finance',greatest(0,budget_row.capacity_limit-coalesce((summary->>'exposure')::numeric,0)),
+    'remaining_headcount',greatest(0,budget_row.recruit_limit-coalesce((summary->>'headcount')::numeric,0)),
+    'offered_count',summary->'offered_count','hired_count',summary->'hired_count',
+    'budget_refreshed_year',budget_row.refreshed_year,'budget_refreshed_turn',budget_row.refreshed_turn,
+    'companies',companies
+  );
+end
+$$;
+
+
+--
+-- Name: city_mercenary_state_summary(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.city_mercenary_state_summary(target_state integer) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  company_row record;
+  loyalty_value numeric;
+  loyalty_multiplier numeric;
+  company_cost numeric;
+  company_headcount numeric;
+  exposure numeric:=0;
+  headcount numeric:=0;
+  upkeep numeric:=0;
+  readiness numeric:=0;
+  offered_count integer:=0;
+  hired_count integer:=0;
+begin
+  loyalty_value:=fauxlore.city_mercenary_loyalty(target_state);
+  loyalty_multiplier:=fauxlore.city_mercenary_loyalty_multiplier(loyalty_value);
+  for company_row in
+    select c.id,c.status,c.composition
+    from fauxlore.city_mercenary_companies c
+    where c.state_id=target_state and c.status in ('offered','hired')
+    order by c.id
+  loop
+    company_cost:=fauxlore.city_mercenary_composition_cost(target_state,company_row.composition);
+    company_headcount:=fauxlore.city_mercenary_composition_headcount(company_row.composition);
+    exposure:=exposure+company_cost;
+    headcount:=headcount+company_headcount;
+    if company_row.status='hired' then
+      upkeep:=upkeep+floor(company_cost*loyalty_multiplier);
+      hired_count:=hired_count+1;
+    else
+      readiness:=readiness+company_cost;
+      offered_count:=offered_count+1;
+    end if;
+  end loop;
+  return jsonb_build_object(
+    'loyalty_percent',loyalty_value,
+    'loyalty_multiplier',loyalty_multiplier,
+    'exposure',exposure,
+    'headcount',headcount,
+    'upkeep',upkeep,
+    'income',upkeep,
+    'readiness',readiness,
+    'offered_count',offered_count,
+    'hired_count',hired_count
+  );
+end
+$$;
+
+
+--
+-- Name: city_mercenary_unit_hire_factor(integer, bigint); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.city_mercenary_unit_hire_factor(target_state integer, target_unit bigint) RETURNS numeric
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select greatest(0,1+fauxlore.state_permanent_modifier_total(target_state,
+    array_remove(array[
+      'mercenary_hire_cost',
+      case when u.domain='naval' then 'fleet_hire_cost' end,
+      case when u.domain='naval' then 'ship_hire_cost' end,
+      case when u.category='Пехота' then 'infantry_hire_cost' end,
+      case when u.category='Кавалерия' then 'cavalry_hire_cost' end,
+      case when u.name='Лучник' then 'archer_hire_cost' end,
+      case when u.name='Арбалетчик' then 'crossbow_hire_cost' end,
+      case when u.name='Пищальник' then 'firearms_hire_cost' end,
+      case when u.name in ('Лучник','Арбалетчик','Пищальник') then 'ranged_hire_cost' end
+    ]::text[],null),null,null))*fauxlore.state_cost_multiplier(target_state)
+  from fauxlore.military_unit_catalog u where u.id=target_unit
+$$;
+
+
+--
+-- Name: city_mercenary_unit_weights(text, text, text); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.city_mercenary_unit_weights(target_race text, target_religion text, domain_key text) RETURNS TABLE(unit_id bigint, unit_name text, crew integer, weight numeric)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  with base(unit_name,domain_name,base_weight,human_mul,dwarf_mul,elf_mul,halfelf_mul,beast_mul,
+            orthodox_mul,straty_mul,atom_mul,astro_mul,vital_mul) as (values
+    ('Копейщик','land',20::numeric,1.0,0.7,0.9,1.0,1.1,0.8,1.0,0.9,0.7,1.6),
+    ('Сержант','land',12,1.0,2.5,0.45,1.0,1.8,1.9,1.0,0.7,0.5,0.7),
+    ('Пикинёр','land',8,1.0,2.0,0.3,0.9,0.8,1.4,1.0,0.7,0.5,0.5),
+    ('Лучник','land',12,1.2,0.35,2.8,1.2,0.2,0.7,1.0,0.6,1.8,1.5),
+    ('Арбалетчик','land',8,1.0,2.2,0.6,1.1,0.25,0.9,1.0,2.2,0.8,0.6),
+    ('Пищальник','land',3,1.0,1.8,0.2,0.4,0.1,0.7,1.0,5.0,0.4,0.2),
+    ('Всадник','land',10,1.0,0.0,0.5,1.0,1.5,1.2,1.0,0.5,1.6,1.2),
+    ('Конный сержант','land',5,1.0,0.0,0.0,0.7,1.2,1.8,1.0,0.5,0.7,0.5),
+    ('Конный лучник','land',6,1.0,0.0,2.2,1.4,0.3,0.8,1.0,0.5,2.8,1.1),
+    ('Маркитант','land',3,1.0,1.0,1.0,1.1,0.8,0.8,1.0,1.0,1.0,1.1),
+    ('Когг','naval',35,1.2,0.6,0.9,1.0,1.1,0.8,1.0,1.0,1.3,1.4),
+    ('Неф','naval',15,1.0,0.2,0.5,1.0,0.7,1.4,1.0,0.8,0.7,0.8),
+    ('Галера','naval',30,0.9,0.4,1.1,1.0,1.0,0.7,1.0,1.1,1.1,0.9),
+    ('Галеас','naval',20,0.7,0.1,0.5,1.0,0.6,1.4,1.0,0.9,0.6,0.7)
+  ), weighted as (
+    select b.unit_name,b.domain_name,
+      b.base_weight*
+      case target_race
+        when 'Люди' then b.human_mul
+        when 'Дварфы' then b.dwarf_mul
+        when 'Эльфы' then b.elf_mul
+        when 'Полуэльфы' then b.halfelf_mul
+        when 'Зверолюди' then b.beast_mul
+        else 1.0
+      end*
+      case target_religion
+        when 'Правоверие' then b.orthodox_mul
+        when 'Стратерианство' then b.straty_mul
+        when 'Атомизм' then b.atom_mul
+        when 'Астроизм' then b.astro_mul
+        when 'Витализм' then b.vital_mul
+        else 1.0
+      end as weight
+    from base b
+  )
+  select u.id,u.name,u.recruit_cost,round(w.weight,6)
+  from weighted w
+  join fauxlore.military_unit_catalog u on u.name=w.unit_name and u.active and u.hireable
+  where w.domain_name=domain_key and w.weight>0
+  order by u.id
 $$;
 
 
@@ -2585,6 +3933,47 @@ begin
   update fauxlore.turn_economy_reports set report=coalesce(report_value,'[]'::jsonb) where year=new.year and turn=new.turn;
   return null;
 end $$;
+
+
+--
+-- Name: close_kin_penalty(bigint, bigint); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.close_kin_penalty(first_id bigint, second_id bigint) RETURNS numeric
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  with recursive anc(side,id,depth) as (
+    select side,id,1 from (
+      select 'a' side,x.id from fauxlore.state_characters c
+        cross join lateral (select c.father_id as id union all select c.mother_id) x
+        where c.id=first_id and x.id is not null
+      union all
+      select 'b',x.id from fauxlore.state_characters c
+        cross join lateral (select c.father_id as id union all select c.mother_id) x
+        where c.id=second_id and x.id is not null
+    ) s
+    union
+    select a.side,x.id,a.depth+1
+    from anc a
+    cross join lateral (
+      select c.father_id as id from fauxlore.state_characters c where c.id=a.id and c.father_id is not null
+      union all
+      select c.mother_id from fauxlore.state_characters c where c.id=a.id and c.mother_id is not null
+    ) x
+    where a.depth<4
+  ), shared as (
+    select min(a.depth) depth,count(*) cnt
+    from anc a join anc b on b.id=a.id and b.side='b'
+    where a.side='a'
+  )
+  select case when coalesce((select cnt from shared),0)=0 then 0
+    else case when (select depth from shared)<=1 then 0.20
+              when (select depth from shared)<=3 then 0.10
+              else 0.05 end
+         + case when (select cnt from shared)>=2 then 0.05 else 0 end
+  end
+$$;
 
 
 --
@@ -3238,8 +4627,10 @@ $$;
 -- Name: crime_step(numeric, numeric); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-create or replace function fauxlore.crime_step(coverage numeric, stability numeric)
-returns jsonb language sql immutable set search_path to '' as $$
+CREATE FUNCTION fauxlore.crime_step(coverage numeric, stability numeric) RETURNS jsonb
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO ''
+    AS $$
 with steps as (
   select case when coverage>=95 then 0 when coverage>=85 then 1 when coverage>=70 then 2 else 3 end food,
     case when stability>=.75 then -1 when stability>=.5 then 0 when stability>=.25 then 1 else 2 end politics
@@ -3876,131 +5267,6 @@ owned as (
 
 
 --
--- Name: state_development_load(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
---
-
-CREATE FUNCTION fauxlore.state_development_load(target_state integer) RETURNS numeric
-    LANGUAGE sql STABLE SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
-  select coalesce(sum(greatest(0,coalesce(p.development,0))*coalesce(r.dev_limit_weight,1)),0)
-  from fauxlore.provinces p
-  join fauxlore.province_values v on v.province_id=p.id and v.layer='states' and v.category_id=target_state
-  left join fauxlore.province_type_rules r on r.province_type=p.province_class
-  where p.kind='land'
-$$;
-
-
-
---
--- Name: state_development_limit(integer, boolean); Type: FUNCTION; Schema: fauxlore; Owner: -
---
-
-CREATE FUNCTION fauxlore.state_development_limit(target_state integer, base_mode boolean DEFAULT false) RETURNS numeric
-    LANGUAGE sql STABLE SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
-  select greatest(0, coalesce(sp.development_limit,0) + coalesce(case
-    when base_mode then fauxlore.state_permanent_modifier_total_base(target_state,array['development_limit_flat'],null,null)
-    else fauxlore.state_permanent_modifier_total(target_state,array['development_limit_flat'],null,null)
-  end,0))
-  from fauxlore.state_profiles sp where sp.state_id=target_state
-$$;
-
-
-
---
--- Name: state_development_overload_ratio(integer, boolean); Type: FUNCTION; Schema: fauxlore; Owner: -
---
-
-CREATE FUNCTION fauxlore.state_development_overload_ratio(target_state integer, base_mode boolean DEFAULT false) RETURNS numeric
-    LANGUAGE sql STABLE SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
-  with limits as (
-    select fauxlore.state_development_limit(target_state,base_mode) as lim,
-      fauxlore.state_development_load(target_state) as load
-  )
-  select case
-    when lim>0 then greatest(0,coalesce(load,0)-lim)/lim
-    when coalesce(load,0)>0 then 3::numeric
-    else 0::numeric
-  end
-  from limits
-$$;
-
-
-
---
--- Name: province_current_control(integer, integer, boolean); Type: FUNCTION; Schema: fauxlore; Owner: -
---
-
-CREATE FUNCTION fauxlore.province_current_control(province_key integer, target_state integer DEFAULT NULL::integer, base_mode boolean DEFAULT false) RETURNS numeric
-    LANGUAGE sql STABLE SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
-  select greatest(0,least(100,
-    coalesce(info.control,100) + 100 * case
-      when info.state_id is null then 0
-      when base_mode then fauxlore.state_permanent_modifier_total_base(info.state_id,array['control_modifier_pp'],info.id,null)
-      else fauxlore.state_permanent_modifier_total(info.state_id,array['control_modifier_pp'],info.id,null)
-    end
-  ))
-  from (
-    select p.id,p.control,
-      coalesce(target_state,case when p.occupation is not null and lower(p.occupation)<>lower(coalesce(owner.name,'')) then occupier.id else ov.category_id end) as state_id
-    from fauxlore.provinces p
-    left join fauxlore.province_values ov on ov.province_id=p.id and ov.layer='states'
-    left join fauxlore.map_categories owner on owner.layer='states' and owner.id=ov.category_id
-    left join fauxlore.map_categories occupier on occupier.layer='states' and lower(occupier.name)=lower(p.occupation)
-    where p.id=province_key
-  ) info
-$$;
-
-
-
---
--- Name: province_control_cap(integer, integer, boolean); Type: FUNCTION; Schema: fauxlore; Owner: -
---
-
-CREATE FUNCTION fauxlore.province_control_cap(province_key integer, target_state integer DEFAULT NULL::integer, base_mode boolean DEFAULT false) RETURNS numeric
-    LANGUAGE sql STABLE SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
-  with info as (
-    select p.id,p.kind,p.province_class,
-      coalesce(rule.control_cap,100) as base_cap,
-      coalesce(target_state,case when p.occupation is not null and lower(p.occupation)<>lower(coalesce(owner.name,'')) then occupier.id else ov.category_id end) as state_id
-    from fauxlore.provinces p
-    left join fauxlore.province_values ov on ov.province_id=p.id and ov.layer='states'
-    left join fauxlore.map_categories owner on owner.layer='states' and owner.id=ov.category_id
-    left join fauxlore.map_categories occupier on occupier.layer='states' and lower(occupier.name)=lower(p.occupation)
-    left join fauxlore.province_type_rules rule on rule.province_type=p.province_class
-    where p.id=province_key
-  )
-  select greatest(0,least(100,
-    case
-      when info.kind is distinct from 'land' then info.base_cap
-      when info.state_id is null then info.base_cap
-      when info.province_class in ('Столица','Город','Городок') then info.base_cap
-      when exists (
-        select 1
-        from fauxlore.map_adjacency a
-        cross join lateral jsonb_array_elements_text(coalesce(a.neighbors->info.id::text,'[]')) n(value)
-        join fauxlore.provinces center on center.id=n.value::integer and center.kind='land'
-        join fauxlore.province_values cv on cv.province_id=center.id and cv.layer='states' and cv.category_id=info.state_id
-        where a.singleton and center.province_class in ('Столица','Город')
-          and (center.occupation is null or lower(center.occupation)=lower((select c.name from fauxlore.map_categories c where c.layer='states' and c.id=info.state_id)))
-      ) then info.base_cap
-      else info.base_cap * greatest(0.25, 1::numeric / (1 + coalesce(fauxlore.state_development_overload_ratio(info.state_id,base_mode),0)))
-    end
-  ))
-  from info
-$$;
-
-
-
---
 -- Name: effective_province_control(integer, integer); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
@@ -4294,13 +5560,20 @@ begin
   select * into calendar_row from fauxlore.game_calendar where singleton=true;
   select config into cfg from fauxlore.economy_parameters where singleton=true;
   if method='GET' then
-    return jsonb_build_object('state_id',target_state,'prestige',(select prestige from fauxlore.state_profiles where state_id=target_state),
-      'groups',coalesce((select jsonb_agg(jsonb_build_object('estate',e.estate,
-        'base_rate',(cfg#>>array['estateTaxRates',e.estate])::numeric,
-        'rate',fauxlore.estate_tax_rate(target_state,e.estate,cfg),
-        'changed_this_turn',coalesce(r.changed_year=calendar_row.year and r.changed_turn=calendar_row.turn,false)) order by e.estate)
+    return jsonb_build_object(
+      'state_id', target_state,
+      'prestige', (select prestige from fauxlore.state_profiles where state_id=target_state),
+      'rate_change_cost', case when is_admin then 0 else fauxlore.permanent_prestige_action_cost(target_state, 3) end,
+      'status_change_cost', case when is_admin then 0 else fauxlore.permanent_prestige_action_cost(target_state, 10) end,
+      'groups', coalesce((
+        select jsonb_agg(jsonb_build_object('estate', e.estate,
+          'base_rate', (cfg#>>array['estateTaxRates', e.estate])::numeric,
+          'rate', fauxlore.estate_tax_rate(target_state, e.estate, cfg),
+          'changed_this_turn', coalesce(r.changed_year=calendar_row.year and r.changed_turn=calendar_row.turn, false))
+          order by e.estate)
         from unnest(array['Знать','Духовенство','Горожане','Крестьяне']) e(estate)
-        left join fauxlore.state_estate_tax_rates r on r.state_id=target_state and r.estate=e.estate),'[]'::jsonb));
+        left join fauxlore.state_estate_tax_rates r on r.state_id=target_state and r.estate=e.estate), '[]'::jsonb)
+    );
   end if;
   if request_id is null or jsonb_typeof(body) is distinct from 'object' or body-array['estate','rate']<>'{}'::jsonb or
      jsonb_typeof(body->'estate') is distinct from 'string' or jsonb_typeof(body->'rate') is distinct from 'number' then
@@ -4329,7 +5602,8 @@ begin
     on conflict(state_id,estate) do update set rate=excluded.rate,changed_year=excluded.changed_year,
       changed_turn=excluded.changed_turn,changed_by=excluded.changed_by,updated_at=now();
   result:=jsonb_build_object('state_id',target_state,'estate',selected_estate,'rate',selected_rate,
-    'cost',case when is_admin then 0 else fauxlore.permanent_prestige_action_cost(target_state,3) end,'prestige',(select prestige from fauxlore.state_profiles where state_id=target_state));
+    'cost',case when is_admin then 0 else fauxlore.permanent_prestige_action_cost(target_state,3) end,
+    'prestige',(select prestige from fauxlore.state_profiles where state_id=target_state));
   insert into fauxlore.operations(account_id,request_id,fingerprint,result)
     values(a.id,estate_tax_rates_api.request_id,fingerprint,result);
   return result;
@@ -4716,12 +5990,10 @@ $$;
 -- Name: generate_character_name(integer, text); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.generate_character_name(target_race integer, target_gender text)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $$
+CREATE FUNCTION fauxlore.generate_character_name(target_race integer, target_gender text) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
 declare race_name text; given_names text[]; family_names text[]; given_name text; family_name text;
 begin
   select name into race_name from fauxlore.map_categories where layer='races' and id=target_race;
@@ -4807,6 +6079,30 @@ begin
   return jsonb_build_object('name',given_name,'surname',family_name);
 end
 $$;
+
+
+--
+-- Name: generate_character_traits(bigint, integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.generate_character_traits(target_character_id bigint, current_age integer) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare person record; traits text[]; m integer;
+begin
+  select id,father_id,mother_id,gender from fauxlore.state_characters where id=target_character_id into person;
+  if not found then return; end if;
+  if exists(select 1 from fauxlore.character_traits where character_id=target_character_id) then return; end if;
+  traits:=fauxlore.roll_genetic_traits(person.father_id,person.mother_id,person.gender);
+  if cardinality(traits)>0 then
+    insert into fauxlore.character_traits(character_id,trait_key,source)
+      select target_character_id,k,'migration' from unnest(traits) k on conflict do nothing;
+  end if;
+  for m in select generate_series(10,current_age,10) loop
+    perform fauxlore.roll_personality_trait(target_character_id,m);
+  end loop;
+end $$;
 
 
 --
@@ -5034,12 +6330,10 @@ end $$;
 -- Name: install_succession_candidate(bigint); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.install_succession_candidate(event_id bigint)
- RETURNS void
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $$
+CREATE FUNCTION fauxlore.install_succession_candidate(event_id bigint) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
 declare event_row record; candidate jsonb; new_character fauxlore.state_characters;
   key_estate text; support_flag boolean; auto_chosen boolean:=false;
 begin
@@ -5658,7 +6952,7 @@ begin
   if length(btrim(payload->>'name'))<2 or length(btrim(payload->>'name'))>100 then
    raise sqlstate '22023' using message='Название должно содержать от 2 до 100 символов'; end if;
   update fauxlore.military_formations set name=btrim(payload->>'name')
-   where id=formation_key and state_id=sid and active and kind='regular' returning id into formation_key;
+   where id=formation_key and state_id=sid and active and kind in ('regular','mercenary') returning id into formation_key;
   if not found then raise sqlstate '42501' using message='Формирование недоступно'; end if;
   return jsonb_build_object('id',formation_key,'name',btrim(payload->>'name'));
  elsif action='create_formation' then
@@ -5682,7 +6976,7 @@ begin
   if length(btrim(payload->>'name'))<2 or length(btrim(payload->>'name'))>100 then
    raise sqlstate '22023' using message='Название должно содержать от 2 до 100 символов'; end if;
   update fauxlore.military_formations set name=btrim(payload->>'name')
-   where id=formation_key and state_id=sid and active and kind='regular' returning id into formation_key;
+   where id=formation_key and state_id=sid and active and kind in ('regular','mercenary') returning id into formation_key;
   if not found then raise sqlstate '42501' using message='Формирование недоступно'; end if;
   return jsonb_build_object('id',formation_key,'name',btrim(payload->>'name'));
  elsif action='admin_unit' then raise sqlstate '22023' using message='Создание боевых характеристик больше недоступно'; elsif action='admin_mercenary' then
@@ -5791,7 +7085,7 @@ begin
   return jsonb_build_object('skills',allocated_skills);
  elsif action='assign_leader' then
   formation_key:=(payload->>'formation_id')::bigint;leader_key:=nullif(payload->>'leader_id','')::bigint;
-  if not exists(select 1 from fauxlore.military_formations where id=formation_key and state_id=sid and active and kind='regular') then
+  if not exists(select 1 from fauxlore.military_formations where id=formation_key and state_id=sid and active and kind in ('regular','mercenary')) then
    raise sqlstate '22023' using message='Формирование не найдено'; end if;
   if leader_key is not null and (not exists(select 1 from fauxlore.military_leaders l join fauxlore.military_formations f on f.id=formation_key
     where l.id=leader_key and l.state_id=sid and l.status='active' and l.domain=f.domain)
@@ -6314,6 +7608,7 @@ begin
   return jsonb_build_object('id',order_row.id,'status','pending','auto_approved',false,'cost',cost,'limit',limit_value);
 end $$;
 
+
 --
 -- Name: military_order_auto_approvable(integer, integer[]); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
@@ -6615,6 +7910,11 @@ declare
   militia_cost numeric:=0;
   mercenary_cost numeric:=0;
   garrison_cost numeric:=0;
+  city_summary jsonb:='{}'::jsonb;
+  city_upkeep numeric:=0;
+  city_readiness numeric:=0;
+  city_exposure numeric:=0;
+  city_headcount numeric:=0;
   militia_by_estate jsonb:=jsonb_build_object('Корона',0,'Знать',0,'Духовенство',0,'Горожане',0,'Крестьяне',0);
   garrison_by_estate jsonb;
   militia_row record;
@@ -6670,16 +7970,29 @@ begin
   select coalesce(sum(g.price*greatest(0,1+fauxlore.state_permanent_modifier_total(target_state,
     array['mercenary_upkeep'],null,null))*fauxlore.state_cost_multiplier(target_state)),0) into mercenary_cost
   from fauxlore.military_formations f join fauxlore.mercenary_groups g on g.id=f.mercenary_group_id
-  where f.state_id=target_state and f.active and f.kind='mercenary';
+  where f.state_id=target_state and f.active and f.kind='mercenary'
+    and not exists(select 1 from fauxlore.city_mercenary_companies cc
+      where cc.formation_id=f.id and cc.status='hired');
+
+  city_summary:=fauxlore.city_mercenary_state_summary(target_state);
+  city_upkeep:=coalesce((city_summary->>'upkeep')::numeric,0);
+  city_readiness:=coalesce((city_summary->>'readiness')::numeric,0);
+  city_exposure:=coalesce((city_summary->>'exposure')::numeric,0);
+  city_headcount:=coalesce((city_summary->>'headcount')::numeric,0);
+
   garrison_cost:=fauxlore.garrison_upkeep(target_state);
   select coalesce(jsonb_object_agg(sponsor_estate,amount),'{}'::jsonb) into garrison_by_estate
   from (select g.sponsor_estate,sum(fauxlore.garrison_site_upkeep(g.province_id)) amount
     from fauxlore.garrison_sites g where g.state_id=target_state group by g.sponsor_estate) sponsored;
-  return jsonb_build_object('army',army_cost,'fleet',fleet_cost,'militia',militia_cost,
-    'mercenaries',mercenary_cost,'garrisons',garrison_cost,'ports',fauxlore.port_upkeep(target_state),
+  return jsonb_build_object(
+    'army',army_cost,'fleet',fleet_cost,'militia',militia_cost,
+    'mercenaries',mercenary_cost+city_upkeep,'garrisons',garrison_cost,'ports',fauxlore.port_upkeep(target_state),
+    'city_mercenary_upkeep',city_upkeep,'city_mercenary_readiness',city_readiness,
+    'city_mercenary_exposure',city_exposure,'city_mercenary_headcount',city_headcount,
+    'city_mercenary_income',city_upkeep,
     'garrison_by_estate',coalesce(garrison_by_estate,'{}'::jsonb),
     'militia_by_estate',militia_by_estate,
-    'total',army_cost+fleet_cost+militia_cost+mercenary_cost+garrison_cost+fauxlore.port_upkeep(target_state));
+    'total',army_cost+fleet_cost+militia_cost+mercenary_cost+city_upkeep+city_readiness+garrison_cost+fauxlore.port_upkeep(target_state));
 end
 $$;
 
@@ -7307,6 +8620,20 @@ $$;
 
 
 --
+-- Name: plural_provinces(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.plural_provinces(n integer) RETURNS text
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO ''
+    AS $$
+  select case when n%10=1 and n%100<>11 then 'провинцию'
+              when n%10 in (2,3,4) and n%100 not in (12,13,14) then 'провинции'
+              else 'провинций' end
+$$;
+
+
+--
 -- Name: port_upkeep(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
@@ -7418,12 +8745,10 @@ end $$;
 -- Name: process_annual_births(); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.process_annual_births()
- RETURNS trigger
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $
+CREATE FUNCTION fauxlore.process_annual_births() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
 declare couple record; child_count integer; child_race integer; children_value jsonb; mother_death_chance numeric; mother_died boolean;
   child_index integer; is_lawful boolean; father_race text; mother_race text; authority_name text; birth_roll numeric; child_gender text;
 begin
@@ -7481,19 +8806,17 @@ begin
         union select ac.id from fauxlore.accounts ac where ac.role='admin' and not exists(select 1 from fauxlore.account_states ast where ast.layer='states' and ast.state_id=couple.state_id)) recipients;
   end loop;
   return new;
-end $;
+end $$;
 
 
 --
 -- Name: process_province_assimilation(); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.process_province_assimilation()
- RETURNS integer
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $$
+CREATE FUNCTION fauxlore.process_province_assimilation() RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
 declare province_row record; group_kind text; source_id integer; target_id integer;
   status_value text; remaining integer; stored_target integer; changed integer:=0;
   old_modifier integer; desired_modifier integer; adjusted_remaining integer;
@@ -7625,6 +8948,73 @@ $$;
 
 
 --
+-- Name: province_control_cap(integer, integer, boolean); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.province_control_cap(province_key integer, target_state integer DEFAULT NULL::integer, base_mode boolean DEFAULT false) RETURNS numeric
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  with info as (
+    select p.id,p.kind,p.province_class,
+      coalesce(rule.control_cap,100) as base_cap,
+      coalesce(target_state,case when p.occupation is not null and lower(p.occupation)<>lower(coalesce(owner.name,'')) then occupier.id else ov.category_id end) as state_id
+    from fauxlore.provinces p
+    left join fauxlore.province_values ov on ov.province_id=p.id and ov.layer='states'
+    left join fauxlore.map_categories owner on owner.layer='states' and owner.id=ov.category_id
+    left join fauxlore.map_categories occupier on occupier.layer='states' and lower(occupier.name)=lower(p.occupation)
+    left join fauxlore.province_type_rules rule on rule.province_type=p.province_class
+    where p.id=province_key
+  )
+  select greatest(0,least(100,
+    case
+      when info.kind is distinct from 'land' then info.base_cap
+      when info.state_id is null then info.base_cap
+      when info.province_class in ('Столица','Город','Городок') then info.base_cap
+      when exists (
+        select 1
+        from fauxlore.map_adjacency a
+        cross join lateral jsonb_array_elements_text(coalesce(a.neighbors->info.id::text,'[]')) n(value)
+        join fauxlore.provinces center on center.id=n.value::integer and center.kind='land'
+        join fauxlore.province_values cv on cv.province_id=center.id and cv.layer='states' and cv.category_id=info.state_id
+        where a.singleton and center.province_class in ('Столица','Город')
+          and (center.occupation is null or lower(center.occupation)=lower((select c.name from fauxlore.map_categories c where c.layer='states' and c.id=info.state_id)))
+      ) then info.base_cap
+      else info.base_cap * greatest(0.25, 1::numeric / (1 + coalesce(fauxlore.state_development_overload_ratio(info.state_id,base_mode),0)))
+    end
+  ))
+  from info
+$$;
+
+
+--
+-- Name: province_current_control(integer, integer, boolean); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.province_current_control(province_key integer, target_state integer DEFAULT NULL::integer, base_mode boolean DEFAULT false) RETURNS numeric
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select greatest(0,least(100,
+    coalesce(info.control,100) + 100 * case
+      when info.state_id is null then 0
+      when base_mode then fauxlore.state_permanent_modifier_total_base(info.state_id,array['control_modifier_pp'],info.id,null)
+      else fauxlore.state_permanent_modifier_total(info.state_id,array['control_modifier_pp'],info.id,null)
+    end
+  ))
+  from (
+    select p.id,p.control,
+      coalesce(target_state,case when p.occupation is not null and lower(p.occupation)<>lower(coalesce(owner.name,'')) then occupier.id else ov.category_id end) as state_id
+    from fauxlore.provinces p
+    left join fauxlore.province_values ov on ov.province_id=p.id and ov.layer='states'
+    left join fauxlore.map_categories owner on owner.layer='states' and owner.id=ov.category_id
+    left join fauxlore.map_categories occupier on occupier.layer='states' and lower(occupier.name)=lower(p.occupation)
+    where p.id=province_key
+  ) info
+$$;
+
+
+--
 -- Name: province_estate_gross_tax(integer, integer, numeric, jsonb); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
@@ -7672,13 +9062,13 @@ CREATE TABLE fauxlore.provinces (
     development_fraction numeric(8,2) DEFAULT 0 NOT NULL,
     race_assimilation_modifier_applied integer DEFAULT 0 NOT NULL,
     religion_assimilation_modifier_applied integer DEFAULT 0 NOT NULL,
-    race_assimilation_duration_applied integer,
-    religion_assimilation_duration_applied integer,
     relief text,
     landform text,
     soil text,
     province_class text,
     colony_turns_remaining smallint,
+    race_assimilation_duration_applied integer,
+    religion_assimilation_duration_applied integer,
     CONSTRAINT provinces_area_check CHECK ((area > 0)),
     CONSTRAINT provinces_colony_turns_check CHECK (((colony_turns_remaining IS NULL) OR ((colony_turns_remaining >= 0) AND (colony_turns_remaining <= 4)))),
     CONSTRAINT provinces_control_range CHECK (((control >= 0) AND (control <= 100))),
@@ -7720,12 +9110,106 @@ $$;
 
 
 --
+-- Name: province_population_growth_rows(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.province_population_growth_rows(target_state integer) RETURNS TABLE(province_id integer, growth numeric)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  with cfg as (select config from fauxlore.economy_parameters where singleton),
+  factors as (select * from fauxlore.state_population_growth_factors(target_state)),
+  owned as (
+    select p.*, rv.category_id race_id, race.name race
+    from fauxlore.provinces p
+    join fauxlore.province_values v on v.province_id=p.id and v.layer='states' and v.category_id=target_state
+    left join fauxlore.province_values rv on rv.province_id=p.id and rv.layer='races'
+    left join fauxlore.map_categories race on race.layer='races' and race.id=rv.category_id
+    where p.kind='land'
+  )
+  select p.id,
+    case when cfg.config#>>array['raceGrowthModifiers',p.race] is null then null
+    else greatest(-p.population,
+      floor(p.population*(
+        .015*(cfg.config#>>array['raceGrowthModifiers',p.race])::numeric
+        + fauxlore.state_permanent_modifier_total(target_state,array['population_growth_pp'],p.id,null)
+      )*f.urbanization_growth_multiplier*f.crime_population_growth_multiplier
+      *greatest(0,coalesce(p.development,100))::numeric/100
+      *fauxlore.group_status_effect(target_state,'race',p.race_id,'population')
+      *fauxlore.group_status_effect(target_state,'religion',
+        (select category_id from fauxlore.province_values where province_id=p.id and layer='religions'),'population')
+      *greatest(0,1+fauxlore.state_permanent_modifier_total(target_state,
+        array['population_growth','livestock_population_growth'],p.id,
+        (select c.name from fauxlore.province_values v
+          join fauxlore.map_categories c on c.layer='resources' and c.id=v.category_id
+          where v.province_id=p.id and v.layer='resources')))))
+    end
+  from owned p cross join factors f cross join cfg
+$$;
+
+
+--
+-- Name: province_recruitment_rows(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.province_recruitment_rows(target_state integer) RETURNS TABLE(province_id integer, recruit_growth numeric, recruit_limit numeric)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  with cfg as (select config from fauxlore.economy_parameters where singleton),
+  provinces as (
+    select p.*, rv.category_id race_id,
+      fauxlore.province_state_share(p.id,target_state) share
+    from fauxlore.provinces p
+    join fauxlore.map_categories target on target.layer='states' and target.id=target_state
+    left join fauxlore.province_values ov on ov.province_id=p.id and ov.layer='states'
+    left join fauxlore.province_values rv on rv.province_id=p.id and rv.layer='races'
+    where p.kind='land'
+      and (ov.category_id=target_state or lower(p.occupation)=lower(target.name))
+  ),
+  modifiers as (
+    select fauxlore.state_permanent_modifier_total(target_state,array['recruit_growth'],null,null) recruit_growth,
+      fauxlore.state_permanent_modifier_total(target_state,array['recruit_limit'],null,null) recruit_limit
+  ),
+  province_inputs as materialized (
+    select p.*, fauxlore.effective_province_control(p.id,target_state) cached_control,
+      fauxlore.group_status_effect(target_state,'race',p.race_id,'recruit') cached_race,
+      fauxlore.group_status_effect(target_state,'religion',
+        (select category_id from fauxlore.province_values where province_id=p.id and layer='religions'),'recruit') cached_religion
+    from provinces p
+  ),
+  state_crime as materialized (
+    select fauxlore.effective_social_rate(target_state,'crime',sp.crime) crime
+    from fauxlore.state_profiles sp where sp.state_id=target_state
+  )
+  select p.id,
+    floor(p.population::numeric/1000*
+      (cfg.config#>>array['recruitGrowthModifiers',p.province_type])::numeric*p.cached_control/100*p.share*
+      (1+m.recruit_growth+fauxlore.state_permanent_modifier_total(target_state,
+        array['regional_recruit_growth','local_recruit_growth'],p.id,null))*
+      p.cached_race*p.cached_religion*
+      (1+(select crime from state_crime)*(cfg.config#>>'{stateEffects,crimeRecruitBonus}')::numeric)*
+      greatest(0,coalesce(p.development,100))::numeric/100),
+    floor(p.population::numeric/10*
+      (cfg.config#>>array['recruitLimitModifiers',p.province_type])::numeric*
+      fauxlore.estate_recruit_modifier(p.province_type,p.population,cfg.config)*
+      p.cached_control/100*p.share*
+      (1+m.recruit_limit+fauxlore.state_permanent_modifier_total(target_state,
+        array['local_recruit_limit'],p.id,null))*
+      p.cached_race*p.cached_religion*
+      greatest(0,coalesce(p.development,100))::numeric/100)
+  from cfg cross join modifiers m cross join state_crime cross join province_inputs p
+$$;
+
+
+--
 -- Name: province_slot_output(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-create or replace function fauxlore.province_slot_output(province_key integer)
-returns table(slot smallint, resource_name text, amount numeric)
-language sql stable security definer set search_path to '' as $$
+CREATE FUNCTION fauxlore.province_slot_output(province_key integer) RETURNS TABLE(slot smallint, resource_name text, amount numeric)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
   with cfg as (select config from fauxlore.economy_parameters where singleton=true),
   prov as (
     select p.id,p.population,p.development,p.occupation,p.landform,p.relief,p.soil,
@@ -7793,9 +9277,10 @@ $$;
 -- Name: province_slot_output_base(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-create or replace function fauxlore.province_slot_output_base(province_key integer)
-returns table(slot smallint, resource_name text, amount numeric)
-language sql stable security definer set search_path to '' as $$
+CREATE FUNCTION fauxlore.province_slot_output_base(province_key integer) RETURNS TABLE(slot smallint, resource_name text, amount numeric)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
   with cfg as (select config from fauxlore.economy_parameters where singleton=true),
   prov as (
     select p.id,p.population,p.development,p.occupation,p.landform,p.relief,p.soil,
@@ -7860,6 +9345,29 @@ $$;
 
 
 --
+-- Name: province_state_share(integer, integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.province_state_share(province_key integer, target_state integer) RETURNS numeric
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select case
+    when p.occupation is not null and lower(p.occupation) <> lower(coalesce(owner.name,''))
+      then case when lower(p.occupation)=lower(target.name)
+        then coalesce((cfg.config->>'occupationMultiplier')::numeric, 0.5) else 0 end
+    else case when ov.category_id=target_state then 1 else 0 end
+  end
+  from fauxlore.provinces p
+  left join fauxlore.province_values ov on ov.province_id=p.id and ov.layer='states'
+  left join fauxlore.map_categories owner on owner.layer='states' and owner.id=ov.category_id
+  join fauxlore.map_categories target on target.layer='states' and target.id=target_state
+  cross join fauxlore.economy_parameters cfg
+  where p.id=province_key and p.kind='land' and cfg.singleton
+$$;
+
+
+--
 -- Name: province_tax_efficiency(text); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
@@ -7885,6 +9393,47 @@ CREATE FUNCTION fauxlore.province_tax_efficiency_base() RETURNS numeric
     SET search_path TO ''
     AS $$
 select .5::numeric
+$$;
+
+
+--
+-- Name: province_tax_lines(integer, integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.province_tax_lines(target_province integer, target_state integer) RETURNS TABLE(estate text, gross numeric, corruption_loss numeric, crime_loss numeric, net numeric)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  with cfg as (select config from fauxlore.economy_parameters where singleton=true),
+  profile as (
+    select fauxlore.effective_social_rate(sp.state_id,'crime',coalesce(sp.crime,.2)) crime,
+      fauxlore.effective_social_rate(sp.state_id,'corruption',coalesce(sp.corruption,.2)) corruption
+    from fauxlore.state_profiles sp where sp.state_id=target_state
+  ),
+  share as (select coalesce(fauxlore.province_state_share(target_province,target_state),0) share),
+  control as materialized (
+    select fauxlore.effective_province_tax_efficiency(target_state,target_province) tax_efficiency,
+      greatest(0,least(100,
+        fauxlore.effective_province_control(target_province,target_state)))::numeric control
+  ),
+  gross_lines as (
+    select g.estate, g.gross, b.breakdown
+    from share s
+    cross join cfg
+    cross join profile p
+    cross join control c
+    cross join lateral fauxlore.province_estate_gross_tax(
+      target_province,target_state,s.share,cfg.config) g
+    cross join lateral (
+      select fauxlore.state_tax_breakdown(g.gross,p.crime,p.corruption,cfg.config) breakdown
+    ) b
+    where s.share > 0
+  )
+  select estate, gross,
+    (breakdown->>'corruption_loss')::numeric,
+    (breakdown->>'crime_loss')::numeric,
+    floor((breakdown->>'net')::numeric * c.tax_efficiency * c.control / 100)::numeric
+  from gross_lines cross join control c
 $$;
 
 
@@ -7944,6 +9493,291 @@ begin
     +(recruit_limit*coalesce((weights->>'recruits')::numeric,0))
     +(population*coalesce((weights->>'population')::numeric,0)*share),0);
 end $$;
+
+
+--
+-- Name: raid_api(text, text, jsonb, uuid); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.raid_api(path text, method text, body jsonb, request_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare actor fauxlore.accounts; formation_row fauxlore.military_formations; province_value integer; formation_value bigint;
+begin
+  actor:=fauxlore.current_account();
+  if path not in ('my/raids/preview','my/raids/execute','admin/raids/preview','admin/raids/execute') then
+    raise sqlstate 'P0002' using message='Метод API набегов не найден'; end if;
+  province_value:=nullif(body->>'province_id','')::integer;
+  formation_value:=nullif(body->>'formation_id','')::bigint;
+  if province_value is null or formation_value is null then raise sqlstate '22023' using message='Укажите провинцию и армию'; end if;
+  select * into formation_row from fauxlore.military_formations where id=formation_value;
+  if not found then raise sqlstate 'P0002' using message='Армия не найдена'; end if;
+  if left(path,3)='my/' then
+    if actor.role<>'admin' and not exists(select 1 from fauxlore.account_states where account_id=actor.id and layer='states' and state_id=formation_row.state_id) then
+      raise sqlstate '42501' using message='Нет доступа к этой армии'; end if;
+  elsif actor.role<>'admin' then raise sqlstate '42501' using message='Нужна роль администратора'; end if;
+  if method<>'POST' then raise sqlstate '22023' using message='Некорректный запрос'; end if;
+  if path like '%/preview' then return fauxlore.raid_preview(province_value,formation_value); end if;
+  return fauxlore.raid_execute(province_value,formation_value,request_id);
+end $$;
+
+
+--
+-- Name: raid_apply_formation_losses(bigint, integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.raid_apply_formation_losses(target_formation bigint, loss_pct integer) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare row_record record; result jsonb:='[]'::jsonb; loss integer;
+begin
+  for row_record in select fu.unit_id,fu.quantity,u.name,u.category from fauxlore.military_formation_units fu
+    join fauxlore.military_unit_catalog u on u.id=fu.unit_id where fu.formation_id=target_formation loop
+    loss:=floor(row_record.quantity*loss_pct/100.0)::integer;
+    if loss>0 then
+      update fauxlore.military_formation_units set quantity=quantity-loss
+      where formation_id=target_formation and unit_id=row_record.unit_id;
+      result:=result||jsonb_build_array(jsonb_build_object('name',row_record.name,'lost',loss));
+    end if;
+  end loop;
+  delete from fauxlore.military_formation_units where formation_id=target_formation and quantity<=0;
+  return result;
+end $$;
+
+
+--
+-- Name: raid_apply_garrison_losses(integer, integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.raid_apply_garrison_losses(target_province integer, loss_pct integer) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare row_record record; result jsonb:='[]'::jsonb; loss integer;
+begin
+  for row_record in select gu.unit_id,gu.quantity,u.name,u.category from fauxlore.garrison_units gu
+    join fauxlore.military_unit_catalog u on u.id=gu.unit_id where gu.province_id=target_province loop
+    loss:=floor(row_record.quantity*loss_pct/100.0)::integer;
+    if loss>0 then
+      update fauxlore.garrison_units set quantity=quantity-loss
+      where province_id=target_province and unit_id=row_record.unit_id;
+      result:=result||jsonb_build_array(jsonb_build_object('name',row_record.name,'lost',loss));
+    end if;
+  end loop;
+  delete from fauxlore.garrison_units where province_id=target_province and quantity<=0;
+  return result;
+end $$;
+
+
+--
+-- Name: raid_controller(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.raid_controller(target_province integer) RETURNS integer
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select coalesce(
+    (select c.id from fauxlore.map_categories c
+      join fauxlore.provinces p on p.id=target_province
+      where c.layer='states' and p.occupation is not null and lower(c.name)=lower(p.occupation) limit 1),
+    (select v.category_id from fauxlore.province_values v where v.province_id=target_province and v.layer='states'))
+$$;
+
+
+--
+-- Name: raid_execute(integer, bigint, uuid); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.raid_execute(target_province integer, target_formation bigint, request_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare preview jsonb; f fauxlore.military_formations; p fauxlore.provinces; controller integer; attacker integer;
+  calendar_turn integer; chance numeric; roll integer; success boolean; pct integer; lost integer; loot numeric;
+  army_losses jsonb:='[]'::jsonb; garrison_losses jsonb:='[]'::jsonb; result jsonb;
+  year_value integer; actor_id bigint;
+begin
+  if request_id is null then raise sqlstate '22023' using message='Нужен идентификатор команды'; end if;
+  perform pg_advisory_xact_lock(hashtextextended('raid:'||target_province::text,0));
+  select * into p from fauxlore.provinces where id=target_province for update;
+  select * into f from fauxlore.military_formations where id=target_formation for update;
+  preview:=fauxlore.raid_preview(target_province,target_formation);
+  if (preview->>'blocked')::boolean then raise sqlstate '22023' using message=preview->>'blocked_reason'; end if;
+  chance:=(preview->>'chance')::numeric;
+  if chance<=0 then raise sqlstate '22023' using message='Шанс набега равен нулю'; end if;
+  select year,turn into year_value,calendar_turn from fauxlore.game_calendar where singleton;
+  actor_id:=(fauxlore.current_account()).id;
+  attacker:=f.state_id; controller:=(preview->>'defender_state_id')::integer;
+  roll:=1+floor(random()*100)::integer;
+  success:=roll>(100-chance);
+
+  if success then
+    pct:=5+floor(random()*11)::integer;
+    lost:=greatest(0,least(20,least(greatest(0,p.development-10),round(p.development*pct/100.0)::integer)));
+    if lost>0 then
+      update fauxlore.provinces set development=development-lost where id=target_province;
+      loot:=lost*(1000+floor(random()*4001)::integer);
+      if attacker is not null and controller=attacker then loot:=floor(loot*0.5); end if;
+      if attacker is null then loot:=0; end if;
+      if loot>0 then
+        update fauxlore.state_treasuries set balance=balance+loot,updated_at=now()
+        where state_id=attacker and estate='Корона';
+        if not found then raise sqlstate '55000' using message='Нет казны для начисления лута'; end if;
+      end if;
+    else loot:=0; end if;
+    update fauxlore.military_formations set
+      raid_success_turn=calendar_turn,
+      raid_success_count=case when raid_success_turn=calendar_turn then raid_success_count+1 else 1 end,
+      raid_blocked_turn=null
+      where id=target_formation;
+    result:=jsonb_build_object('success',true,'roll',roll,'chance',chance,'development_lost',lost,'loot',loot);
+  else
+    army_losses:=fauxlore.raid_apply_formation_losses(target_formation,1+floor(random()*20)::integer);
+    garrison_losses:=fauxlore.raid_apply_garrison_losses(target_province,1+floor(random()*10)::integer);
+    update fauxlore.military_formations set raid_success_count=3,raid_blocked_turn=calendar_turn where id=target_formation;
+    result:=jsonb_build_object('success',false,'roll',roll,'chance',chance,'development_lost',0,'loot',0,
+      'army_losses',army_losses,'garrison_losses',garrison_losses);
+  end if;
+
+  insert into fauxlore.raid_events(province_id,attacker_state_id,formation_id,defender_state_id,year,turn,chance,roll,success,
+    development_lost,loot,army_losses,garrison_losses,factors,created_by)
+  values(target_province,attacker,target_formation,controller,year_value,calendar_turn,chance,roll,success,
+    coalesce((result->>'development_lost')::integer,0),coalesce((result->>'loot')::numeric,0),
+    coalesce(result->'army_losses','[]'::jsonb),coalesce(result->'garrison_losses','[]'::jsonb),
+    preview->'factors',actor_id);
+
+  insert into fauxlore.notifications(account_id,kind,title,message)
+  select distinct recipients.account_id,'raid',case when success then 'Набег удался' else 'Набег провалился' end,
+    case when success then 'Набег на провинцию '||p.name||' удался: потеряно '||coalesce((result->>'development_lost'),'0')||' развития.'
+      else 'Набег на провинцию '||p.name||' провалился.' end
+  from (select distinct ast.account_id from fauxlore.account_states ast
+        where ast.layer='states' and ast.state_id in (attacker,controller)
+        union select ac.id from fauxlore.accounts ac where ac.role='admin') recipients
+  where recipients.account_id is not null;
+
+  update fauxlore._settings set value_json=to_jsonb((value_json#>>'{}')::bigint+1) where key='data_revision';
+  return result;
+end $$;
+
+
+--
+-- Name: raid_preview(integer, bigint); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.raid_preview(target_province integer, target_formation bigint) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare f fauxlore.military_formations; p fauxlore.provinces; controller integer; attacker integer;
+  attacker_power numeric:=0; garrison_power numeric:=0; field_power numeric:=0; defender_power numeric;
+  ratio numeric; terrain_value numeric:=0; relief_value numeric:=0; fort_value numeric:=0; owner_value numeric:=0;
+  attack_mod numeric:=0; defense_mod numeric:=0; chance numeric; ratio_factor numeric;
+  factors jsonb:='[]'::jsonb; calendar_turn integer;
+  garrison_list jsonb:='[]'::jsonb; field_list jsonb:='[]'::jsonb; army_list jsonb:='[]'::jsonb;
+  blocked boolean:=false; reason text:=''; remaining integer;
+begin
+  select * into f from fauxlore.military_formations where id=target_formation;
+  if not found or not f.active or f.domain<>'land' or f.transported_by is not null then
+    raise sqlstate '22023' using message='Армия не может совершить набег';
+  end if;
+  select * into p from fauxlore.provinces where id=target_province;
+  if not found or p.kind<>'land' then raise sqlstate '22023' using message='Набег возможен только на сухопутную провинцию'; end if;
+  if f.province_id<>target_province then raise sqlstate '22023' using message='Армия должна находиться в провинции'; end if;
+  if exists(select 1 from fauxlore.military_battles b where b.status='pending'
+      and b.participants @> jsonb_build_array(jsonb_build_object('formation_id',target_formation))) then
+    raise sqlstate '55000' using message='Армия ожидает решения судьи по сражению';
+  end if;
+  select turn into calendar_turn from fauxlore.game_calendar where singleton;
+  attacker:=f.state_id;
+  controller:=fauxlore.raid_controller(target_province);
+
+  select coalesce(sum(fu.quantity*fauxlore.raid_unit_weight(u.category)),0),
+         coalesce(jsonb_agg(jsonb_build_object('name',u.name,'category',u.category,'quantity',fu.quantity) order by u.name),'[]'::jsonb)
+    into attacker_power,army_list
+    from fauxlore.military_formation_units fu join fauxlore.military_unit_catalog u on u.id=fu.unit_id
+    where fu.formation_id=target_formation;
+
+  select coalesce(sum(gu.quantity*fauxlore.raid_unit_weight(u.category)),0),
+         coalesce(jsonb_agg(jsonb_build_object('name',u.name,'category',u.category,'quantity',gu.quantity) order by u.name),'[]'::jsonb)
+    into garrison_power,garrison_list
+    from fauxlore.garrison_units gu join fauxlore.military_unit_catalog u on u.id=gu.unit_id
+    where gu.province_id=target_province;
+
+  select coalesce(sum(fu.quantity*fauxlore.raid_unit_weight(u.category)),0),
+         coalesce(jsonb_agg(distinct jsonb_build_object('id',df.id,'name',df.name,'soldiers',df.soldiers) ),'[]'::jsonb)
+    into field_power,field_list
+    from (
+      select df.id,df.name,coalesce(sum(fu.quantity),0) soldiers
+      from fauxlore.military_formations df
+      left join fauxlore.military_formation_units fu on fu.formation_id=df.id
+      where df.province_id=target_province and df.state_id=controller and df.active and df.domain='land'
+        and df.transported_by is null and df.id<>target_formation
+      group by df.id,df.name
+    ) df
+    left join fauxlore.military_formation_units fu on fu.formation_id=df.id
+    left join fauxlore.military_unit_catalog u on u.id=fu.unit_id;
+  defender_power:=garrison_power+field_power;
+
+  terrain_value:=case p.landform when 'forest' then -10 when 'marsh' then -20 when 'ephemeral_wastes' then -5 else 0 end;
+  relief_value:=case p.relief when 'hills' then -5 when 'mountains' then -15 when 'high_mountains' then -25 else 0 end;
+  select coalesce(max(least(25,(fort_level+wall_level)*5)),0) into fort_value
+    from fauxlore.garrison_sites where province_id=target_province;
+  fort_value:=-fort_value;
+  owner_value:=case when attacker is not null and controller=attacker then 20 when controller is null then 0 else -10 end;
+  if attacker is not null then
+    attack_mod:=100*fauxlore.state_permanent_modifier_total(attacker,array['raid_success_pp'],target_province,null);
+  end if;
+  if controller is not null then
+    defense_mod:=100*fauxlore.state_permanent_modifier_total(controller,array['raid_defense_pp'],target_province,null);
+  end if;
+  if defender_power<=0 then ratio_factor:=30;
+  elsif attacker_power<=0 then ratio_factor:=-30;
+  else ratio_factor:=greatest(-30,least(30,30*ln(attacker_power/defender_power)/ln(2)));
+  end if;
+  chance:=greatest(0,least(100,100+terrain_value+relief_value+fort_value+owner_value+attack_mod-defense_mod+ratio_factor));
+  if f.raid_blocked_turn is not null and f.raid_blocked_turn>=calendar_turn then
+    blocked:=true; reason:='Армия уже провалила набег в этом ходу'; remaining:=0;
+  elsif f.raid_success_turn=calendar_turn and f.raid_success_count>=3 then
+    blocked:=true; reason:='Исчерпан лимит трёх успешных набегов за ход'; remaining:=0;
+  else
+    remaining:=3-case when f.raid_success_turn=calendar_turn then coalesce(f.raid_success_count,0) else 0 end;
+  end if;
+
+  factors:=jsonb_build_array(
+    jsonb_build_object('label','Местность','value',terrain_value),
+    jsonb_build_object('label','Рельеф','value',relief_value),
+    jsonb_build_object('label','Укрепления','value',fort_value),
+    jsonb_build_object('label','Владелец провинции','value',owner_value),
+    jsonb_build_object('label','Соотношение сил','value',round(ratio_factor,1)),
+    jsonb_build_object('label','Модификаторы набега','value',round(attack_mod,1)),
+    jsonb_build_object('label','Модификаторы защиты','value',round(-defense_mod,1))
+  );
+
+  return jsonb_build_object(
+    'province_id',target_province,'province_name',p.name,'formation_id',f.id,'formation_name',f.name,
+    'attacker_state_id',attacker,
+    'attacker_state',(select name from fauxlore.map_categories where layer='states' and id=attacker),
+    'defender_state_id',controller,
+    'defender_state',(select name from fauxlore.map_categories where layer='states' and id=controller),
+    'army',army_list,'garrison',garrison_list,'defender_formations',field_list,
+    'attacker_power',round(attacker_power,1),'garrison_power',round(garrison_power,1),'field_power',round(field_power,1),
+    'defender_power',round(defender_power,1),'chance',round(chance,1),'factors',factors,
+    'blocked',blocked,'blocked_reason',reason,'remaining_raids',remaining,
+    'own_province',attacker is not null and controller=attacker,
+    'fort_level',(select coalesce(max(fort_level+wall_level),0) from fauxlore.garrison_sites where province_id=target_province));
+end $$;
+
+
+--
+-- Name: raid_unit_weight(text); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.raid_unit_weight(category text) RETURNS numeric
+    LANGUAGE sql IMMUTABLE
+    AS $$ select case category when 'Пехота' then 1.0 when 'Кавалерия' then 1.4 when 'Стрелки' then 1.1 when 'Артиллерия' then 1.8 when 'Осада' then 1.2 when 'Логистика' then 0.4 else 0 end $$;
 
 
 --
@@ -8044,35 +9878,10 @@ $$;
 -- Name: registration_api(text, text, jsonb, uuid); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.plural_provinces(n integer)
- RETURNS text
- LANGUAGE sql
- IMMUTABLE
- SET search_path TO ''
-AS $$
-  select case when n%10=1 and n%100<>11 then 'провинцию'
-              when n%10 in (2,3,4) and n%100 not in (12,13,14) then 'провинции'
-              else 'провинций' end
-$$;
-
-CREATE FUNCTION fauxlore.registration_settings()
- RETURNS jsonb
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO ''
-AS $$
-  select jsonb_build_object(
-    'province_limit',greatest(1,least(100,coalesce((select (value_json->>'province_limit')::integer from fauxlore._settings where key='registration'),15))),
-    'treasury',coalesce((select (value_json->>'treasury')::numeric from fauxlore._settings where key='registration'),15000),
-    'prestige',coalesce((select (value_json->>'prestige')::numeric from fauxlore._settings where key='registration'),10))
-$$;
-
-CREATE FUNCTION fauxlore.registration_api(path text, method text, body jsonb, request_id uuid)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $$
+CREATE FUNCTION fauxlore.registration_api(path text, method text, body jsonb, request_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $_$
 declare a fauxlore.accounts; result jsonb; app fauxlore.state_applications; app_id bigint;
   state_value integer; state_name text; race_value integer; religion_value integer;
   province_value integer; province_item fauxlore.provinces; image_data text; image_bytes bytea;
@@ -8245,6 +10054,48 @@ begin
   end if;
   insert into fauxlore.operations(account_id,request_id,fingerprint,result) values(a.id,registration_api.request_id,fingerprint,result);
   return result;
+end $_$;
+
+
+--
+-- Name: registration_api_with_surname(text, text, jsonb, uuid); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.registration_api_with_surname(path text, method text, body jsonb, request_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $_$ declare result jsonb; prior text; surname_value text; begin prior:=current_setting('fauxlore.ruler_surname',true); if path='my/applications' and method='POST' then surname_value:=coalesce(body->>'ruler_surname',''); elsif path ~ '^admin/applications/[0-9]+$' and method='PATCH' then select sa.ruler_surname into surname_value from fauxlore.state_applications sa where sa.id=split_part(path,'/',3)::bigint; else surname_value:=''; end if; perform set_config('fauxlore.ruler_surname',coalesce(surname_value,''),true); result:=fauxlore.registration_api(path,method,body-'ruler_surname',request_id); perform set_config('fauxlore.ruler_surname',coalesce(prior,''),true); return result; exception when others then perform set_config('fauxlore.ruler_surname',coalesce(prior,''),true); raise; end $_$;
+
+
+--
+-- Name: registration_settings(); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.registration_settings() RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select jsonb_build_object(
+    'province_limit',greatest(1,least(100,coalesce((select (value_json->>'province_limit')::integer from fauxlore._settings where key='registration'),15))),
+    'treasury',coalesce((select (value_json->>'treasury')::numeric from fauxlore._settings where key='registration'),15000),
+    'prestige',coalesce((select (value_json->>'prestige')::numeric from fauxlore._settings where key='registration'),10))
+$$;
+
+
+--
+-- Name: remember_wall_state_name(); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.remember_wall_state_name() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO ''
+    AS $$
+begin
+  if new.state_id is not null then
+    select c.name into new.state_name
+    from fauxlore.map_categories c where c.layer='states' and c.id=new.state_id;
+  end if;
+  return new;
 end $$;
 
 
@@ -8669,6 +10520,94 @@ $$;
 
 
 --
+-- Name: roll_genetic_traits(bigint, bigint, text); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.roll_genetic_traits(father_id bigint, mother_id bigint, child_gender text) RETURNS text[]
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare result_danger text[]:='{}'; result_other text[]:='{}'; r record;
+  chance numeric; has_f boolean; has_m boolean; kin numeric;
+  f_traits text[]:='{}'; m_traits text[]:='{}';
+  parent_hemophilia boolean:=false;
+begin
+  select coalesce(array_agg(trait_key),'{}') into f_traits from fauxlore.character_traits where character_id=father_id;
+  select coalesce(array_agg(trait_key),'{}') into m_traits from fauxlore.character_traits where character_id=mother_id;
+  kin:=fauxlore.close_kin_penalty(father_id,mother_id);
+  parent_hemophilia:=exists(select 1 from fauxlore.character_traits
+    where character_id in (father_id,mother_id) and trait_key in ('hemophilia','hemophilia_carrier'));
+
+  for r in select * from fauxlore.trait_definitions
+    where category='genetic' and active and key not in ('hemophilia','hemophilia_carrier')
+    order by is_dangerous desc,sort_order
+  loop
+    has_f:=r.key=any(f_traits); has_m:=r.key=any(m_traits);
+    chance:=r.generation_chance;
+    if has_f and has_m then chance:=greatest(chance,r.inherit_chance_both);
+    elsif has_f or has_m then chance:=greatest(chance,r.inherit_chance_one); end if;
+    if r.is_harmful then chance:=least(0.5,chance+kin); end if;
+    if random()<chance then
+      if r.is_dangerous then
+        if cardinality(result_danger)=0 then result_danger:=result_danger||r.key; end if;
+      elsif cardinality(result_danger)+cardinality(result_other)<2 then
+        result_other:=result_other||r.key;
+      end if;
+    end if;
+  end loop;
+
+  if not parent_hemophilia then
+    if child_gender='Мужской' and random()<0.005 then result_danger:=array_append(result_danger,'hemophilia');
+    elsif child_gender='Женский' and random()<0.002 then result_other:=array_append(result_other,'hemophilia_carrier');
+    end if;
+  else
+    if father_id is not null and 'hemophilia'=any(f_traits) and child_gender='Женский' then
+      result_other:=array_append(result_other,'hemophilia_carrier');
+    end if;
+    if mother_id is not null and 'hemophilia_carrier'=any(m_traits) then
+      if child_gender='Мужской' then
+        if cardinality(result_danger)=0 and random()<0.5 then result_danger:=array_append(result_danger,'hemophilia'); end if;
+      elsif random()<0.5 then
+        if cardinality(result_danger)+cardinality(result_other)<2 then result_other:=array_append(result_other,'hemophilia_carrier'); end if;
+      end if;
+    end if;
+  end if;
+
+  return (select coalesce(array_agg(distinct k),'{}') from unnest(result_danger||result_other) k);
+end $$;
+
+
+--
+-- Name: roll_personality_trait(bigint, integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.roll_personality_trait(target_character_id bigint, age_value integer) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare chosen text;
+begin
+  if age_value=0 or age_value%10<>0 then return; end if;
+  if (select count(*) from fauxlore.character_traits ct join fauxlore.trait_definitions td on td.key=ct.trait_key
+      where ct.character_id=target_character_id and td.category='personality')>=4 then return; end if;
+  if random()>=0.35 then return; end if;
+  select td.key into chosen
+  from fauxlore.trait_definitions td
+  where td.category='personality' and td.active
+    and not exists(select 1 from fauxlore.character_traits ct where ct.character_id=target_character_id and ct.trait_key=td.key)
+    and not exists(select 1 from fauxlore.character_traits ct where ct.character_id=target_character_id and ct.trait_key=any(td.incompatible))
+    and not exists(select 1 from fauxlore.character_traits ct join fauxlore.trait_definitions cur on cur.key=ct.trait_key
+      where ct.character_id=target_character_id and td.key=any(cur.incompatible))
+  order by random() limit 1;
+  if chosen is not null then
+    insert into fauxlore.character_traits(character_id,trait_key,source,acquired_turn)
+      values(target_character_id,chosen,'life',(select turn from fauxlore.game_calendar where singleton))
+      on conflict do nothing;
+  end if;
+end $$;
+
+
+--
 -- Name: set_military_formation_position(); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
@@ -8789,7 +10728,7 @@ begin
         requested:=(item->>'quantity')::numeric;
         select stock.available into available from pg_temp.trade_turn_stock stock where state_id=source_state and resource_name=item->>'name' for update;
         if not found then
-          available:=greatest(0,fauxlore.trade_resource_surplus(source_state,item->>'name'));
+          available:=greatest(0,fauxlore.trade_settlement_surplus(source_state,item->>'name'));
           insert into pg_temp.trade_turn_stock(state_id,resource_name,available) values(source_state,item->>'name',available);
         end if;
         sent:=least(requested,available);received:=sent;
@@ -8901,12 +10840,10 @@ $$;
 -- Name: siege_api(text, text, jsonb, uuid); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.siege_api(path text, method text, body jsonb, request_id uuid)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $$
+CREATE FUNCTION fauxlore.siege_api(path text, method text, body jsonb, request_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $_$
 declare actor fauxlore.accounts; state_ids integer[]; target_state integer; siege_id_value bigint; campaign fauxlore.siege_campaigns;
   month_row fauxlore.siege_months; approved_year smallint; approved_month smallint; cost_prestige numeric; engine_bonus integer; weather_attack numeric; weather_defense numeric; weather_attack_loss numeric; weather_defense_loss numeric; cost_gold numeric; action_roll integer; event_roll integer; morale_roll integer; attack_delta numeric; defense_delta numeric;
   attack_loss numeric; defense_loss numeric; attack_supply_delta numeric; defense_supply_delta numeric; province_key integer;
@@ -9237,6 +11174,30 @@ begin
   end if;
 
   raise sqlstate 'P0002' using message='Метод API не найден';
+end $_$;
+
+
+--
+-- Name: siege_apply_step_losses(bigint, integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.siege_apply_step_losses(target_siege bigint, target_stage integer) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare c fauxlore.siege_campaigns; r record;
+begin
+  select * into c from fauxlore.siege_campaigns where id=target_siege;
+  if not found then return; end if;
+  for r in select side,unit_id,lost from fauxlore.siege_casualties where siege_id=target_siege and stage=target_stage and unit_id is not null loop
+    if r.side='defender' then
+      update fauxlore.garrison_units set quantity=greatest(0,quantity-r.lost) where province_id=c.province_id and unit_id=r.unit_id;
+    else
+      update fauxlore.military_formation_units u set quantity=greatest(0,u.quantity-r.lost)
+        from fauxlore.military_formations f
+        where u.formation_id=f.id and f.id=any(c.attacker_formation_ids) and u.unit_id=r.unit_id;
+    end if;
+  end loop;
 end $$;
 
 
@@ -9656,12 +11617,10 @@ end $$;
 -- Name: start_ruler_succession(); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION CREATE FUNCTION fauxlore.start_ruler_succession()
- RETURNS trigger
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $$
+CREATE FUNCTION fauxlore.start_ruler_succession() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
 declare sp fauxlore.state_profiles; heir fauxlore.state_characters; cal fauxlore.game_calendar;
   authority_value text; gender_value text; race_value integer; religion_value integer;
   names_m text[]:=array['Алексей','Борис','Владимир','Глеб','Дамир','Илья','Мирослав','Ратибор','Святослав','Яромир'];
@@ -9770,12 +11729,10 @@ CREATE FUNCTION fauxlore.state_api(path text, method text, body jsonb, request_i
 -- Name: state_characters_payload(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.state_characters_payload(target_state_id integer)
- RETURNS jsonb
- LANGUAGE sql
- SECURITY DEFINER
- SET search_path TO ''
-AS $
+CREATE FUNCTION fauxlore.state_characters_payload(target_state_id integer) RETURNS jsonb
+    LANGUAGE sql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
   with recursive ruler as (
     select ch.* from fauxlore.state_characters ch
     where ch.state_id=target_state_id and (ch.is_current_ruler or not exists(
@@ -9830,7 +11787,7 @@ AS $
     'state_name',(select c.name from fauxlore.map_categories c where c.layer='states' and c.id=r.state_id)
   ) order by r.related_to_ruler desc,r.is_current_ruler desc,r.is_regent desc,r.age desc,r.id),'[]'::jsonb)
   from (select * from related union all select * from others) r
-$;
+$$;
 
 
 --
@@ -9850,16 +11807,10 @@ $$;
 -- Name: state_development_growth_rows(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
---
--- Name: state_development_growth_rows(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
---
-
-CREATE FUNCTION fauxlore.state_development_growth_rows(target_state integer)
- RETURNS TABLE(province_id integer, development integer, development_fraction numeric, growth numeric)
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO ''
-AS $$
+CREATE FUNCTION fauxlore.state_development_growth_rows(target_state integer) RETURNS TABLE(province_id integer, development integer, development_fraction numeric, growth numeric)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
 with mods as (
   select fauxlore.state_permanent_modifiers(target_state) as list
 ), caps as (
@@ -9928,6 +11879,61 @@ select s.id,
        end + s.race_growth as growth
 from split s cross join caps
 $$;
+
+
+--
+-- Name: state_development_limit(integer, boolean); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.state_development_limit(target_state integer, base_mode boolean DEFAULT false) RETURNS numeric
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select greatest(0, coalesce(sp.development_limit,0) + coalesce(case
+    when base_mode then fauxlore.state_permanent_modifier_total_base(target_state,array['development_limit_flat'],null,null)
+    else fauxlore.state_permanent_modifier_total(target_state,array['development_limit_flat'],null,null)
+  end,0))
+  from fauxlore.state_profiles sp where sp.state_id=target_state
+$$;
+
+
+--
+-- Name: state_development_load(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.state_development_load(target_state integer) RETURNS numeric
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select coalesce(sum(greatest(0,coalesce(p.development,0))*coalesce(r.dev_limit_weight,1)),0)
+  from fauxlore.provinces p
+  join fauxlore.province_values v on v.province_id=p.id and v.layer='states' and v.category_id=target_state
+  left join fauxlore.province_type_rules r on r.province_type=p.province_class
+  where p.kind='land'
+$$;
+
+
+--
+-- Name: state_development_overload_ratio(integer, boolean); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.state_development_overload_ratio(target_state integer, base_mode boolean DEFAULT false) RETURNS numeric
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  with limits as (
+    select fauxlore.state_development_limit(target_state,base_mode) as lim,
+      fauxlore.state_development_load(target_state) as load
+  )
+  select case
+    when lim>0 then greatest(0,coalesce(load,0)-lim)/lim
+    when coalesce(load,0)>0 then 3::numeric
+    else 0::numeric
+  end
+  from limits
+$$;
+
+
 --
 -- Name: state_emblem_api(text, text, jsonb, uuid); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
@@ -10117,6 +12123,271 @@ select coalesce(jsonb_object_agg(e.estate,fauxlore.estate_tax_rate(target_state,
 from fauxlore.economy_parameters cfg
 cross join unnest(array['Знать','Духовенство','Горожане','Крестьяне']) e(estate)
 where cfg.singleton=true
+$$;
+
+
+--
+-- Name: state_finance_forecast(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.state_finance_forecast(target_state integer) RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select fauxlore.state_finance_forecast_prepared(
+    target_state,
+    (select coalesce(jsonb_object_agg(f.estate, f.amount), '{}'::jsonb)
+       from fauxlore.state_tax_forecast(target_state) f),
+    fauxlore.state_trade_forecast_summary(target_state),
+    fauxlore.military_upkeep_summary(target_state),
+    coalesce(fauxlore.state_indicators(target_state)->'permanent_modifiers', '[]'::jsonb)
+  )
+$$;
+
+
+--
+-- Name: state_finance_forecast_prepared(integer, jsonb, jsonb, jsonb, jsonb); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.state_finance_forecast_prepared(target_state integer, tax_buckets_in jsonb, trade_summary_in jsonb, military_in jsonb, permanent_modifiers_in jsonb) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  estates text[] := array['Корона','Знать','Духовенство','Горожане','Крестьяне'];
+  estate_name text;
+  tax_buckets jsonb := '{}'::jsonb;
+  trade_summary jsonb;
+  zone_income_by_estate jsonb := '{}'::jsonb;
+  adjusted_estate_income jsonb := '{}'::jsonb;
+  current_balances jsonb := '{}'::jsonb;
+  tax_value numeric;
+  zone_value numeric;
+  adjusted_value numeric;
+  trade_gold_in numeric := 0;
+  trade_gold_out numeric := 0;
+  sponsor_garrison jsonb := '{}'::jsonb;
+  militia_by_estate jsonb := '{}'::jsonb;
+  army_by_estate jsonb := '{}'::jsonb;
+  estate_budget jsonb := '{}'::jsonb;
+  military jsonb := '{}'::jsonb;
+  formation_upkeep numeric := 0;
+  upkeep numeric := 0;
+  port_upkeep numeric := 0;
+  colony_upkeep numeric := 0;
+  current_treasury numeric := 0;
+  current_prestige numeric := 0;
+  treasury_saldo numeric := 0;
+  prestige_saldo numeric := 0;
+  treasury_income_rows jsonb := '[]'::jsonb;
+  treasury_expense_rows jsonb := '[]'::jsonb;
+  prestige_income_rows jsonb := '[]'::jsonb;
+  prestige_expense_rows jsonb := '[]'::jsonb;
+  city_capacity jsonb := '{}'::jsonb;
+  city_upkeep numeric := 0;
+  city_readiness numeric := 0;
+  city_income numeric := 0;
+  modifier jsonb;
+  income numeric;
+  expense numeric;
+  modifier_value numeric;
+begin
+  if tax_buckets_in is null then
+    select coalesce(jsonb_object_agg(f.estate, f.amount), '{}'::jsonb)
+      into tax_buckets
+    from fauxlore.state_tax_forecast(target_state) f;
+  else
+    tax_buckets := tax_buckets_in;
+  end if;
+
+  trade_summary := coalesce(trade_summary_in, fauxlore.state_trade_forecast_summary(target_state));
+  zone_income_by_estate := coalesce(trade_summary->'zone_income_by_estate', '{}'::jsonb);
+  adjusted_estate_income := coalesce(trade_summary->'adjusted_estate_income', '{}'::jsonb);
+
+  select coalesce(floor(sum(case when a.from_state_id = target_state
+      then coalesce((a.terms->>'to_gold')::numeric, 0)
+      else coalesce((a.terms->>'from_gold')::numeric, 0) end)), 0),
+    coalesce(floor(sum(case when a.from_state_id = target_state
+      then coalesce((a.terms->>'from_gold')::numeric, 0)
+      else coalesce((a.terms->>'to_gold')::numeric, 0) end)), 0)
+  into trade_gold_in, trade_gold_out
+  from fauxlore.trade_agreements a
+  where a.status = 'accepted'
+    and (a.from_state_id = target_state or a.to_state_id = target_state);
+
+  select coalesce(jsonb_object_agg(t.estate, t.balance), '{}'::jsonb)
+    into current_balances
+  from fauxlore.state_treasuries t
+  where t.state_id = target_state;
+
+  select floor(coalesce(prestige, 0))
+    into current_prestige
+  from fauxlore.state_profiles
+  where state_id = target_state;
+  current_prestige := coalesce(current_prestige, 0);
+  current_treasury := floor(coalesce((current_balances->>'Корона')::numeric, 0));
+
+  military := coalesce(military_in, fauxlore.military_upkeep_summary(target_state), '{}'::jsonb);
+  foreach estate_name in array estates loop
+    sponsor_garrison := sponsor_garrison || jsonb_build_object(
+      estate_name,
+      floor(coalesce((military->'garrison_by_estate'->>estate_name)::numeric, 0))
+    );
+    militia_by_estate := militia_by_estate || jsonb_build_object(
+      estate_name,
+      floor(coalesce((military->'militia_by_estate'->>estate_name)::numeric, 0))
+    );
+  end loop;
+
+  city_capacity := fauxlore.city_mercenary_capacity_from_parts(tax_buckets, trade_summary, military);
+  city_upkeep := floor(coalesce((military->>'city_mercenary_upkeep')::numeric, 0));
+  city_readiness := floor(coalesce((military->>'city_mercenary_readiness')::numeric, 0));
+  city_income := city_upkeep;
+
+  formation_upkeep := floor(
+    coalesce((military->>'army')::numeric, 0)
+    + coalesce((military->>'fleet')::numeric, 0)
+    + coalesce((military->>'mercenaries')::numeric, 0)
+  );
+  upkeep := floor(
+    formation_upkeep
+    + coalesce((sponsor_garrison->>'Корона')::numeric, 0)
+    + coalesce((militia_by_estate->>'Корона')::numeric, 0)
+  );
+  port_upkeep := floor(coalesce((military->>'ports')::numeric, 0));
+
+  select coalesce(floor(sum(floor(2000 * fauxlore.state_cost_multiplier(target_state)))), 0)
+    into colony_upkeep
+  from fauxlore.colonization_missions m
+  where m.state_id = target_state and m.status = 'active';
+
+  foreach estate_name in array estates loop
+    if estate_name = 'Корона' then
+      army_by_estate := army_by_estate || jsonb_build_object(estate_name, upkeep);
+    else
+      army_by_estate := army_by_estate || jsonb_build_object(
+        estate_name,
+        floor(
+          coalesce((sponsor_garrison->>estate_name)::numeric, 0)
+          + coalesce((militia_by_estate->>estate_name)::numeric, 0)
+        )
+      );
+    end if;
+
+    tax_value := coalesce((tax_buckets->>estate_name)::numeric, 0);
+    zone_value := coalesce((zone_income_by_estate->>estate_name)::numeric, 0);
+    adjusted_value := coalesce((adjusted_estate_income->>estate_name)::numeric, 0);
+    income := floor(
+      tax_value + zone_value + adjusted_value
+      + case when estate_name = 'Корона' then trade_gold_in else 0 end
+    );
+    if estate_name = 'Корона' then
+      expense := floor(upkeep + port_upkeep + colony_upkeep + trade_gold_out);
+    else
+      expense := floor(
+        coalesce((sponsor_garrison->>estate_name)::numeric, 0)
+        + coalesce((militia_by_estate->>estate_name)::numeric, 0)
+      );
+    end if;
+    if estate_name = 'Горожане' then
+      income := income + city_income;
+      expense := expense + city_readiness;
+    end if;
+    estate_budget := estate_budget || jsonb_build_object(
+      estate_name,
+      jsonb_build_object('income', income, 'expense', expense, 'saldo', income - expense)
+    );
+  end loop;
+
+  treasury_income_rows := jsonb_build_array(
+    jsonb_build_array('Налоговые поступления', coalesce((tax_buckets->>'Корона')::numeric, 0)),
+    jsonb_build_array('Внутренняя торговля · пошлина',
+      coalesce((trade_summary->>'adjusted_internal_income')::numeric, 0)),
+    jsonb_build_array('Торговые зоны', coalesce((zone_income_by_estate->>'Корона')::numeric, 0)),
+    jsonb_build_array('Золото по договорам', trade_gold_in),
+    jsonb_build_array('Прочие разовые поступления', 0)
+  );
+  treasury_expense_rows := jsonb_build_array(
+    jsonb_build_array('Содержание армии и флота', upkeep),
+    jsonb_build_array('Содержание портов', port_upkeep),
+    jsonb_build_array('Содержание колоний', colony_upkeep),
+    jsonb_build_array('Платежи по торговым договорам', trade_gold_out),
+    jsonb_build_array('Погашение займов', 0),
+    jsonb_build_array('Прочие разовые списания', 0)
+  );
+
+  for modifier in
+    select value
+    from jsonb_array_elements(coalesce(
+      coalesce(permanent_modifiers_in, fauxlore.state_indicators(target_state)->'permanent_modifiers'),
+      '[]'::jsonb))
+      with ordinality as m(value, ord)
+    where value->>'key' = 'prestige' and value->>'scope' = 'Государство'
+    order by ord
+  loop
+    modifier_value := coalesce((modifier->>'value')::numeric, 0);
+    if modifier_value > 0 then
+      prestige_income_rows := prestige_income_rows || jsonb_build_array(jsonb_build_array(
+        (modifier->>'effect') || ' · ' || (modifier->>'source'), floor(modifier_value)
+      ));
+    elsif modifier_value < 0 then
+      prestige_expense_rows := prestige_expense_rows || jsonb_build_array(jsonb_build_array(
+        (modifier->>'effect') || ' · ' || (modifier->>'source'), floor(-modifier_value)
+      ));
+    end if;
+  end loop;
+  prestige_income_rows := prestige_income_rows
+    || jsonb_build_array(jsonb_build_array('Династический брак', 0));
+  prestige_expense_rows := prestige_expense_rows
+    || jsonb_build_array(jsonb_build_array('Изменение налоговой ставки', 0))
+    || jsonb_build_array(jsonb_build_array('Местный брак', 0))
+    || jsonb_build_array(jsonb_build_array('Торговые предложения', 0))
+    || jsonb_build_array(jsonb_build_array('Назначение наследника', 0))
+    || jsonb_build_array(jsonb_build_array('Прочие списания', 0));
+
+  select floor(coalesce(sum((r->>1)::numeric), 0))
+    into income
+  from jsonb_array_elements(treasury_income_rows) r;
+  select floor(coalesce(sum((r->>1)::numeric), 0))
+    into expense
+  from jsonb_array_elements(treasury_expense_rows) r;
+  treasury_saldo := income - expense;
+
+  select floor(coalesce(sum((r->>1)::numeric), 0))
+    into income
+  from jsonb_array_elements(prestige_income_rows) r;
+  select floor(coalesce(sum((r->>1)::numeric), 0))
+    into expense
+  from jsonb_array_elements(prestige_expense_rows) r;
+  prestige_saldo := income - expense;
+
+  return jsonb_build_object(
+    'trade_gold_in', trade_gold_in,
+    'trade_gold_out', trade_gold_out,
+    'sponsor_garrison', sponsor_garrison,
+    'upkeep', upkeep,
+    'army_by_estate', army_by_estate,
+    'port_upkeep', port_upkeep,
+    'colony_upkeep', colony_upkeep,
+    'estate_budget', estate_budget,
+    'current_balances', current_balances,
+    'treasury_income_rows', treasury_income_rows,
+    'treasury_expense_rows', treasury_expense_rows,
+    'prestige_income_rows', prestige_income_rows,
+    'prestige_expense_rows', prestige_expense_rows,
+    'treasury_saldo', treasury_saldo,
+    'prestige_saldo', prestige_saldo,
+    'current_treasury', current_treasury,
+    'current_prestige', current_prestige,
+    'next_treasury', current_treasury + treasury_saldo,
+    'next_prestige', current_prestige + prestige_saldo,
+    'city_mercenaries', city_capacity||jsonb_build_object(
+      'exposure', coalesce((military->>'city_mercenary_exposure')::numeric, 0),
+      'headcount', coalesce((military->>'city_mercenary_headcount')::numeric, 0),
+      'upkeep', city_upkeep, 'income', city_income, 'readiness', city_readiness
+    )
+  );
+end;
 $$;
 
 
@@ -10383,6 +12654,30 @@ $$;
 
 
 --
+-- Name: state_land_totals(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.state_land_totals(target_state integer) RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  with owned as (
+    select p.population,p.province_type,p.development
+    from fauxlore.provinces p
+    join fauxlore.province_values v on v.province_id=p.id and v.layer='states'
+    where p.kind='land' and v.category_id=target_state
+  )
+  select jsonb_build_object(
+    'province_count',count(*),
+    'population',coalesce(sum(population),0),
+    'urban',coalesce(sum(population*case province_type when 'Столичная' then .35 when 'Городская' then .2 else 0 end),0),
+    'development',sum(development),
+    'missing_development',count(*) filter (where development is null))
+  from owned
+$$;
+
+
+--
 -- Name: state_modifiers_display_cached_loyalties(integer, jsonb); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
@@ -10401,97 +12696,13 @@ $$;
 
 
 --
--- Name: state_permanent_modifier_total_ctx_source(integer, text[], integer, text, numeric, numeric, integer, text); Type: FUNCTION; Schema: fauxlore; Owner: -
+-- Name: state_permanent_modifier_total(integer, text[], integer, text); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.state_permanent_modifier_total_ctx_source(target_state integer, modifier_keys text[], target_province integer DEFAULT NULL::integer, target_resource text DEFAULT NULL::text, nobles_loyalty numeric DEFAULT NULL::numeric, key_loyalty_min numeric DEFAULT NULL::numeric, key_loyalty_count integer DEFAULT NULL::integer, source_kind_filter text DEFAULT NULL::text) RETURNS numeric
-    LANGUAGE plpgsql
-    STABLE SECURITY DEFINER
+CREATE FUNCTION fauxlore.state_permanent_modifier_total(target_state integer, modifier_keys text[], target_province integer DEFAULT NULL::integer, target_resource text DEFAULT NULL::text) RETURNS numeric
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
     SET search_path TO ''
     AS $$
-declare row_value jsonb; province_row record; local_race text; local_religion text; total numeric:=0;
-  scope_value text; condition_value text;
-begin
-  if target_province is not null then
-    select p.province_type,rv.name race_name,rel.name religion_name into province_row
-    from fauxlore.provinces p
-    left join fauxlore.province_values race_v on race_v.province_id=p.id and race_v.layer='races'
-    left join fauxlore.map_categories rv on rv.layer='races' and rv.id=race_v.category_id
-    left join fauxlore.province_values religion_v on religion_v.province_id=p.id and religion_v.layer='religions'
-    left join fauxlore.map_categories rel on rel.layer='religions' and rel.id=religion_v.category_id
-    where p.id=target_province;
-    if not found then return 0; end if;
-    local_race:=province_row.race_name; local_religion:=province_row.religion_name;
-  end if;
-  for row_value in select value from jsonb_array_elements(fauxlore.state_permanent_modifiers(target_state)) value
-    where value->>'key'=any(modifier_keys)
-      and (source_kind_filter is null or value->>'source_kind'=source_kind_filter)
-  loop
-    scope_value:=row_value->>'scope'; condition_value:=coalesce(row_value->>'condition','');
-    if row_value->>'target_trade_zone_id' is not null and (target_province is null or not exists(
-      select 1 from fauxlore.province_values z where z.province_id=target_province and z.layer='trade'
-        and z.category_id=(row_value->>'target_trade_zone_id')::integer)) then continue; end if;
-    if row_value->>'source_kind'='admin' then
-      if row_value->>'target_province_id' is not null and
-        (target_province is null or (row_value->>'target_province_id')::integer<>target_province) then continue; end if;
-    end if;
-    if scope_value like 'Область:%' then
-      if target_province is null then continue; end if;
-      if scope_value='Область:Столица' and province_row.province_type<>'Столичная' then continue; end if;
-      if scope_value='Область:Города' and province_row.province_type not in ('Столичная','Городская') then continue; end if;
-      if scope_value='Область:Регионы' and province_row.province_type<>'Регион' then continue; end if;
-      if scope_value like 'Область:Раса:%' and not exists(select 1 from fauxlore.province_values v where v.province_id=target_province and v.layer='races' and v.category_id=substring(scope_value from length('Область:Раса:')+1)::integer) then continue; end if;
-      if scope_value like 'Область:Религия:%' and not exists(select 1 from fauxlore.province_values v where v.province_id=target_province and v.layer='religions' and v.category_id=substring(scope_value from length('Область:Религия:')+1)::integer) then continue; end if;
-    end if;
-    if condition_value='Максимум' then continue; end if;
-    if condition_value='Лояльность Знати выше 60%' and coalesce(nobles_loyalty,0)<=.60 then continue; end if;
-    if condition_value='Лояльность ключевых сословий выше 60%' and (coalesce(key_loyalty_count,0)=0 or coalesce(key_loyalty_min,0)<=.60) then continue; end if;
-    if target_province is not null then
-      if scope_value='Регионы' and province_row.province_type<>'Регион' then continue; end if;
-      if scope_value='Городские и Столичная' and province_row.province_type not in ('Городская','Столичная') then continue; end if;
-      if row_value->>'source_kind'='race' and scope_value<>'Государство' and local_race is distinct from row_value->>'source' then continue; end if;
-      if row_value->>'source_kind'='religion' and scope_value<>'Государство' and local_religion is distinct from row_value->>'source' then continue; end if;
-      if scope_value like '%+ Металлы' and target_resource is distinct from 'Металлы' then continue; end if;
-      if scope_value like '%+ Драгоценные металлы' and target_resource is distinct from 'Драгоценные металлы' then continue; end if;
-      if scope_value like '%+ Эфемера' and target_resource is distinct from 'Эфемера' then continue; end if;
-      if scope_value like '%+ Животноводство' and target_resource is distinct from 'Животноводство' then continue; end if;
-      if scope_value like '%+ Лес' and not exists(select 1 from fauxlore.provinces terrain_province
-        where terrain_province.id=target_province and terrain_province.terrain_type='forest') then continue; end if;
-    else
-      if row_value->>'source_kind' in ('race','religion') and scope_value<>'Государство' then continue; end if;
-      if scope_value like 'Провинции %' or scope_value like '% + %' or scope_value like 'Ресурс:%' or scope_value in ('Регионы','Городские и Столичная') then continue; end if;
-    end if;
-    if row_value->>'key'='metal_production' and target_resource is distinct from 'Металлы' and target_resource is distinct from 'Драгоценные металлы' then continue; end if;
-    if row_value->>'key'='ephemera_production' and target_resource is distinct from 'Эфемера' then continue; end if;
-    if scope_value like 'Ресурс:%' and target_resource is distinct from substring(scope_value from length('Ресурс:')+1) then continue; end if;
-    if row_value->>'key'='precious_consumption' and target_resource is not null and target_resource<>'Драгоценные металлы' then continue; end if;
-    if row_value->>'key'='other_consumption' and target_resource='Драгоценные металлы' then continue; end if;
-    total:=total+coalesce((row_value->>'value')::numeric,0);
-  end loop;
-  return total;
-end
-$$;
-
---
--- Name: state_permanent_modifier_total_ctx(integer, text[], integer, text, numeric, numeric, integer); Type: FUNCTION; Schema: fauxlore; Owner: -
---
-
-CREATE FUNCTION fauxlore.state_permanent_modifier_total_ctx(target_state integer, modifier_keys text[], target_province integer DEFAULT NULL::integer, target_resource text DEFAULT NULL::text, nobles_loyalty numeric DEFAULT NULL::numeric, key_loyalty_min numeric DEFAULT NULL::numeric, key_loyalty_count integer DEFAULT NULL::integer) RETURNS numeric
-    LANGUAGE sql
-    STABLE SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
-  select fauxlore.state_permanent_modifier_total_ctx_source(
-    target_state, modifier_keys, target_province, target_resource,
-    nobles_loyalty, key_loyalty_min, key_loyalty_count, null)
-$$;
-
-CREATE FUNCTION fauxlore.state_permanent_modifier_total(target_state integer, modifier_keys text[], target_province integer DEFAULT NULL::integer, target_resource text DEFAULT NULL::text)
- RETURNS numeric
- LANGUAGE plpgsql
- STABLE SECURITY DEFINER
- SET search_path TO ''
-AS $$
 declare nobles numeric; key_min numeric; key_count integer; needs boolean;
 begin
   select exists(
@@ -10585,6 +12796,92 @@ end $$;
 
 
 --
+-- Name: state_permanent_modifier_total_ctx(integer, text[], integer, text, numeric, numeric, integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.state_permanent_modifier_total_ctx(target_state integer, modifier_keys text[], target_province integer DEFAULT NULL::integer, target_resource text DEFAULT NULL::text, nobles_loyalty numeric DEFAULT NULL::numeric, key_loyalty_min numeric DEFAULT NULL::numeric, key_loyalty_count integer DEFAULT NULL::integer) RETURNS numeric
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select fauxlore.state_permanent_modifier_total_ctx_source(
+    target_state, modifier_keys, target_province, target_resource,
+    nobles_loyalty, key_loyalty_min, key_loyalty_count, null)
+$$;
+
+
+--
+-- Name: state_permanent_modifier_total_ctx_source(integer, text[], integer, text, numeric, numeric, integer, text); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.state_permanent_modifier_total_ctx_source(target_state integer, modifier_keys text[], target_province integer DEFAULT NULL::integer, target_resource text DEFAULT NULL::text, nobles_loyalty numeric DEFAULT NULL::numeric, key_loyalty_min numeric DEFAULT NULL::numeric, key_loyalty_count integer DEFAULT NULL::integer, source_kind_filter text DEFAULT NULL::text) RETURNS numeric
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare row_value jsonb; province_row record; local_race text; local_religion text; total numeric:=0;
+  scope_value text; condition_value text;
+begin
+  if target_province is not null then
+    select p.province_type,rv.name race_name,rel.name religion_name into province_row
+    from fauxlore.provinces p
+    left join fauxlore.province_values race_v on race_v.province_id=p.id and race_v.layer='races'
+    left join fauxlore.map_categories rv on rv.layer='races' and rv.id=race_v.category_id
+    left join fauxlore.province_values religion_v on religion_v.province_id=p.id and religion_v.layer='religions'
+    left join fauxlore.map_categories rel on rel.layer='religions' and rel.id=religion_v.category_id
+    where p.id=target_province;
+    if not found then return 0; end if;
+    local_race:=province_row.race_name; local_religion:=province_row.religion_name;
+  end if;
+  for row_value in select value from jsonb_array_elements(fauxlore.state_permanent_modifiers(target_state)) value
+    where value->>'key'=any(modifier_keys)
+      and (source_kind_filter is null or value->>'source_kind'=source_kind_filter)
+  loop
+    scope_value:=row_value->>'scope'; condition_value:=coalesce(row_value->>'condition','');
+    if row_value->>'target_trade_zone_id' is not null and (target_province is null or not exists(
+      select 1 from fauxlore.province_values z where z.province_id=target_province and z.layer='trade'
+        and z.category_id=(row_value->>'target_trade_zone_id')::integer)) then continue; end if;
+    if row_value->>'source_kind'='admin' then
+      if row_value->>'target_province_id' is not null and
+        (target_province is null or (row_value->>'target_province_id')::integer<>target_province) then continue; end if;
+    end if;
+    if scope_value like 'Область:%' then
+      if target_province is null then continue; end if;
+      if scope_value='Область:Столица' and province_row.province_type<>'Столичная' then continue; end if;
+      if scope_value='Область:Города' and province_row.province_type not in ('Столичная','Городская') then continue; end if;
+      if scope_value='Область:Регионы' and province_row.province_type<>'Регион' then continue; end if;
+      if scope_value like 'Область:Раса:%' and not exists(select 1 from fauxlore.province_values v where v.province_id=target_province and v.layer='races' and v.category_id=substring(scope_value from length('Область:Раса:')+1)::integer) then continue; end if;
+      if scope_value like 'Область:Религия:%' and not exists(select 1 from fauxlore.province_values v where v.province_id=target_province and v.layer='religions' and v.category_id=substring(scope_value from length('Область:Религия:')+1)::integer) then continue; end if;
+    end if;
+    if condition_value='Максимум' then continue; end if;
+    if condition_value='Лояльность Знати выше 60%' and coalesce(nobles_loyalty,0)<=.60 then continue; end if;
+    if condition_value='Лояльность ключевых сословий выше 60%' and (coalesce(key_loyalty_count,0)=0 or coalesce(key_loyalty_min,0)<=.60) then continue; end if;
+    if target_province is not null then
+      if scope_value='Регионы' and province_row.province_type<>'Регион' then continue; end if;
+      if scope_value='Городские и Столичная' and province_row.province_type not in ('Городская','Столичная') then continue; end if;
+      if row_value->>'source_kind'='race' and scope_value<>'Государство' and local_race is distinct from row_value->>'source' then continue; end if;
+      if row_value->>'source_kind'='religion' and scope_value<>'Государство' and local_religion is distinct from row_value->>'source' then continue; end if;
+      if scope_value like '%+ Металлы' and target_resource is distinct from 'Металлы' then continue; end if;
+      if scope_value like '%+ Драгоценные металлы' and target_resource is distinct from 'Драгоценные металлы' then continue; end if;
+      if scope_value like '%+ Эфемера' and target_resource is distinct from 'Эфемера' then continue; end if;
+      if scope_value like '%+ Животноводство' and target_resource is distinct from 'Животноводство' then continue; end if;
+      if scope_value like '%+ Лес' and not exists(select 1 from fauxlore.provinces terrain_province
+        where terrain_province.id=target_province and terrain_province.terrain_type='forest') then continue; end if;
+    else
+      if row_value->>'source_kind' in ('race','religion') and scope_value<>'Государство' then continue; end if;
+      if scope_value like 'Провинции %' or scope_value like '% + %' or scope_value like 'Ресурс:%' or scope_value in ('Регионы','Городские и Столичная') then continue; end if;
+    end if;
+    if row_value->>'key'='metal_production' and target_resource is distinct from 'Металлы' and target_resource is distinct from 'Драгоценные металлы' then continue; end if;
+    if row_value->>'key'='ephemera_production' and target_resource is distinct from 'Эфемера' then continue; end if;
+    if scope_value like 'Ресурс:%' and target_resource is distinct from substring(scope_value from length('Ресурс:')+1) then continue; end if;
+    if row_value->>'key'='precious_consumption' and target_resource is not null and target_resource<>'Драгоценные металлы' then continue; end if;
+    if row_value->>'key'='other_consumption' and target_resource='Драгоценные металлы' then continue; end if;
+    total:=total+coalesce((row_value->>'value')::numeric,0);
+  end loop;
+  return total;
+end
+$$;
+
+
+--
 -- Name: state_permanent_modifiers(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
@@ -10607,12 +12904,10 @@ $$;
 -- Name: state_permanent_modifiers_base(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.state_permanent_modifiers_base(target_state integer)
- RETURNS jsonb
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO ''
-AS $
+CREATE FUNCTION fauxlore.state_permanent_modifiers_base(target_state integer) RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
 with state_row as (
   select sp.principles,sp.state_id from fauxlore.state_profiles sp where sp.state_id=target_state
 ), present_groups as (
@@ -10686,7 +12981,7 @@ select coalesce(jsonb_agg(jsonb_build_object(
     join fauxlore.map_categories target on target.layer='states' and target.id=target_state
     where e.ended_at is null and (v.category_id=target_state or
       (f.scope='province' and lower(ep.occupation)=lower(target.name)))), '[]'::jsonb) || coalesce((select jsonb_agg(jsonb_build_object('source_kind','admin_history','source',e.source,'key','instant_'||e.effect_key,'effect',case e.effect_key when 'population' then 'Разовое изменение населения' else 'Разовое изменение развития' end,'value',e.value,'unit',case e.effect_key when 'population' then 'чел.' else 'ур.' end,'scope',p.name,'condition','','status','Применён','duration','Разовое','target_province_id',e.province_id,'target_trade_zone_id',null) order by e.created_at desc,e.id desc) from fauxlore.instant_modifier_events e join fauxlore.provinces p on p.id=e.province_id where e.state_id=target_state),'[]'::jsonb) || coalesce((select jsonb_agg(jsonb_build_object('source_kind','admin_history','source',e.source,'key','instant_resource_'||e.resource,'effect',case e.resource when 'treasury' then 'Разовое изменение Казны · '||e.estate else 'Разовое изменение Престижа' end,'value',e.value,'unit',case e.resource when 'treasury' then 'G' else 'ОП' end,'scope','Государство','condition','','status','Применён','duration','Разовое','target_province_id',null,'target_trade_zone_id',null) order by e.created_at desc,e.id desc) from fauxlore.instant_resource_modifier_events e where e.state_id=target_state),'[]'::jsonb) from modifiers
-$;
+$$;
 
 
 --
@@ -10708,6 +13003,363 @@ $$;
 
 
 --
+-- Name: state_politics_projection(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.state_politics_projection(target_state integer) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  ind jsonb;
+  cfg jsonb;
+  state_name text;
+  corruption numeric;
+  crime numeric;
+  cap numeric;
+  divisor numeric;
+  sensitivity numeric;
+  estate_names text[] := array['Знать','Духовенство','Горожане','Крестьяне'];
+  estate_name text;
+  status text;
+  base_loyalty numeric;
+  factor numeric;
+  ambition numeric;
+  influence numeric;
+  effective_loyalty numeric;
+  corruption_bonus numeric;
+  principle_loyalty numeric;
+  tax_adjustment numeric;
+  stability_modifier numeric;
+  actual numeric;
+  baseline numeric;
+  estate_populations jsonb := '{}'::jsonb;
+  estate_influence jsonb := '{}'::jsonb;
+  estate_loyalty jsonb := '{}'::jsonb;
+  estate_stability jsonb := '{}'::jsonb;
+  estate_breakdown jsonb := '{}'::jsonb;
+  race_loyalty jsonb := '{}'::jsonb;
+  religion_loyalty jsonb := '{}'::jsonb;
+  race_stability jsonb := '{}'::jsonb;
+  religion_stability jsonb := '{}'::jsonb;
+  race_breakdown jsonb := '{}'::jsonb;
+  religion_breakdown jsonb := '{}'::jsonb;
+  group_kind text;
+  group_layer text;
+  race_loyalty_key text;
+  group_status text;
+  group_base numeric;
+  group_loyalty_modifier numeric;
+  group_principle numeric;
+  group_loyalty numeric;
+  group_stability numeric;
+  group_name text;
+  group_population numeric;
+  total_population numeric;
+  group_modifier_add numeric;
+  category_key integer;
+  estate_block numeric;
+  state_stability numeric;
+  race_block numeric;
+  religion_block numeric;
+  system_effects jsonb;
+  peasant jsonb;
+begin
+  ind := fauxlore.state_indicators(target_state);
+  select config into cfg from fauxlore.economy_parameters where singleton=true;
+  select name into state_name from fauxlore.map_categories where layer='states' and id=target_state;
+  corruption := coalesce((ind->>'corruption')::numeric, 0);
+  crime := coalesce((ind->>'crime')::numeric, 0);
+  cap := coalesce(nullif(cfg#>>'{stateEffects,corruptionLoyaltyCap}', '')::numeric, 0.15);
+  divisor := coalesce(nullif(cfg#>>'{stateEffects,corruptionLoyaltyDivisor}', '')::numeric, 6);
+  sensitivity := coalesce(nullif(cfg->>'taxLoyaltySensitivity', '')::numeric, 0.5);
+
+  select coalesce(jsonb_object_agg(x.estate, x.population), '{}'::jsonb)
+    into estate_populations
+  from (
+    select e.estate, sum(e.population)::numeric population
+    from fauxlore.provinces p
+    join fauxlore.province_values v on v.province_id=p.id and v.layer='states' and v.category_id=target_state
+    cross join lateral fauxlore.estate_population(coalesce(p.province_class, p.province_type), p.population) e
+    where p.kind='land'
+    group by e.estate
+  ) x;
+
+  for estate_name in select unnest(estate_names) loop
+    estate_populations := estate_populations
+      || jsonb_build_object(estate_name, coalesce((estate_populations->>estate_name)::numeric, 0));
+  end loop;
+
+  for estate_name in
+    select jsonb_array_elements(coalesce(ind->'estate_loyalties', '[]'::jsonb))->>'name'
+  loop
+    select coalesce((
+      select (r->>'influence')::numeric from jsonb_array_elements(ind->'estate_loyalties') r
+      where r->>'name' = estate_name
+    ), 0) into influence;
+    select coalesce((
+      select (r->>'effective_loyalty')::numeric from jsonb_array_elements(ind->'estate_loyalties') r
+      where r->>'name' = estate_name
+    ), 0) into effective_loyalty;
+    estate_influence := estate_influence || jsonb_build_object(estate_name, influence);
+    estate_loyalty := estate_loyalty || jsonb_build_object(estate_name, effective_loyalty);
+  end loop;
+
+  foreach estate_name in array estate_names loop
+    influence := coalesce((estate_influence->>estate_name)::numeric, 0);
+    effective_loyalty := coalesce((estate_loyalty->>estate_name)::numeric, 0);
+    select g.status, coalesce(g.loyalty, 0.5)
+      into status, base_loyalty
+    from fauxlore.state_group_politics g
+    where g.state_id=target_state and g.group_type='estate' and g.group_key=estate_name;
+    if not found then
+      status := '—';
+      base_loyalty := 0.5;
+    end if;
+
+    factor := null;
+    ambition := 0;
+    if status = 'Ключевое' then
+      factor := 1.5; ambition := 0.4;
+    elsif status = 'Значимое' then
+      factor := 1; ambition := 0.2;
+    elsif status = 'Бесправное' then
+      factor := 0.25; ambition := 0;
+    end if;
+
+    if estate_name in ('Знать', 'Духовенство') then
+      corruption_bonus := least(cap, corruption / divisor);
+    else
+      corruption_bonus := 0;
+    end if;
+
+    select coalesce(sum((m->>'value')::numeric), 0)
+      into principle_loyalty
+    from jsonb_array_elements(coalesce(ind->'permanent_modifiers', '[]'::jsonb)) m
+    where m->>'target_province_id' is null
+      and (
+        m->>'key' = 'estate_loyalty'
+        or (estate_name = 'Знать' and m->>'key' = 'nobility_loyalty')
+        or (estate_name = 'Духовенство' and m->>'key' = 'clergy_loyalty')
+        or (estate_name = 'Горожане' and m->>'key' = 'burgher_loyalty')
+        or (estate_name = 'Крестьяне' and m->>'key' = 'peasant_loyalty')
+      );
+
+    select coalesce(sum((m->>'value')::numeric), 0)
+      into stability_modifier
+    from jsonb_array_elements(coalesce(ind->'permanent_modifiers', '[]'::jsonb)) m
+    where m->>'target_province_id' is null
+      and m->>'key' = case estate_name
+        when 'Знать' then 'nobility_stabilization'
+        when 'Духовенство' then 'clergy_stabilization'
+        when 'Горожане' then 'burgher_stabilization'
+        when 'Крестьяне' then 'peasant_stabilization'
+      end;
+
+    select coalesce(sum(e.population * rel.share * coalesce(
+        fauxlore.estate_tax_rate(rel.controller_id, e.estate, cfg),
+        coalesce((cfg#>>array['estateTaxRates', e.estate])::numeric, 0)
+      )), 0),
+      coalesce(sum(e.population * rel.share * coalesce(
+        (cfg#>>array['estateTaxRates', e.estate])::numeric, 0
+      )), 0)
+      into actual, baseline
+    from (
+      select p.id, p.province_class, p.province_type, p.population,
+        coalesce(ctrl.id, ov.category_id) as controller_id,
+        case when p.occupation is not null and lower(p.occupation) <> lower(coalesce(owner.name, ''))
+          then case when lower(p.occupation) = lower(state_name)
+            then coalesce((cfg->>'occupationMultiplier')::numeric, 0.5) else 0 end
+          else case when ov.category_id = target_state then 1 else 0 end end as share
+      from fauxlore.provinces p
+      left join fauxlore.province_values ov on ov.province_id=p.id and ov.layer='states'
+      left join fauxlore.map_categories owner on owner.layer='states' and owner.id=ov.category_id
+      left join fauxlore.map_categories ctrl on ctrl.layer='states' and lower(ctrl.name)=lower(p.occupation)
+      where p.kind='land'
+        and (ov.category_id=target_state or lower(p.occupation)=lower(state_name))
+    ) rel
+    cross join lateral fauxlore.estate_population(coalesce(rel.province_class, rel.province_type), rel.population) e
+    where rel.share > 0 and e.estate=estate_name;
+
+    tax_adjustment := case when baseline > 0 then (actual / baseline - 1) * sensitivity else 0 end;
+
+    estate_breakdown := estate_breakdown || jsonb_build_object(
+      estate_name,
+      jsonb_build_object(
+        'baseLoyalty', base_loyalty,
+        'economicWeight', null,
+        'statusWeightFactor', case status when 'Ключевое' then 3 when 'Значимое' then 1.5 when 'Бесправное' then 0.25 else 1 end,
+        'influence', influence,
+        'status', status,
+        'ambition', ambition,
+        'taxAdjustment', tax_adjustment,
+        'corruptionBonus', corruption_bonus,
+        'principleLoyalty', principle_loyalty,
+        'effectiveLoyalty', effective_loyalty,
+        'stabilityFactor', factor
+      )
+    );
+    estate_stability := estate_stability || jsonb_build_object(
+      estate_name,
+      case when factor is null then null
+        else influence * (effective_loyalty - 0.6) * 2 * factor + stability_modifier end
+    );
+  end loop;
+
+  for group_kind in select unnest(array['race', 'religion']) loop
+    group_layer := case group_kind when 'race' then 'races' else 'religions' end;
+    for category_key, group_name, group_population, total_population, group_status, group_base in
+      select grp.category_id, grp.group_name, grp.population,
+        sum(grp.population) over (),
+        coalesce(g.status, 'Невмешательство'),
+        coalesce(g.loyalty, 0.5)
+      from (
+        select v.category_id, c.name group_name, sum(p.population)::numeric population
+        from fauxlore.provinces p
+        join fauxlore.province_values v on v.province_id=p.id and v.layer=group_layer
+        join fauxlore.map_categories c on c.layer=group_layer and c.id=v.category_id
+        join fauxlore.province_values owner on owner.province_id=p.id and owner.layer='states' and owner.category_id=target_state
+        where p.kind='land'
+        group by v.category_id, c.name
+      ) grp
+      left join fauxlore.state_group_politics g on g.state_id=target_state
+        and g.group_type=group_kind and g.group_key=grp.category_id::text
+    loop
+      group_loyalty_modifier := case group_status
+        when 'Официальная' then 0.10
+        when 'Признание' then 0.05
+        when 'Ассимиляция' then -0.10
+        when 'Истребление' then -0.25
+        else 0
+      end;
+      group_principle := 0;
+      if group_status in ('Невмешательство', 'Ассимиляция', 'Истребление') then
+        select coalesce(sum((m->>'value')::numeric), 0)
+          into group_principle
+        from jsonb_array_elements(coalesce(ind->'permanent_modifiers', '[]'::jsonb)) m
+        where m->>'target_province_id' is null
+          and m->>'key' = case group_kind when 'race' then 'other_race_loyalty' else 'other_religion_loyalty' end
+          and ((m->>'source_kind') = 'admin' or (m->>'source') is distinct from group_name);
+      end if;
+      if group_kind = 'race' then
+        race_loyalty_key := case group_name
+          when 'Люди' then 'race_human_loyalty'
+          when 'Дварфы' then 'race_dwarf_loyalty'
+          when 'Эльфы' then 'race_elf_loyalty'
+          when 'Полуэльфы' then 'race_halfelf_loyalty'
+          when 'Зверолюди' then 'race_beast_loyalty'
+          else null
+        end;
+        if race_loyalty_key is not null then
+          select coalesce(sum((m->>'value')::numeric), 0)
+            into group_modifier_add
+          from jsonb_array_elements(coalesce(ind->'permanent_modifiers', '[]'::jsonb)) m
+          where m->>'target_province_id' is null and m->>'key' = race_loyalty_key;
+          group_principle := group_principle + group_modifier_add;
+        end if;
+      end if;
+      group_loyalty := greatest(0, least(1, group_base + group_loyalty_modifier + group_principle));
+      group_stability := case when total_population > 0
+        then (group_population / total_population) * (group_loyalty - 0.5) * 2 else null end;
+      if group_kind = 'race' then
+        race_loyalty := race_loyalty || jsonb_build_object(category_key::text, group_loyalty);
+        race_stability := race_stability || jsonb_build_object(category_key::text, group_stability);
+        race_breakdown := race_breakdown || jsonb_build_object(
+          category_key::text,
+          jsonb_build_object(
+            'status', group_status,
+            'baseLoyalty', group_base,
+            'loyaltyModifier', group_loyalty_modifier,
+            'permanentLoyalty', group_principle,
+            'effectiveLoyalty', group_loyalty,
+            'population', group_population,
+            'totalPopulation', total_population,
+            'statusEffects', case group_status
+              when 'Официальная' then jsonb_build_object('population', 1.1, 'tax', 1, 'production', 1, 'recruit', 1)
+              when 'Ассимиляция' then jsonb_build_object('population', 0.5, 'tax', 0.8, 'production', 0.7, 'recruit', 0)
+              when 'Истребление' then jsonb_build_object('population', 0, 'tax', 0.5, 'production', 0.5, 'recruit', 0)
+              else jsonb_build_object('population', 1, 'tax', 1, 'production', 1, 'recruit', 1)
+            end
+          )
+        );
+      else
+        religion_loyalty := religion_loyalty || jsonb_build_object(category_key::text, group_loyalty);
+        religion_stability := religion_stability || jsonb_build_object(category_key::text, group_stability);
+        religion_breakdown := religion_breakdown || jsonb_build_object(
+          category_key::text,
+          jsonb_build_object(
+            'status', group_status,
+            'baseLoyalty', group_base,
+            'loyaltyModifier', group_loyalty_modifier,
+            'permanentLoyalty', group_principle,
+            'effectiveLoyalty', group_loyalty,
+            'population', group_population,
+            'totalPopulation', total_population,
+            'statusEffects', case group_status
+              when 'Официальная' then jsonb_build_object('population', 1.1, 'tax', 1, 'production', 1, 'recruit', 1)
+              when 'Ассимиляция' then jsonb_build_object('population', 0.5, 'tax', 0.8, 'production', 0.7, 'recruit', 0)
+              when 'Истребление' then jsonb_build_object('population', 0, 'tax', 0.5, 'production', 0.5, 'recruit', 0)
+              else jsonb_build_object('population', 1, 'tax', 1, 'production', 1, 'recruit', 1)
+            end
+          )
+        );
+      end if;
+    end loop;
+  end loop;
+
+  estate_block := coalesce((ind->'stability_blocks'->>'estate')::numeric, 0);
+  state_stability := coalesce((ind->>'stability')::numeric, 0);
+  race_block := coalesce((ind->'stability_blocks'->>'race')::numeric, 0);
+  religion_block := coalesce((ind->'stability_blocks'->>'religion')::numeric, 0);
+  peasant := estate_breakdown->'Крестьяне';
+
+  system_effects := jsonb_build_object(
+    'crimeTaxPenalty', coalesce(nullif(cfg#>>'{stateEffects,crimeTaxPenalty}', '')::numeric, 0.25),
+    'crimePopulationPenalty', coalesce(nullif(cfg#>>'{stateEffects,crimePopulationPenalty}', '')::numeric, 0.5),
+    'crimeRecruitBonus', coalesce(nullif(cfg#>>'{stateEffects,crimeRecruitBonus}', '')::numeric, 0.5),
+    'corruptionTaxPenalty', coalesce(nullif(cfg#>>'{stateEffects,corruptionTaxPenalty}', '')::numeric, 1),
+    'productionMultiplier', 1 - crime,
+    'crimeTaxMultiplier', 1 - crime * coalesce(nullif(cfg#>>'{stateEffects,crimeTaxPenalty}', '')::numeric, 0.25),
+    'crimePopulationMultiplier', 1 - crime * coalesce(nullif(cfg#>>'{stateEffects,crimePopulationPenalty}', '')::numeric, 0.5),
+    'crimeRecruitMultiplier', 1 + crime * coalesce(nullif(cfg#>>'{stateEffects,crimeRecruitBonus}', '')::numeric, 0.5),
+    'corruptionTaxMultiplier', 1 - corruption * coalesce(nullif(cfg#>>'{stateEffects,corruptionTaxPenalty}', '')::numeric, 1),
+    'corruptionLoyaltyBonus', least(cap, corruption / divisor),
+    'urbanGrowthMultiplier', coalesce((ind->>'urbanization_growth_multiplier')::numeric, 1),
+    'peasantRawLoyalty', case when peasant is null then 0 else
+      coalesce((peasant->>'baseLoyalty')::numeric, 0)
+      + coalesce((peasant->>'influence')::numeric, 0)
+      - coalesce((peasant->>'ambition')::numeric, 0)
+      - coalesce((peasant->>'taxAdjustment')::numeric, 0)
+      + coalesce((peasant->>'corruptionBonus')::numeric, 0)
+      + coalesce((peasant->>'principleLoyalty')::numeric, 0)
+    end
+  );
+
+  return jsonb_build_object(
+    'derived', jsonb_build_object(
+      'estatePopulations', estate_populations,
+      'estateInfluence', estate_influence,
+      'estateLoyalty', estate_loyalty,
+      'estateStability', estate_stability,
+      'estateModifierBreakdown', estate_breakdown,
+      'raceLoyalty', race_loyalty,
+      'religionLoyalty', religion_loyalty,
+      'raceStability', race_stability,
+      'religionStability', religion_stability,
+      'raceModifierBreakdown', race_breakdown,
+      'religionModifierBreakdown', religion_breakdown,
+      'racialReligiousStability', jsonb_build_object('race', race_block, 'religion', religion_block),
+      'estateBlock', estate_block,
+      'stateStability', state_stability
+    ),
+    'system_effects', system_effects,
+    'indicators', ind
+  );
+end;
+$$;
+
+
+--
 -- Name: state_population_growth(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
@@ -10715,21 +13367,180 @@ CREATE FUNCTION fauxlore.state_population_growth(target_state integer) RETURNS j
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO ''
     AS $$
-with cfg as (select config from fauxlore.economy_parameters where singleton),
-owned as (select p.*,race.name race,rv.category_id race_id from fauxlore.provinces p
-join fauxlore.province_values v on v.province_id=p.id and v.layer='states' and v.category_id=target_state
-left join fauxlore.province_values rv on rv.province_id=p.id and rv.layer='races'
-left join fauxlore.map_categories race on race.layer='races' and race.id=rv.category_id left join fauxlore.province_values relv on relv.province_id=p.id and relv.layer='religions' where p.kind='land'),
-urban as (select coalesce(sum(population*case province_type when 'Столичная' then .35 when 'Городская' then .2 else 0 end)/nullif(sum(population),0),0) ratio from owned),
-modifiers as (select greatest(1-(cfg.config#>>'{stateEffects,urbanizationPenaltyCap}')::numeric,
-  1-greatest(0,ratio-(cfg.config#>>'{stateEffects,urbanizationThreshold}')::numeric)*(cfg.config#>>'{stateEffects,urbanizationPenaltySlope}')::numeric) urban,
-  1-fauxlore.effective_social_rate(target_state,'crime',sp.crime)*(cfg.config#>>'{stateEffects,crimePopulationPenalty}')::numeric crime,fauxlore.effective_social_rate(target_state,'crime',sp.crime) crime_rate,fauxlore.effective_social_rate(target_state,'corruption',sp.corruption) corruption
-from urban cross join cfg join fauxlore.state_profiles sp on sp.state_id=target_state),
-growth as (select case when count(*) filter(where cfg.config#>>array['raceGrowthModifiers',p.race] is null)>0 then null
-else coalesce(sum(greatest(-p.population,floor(p.population*(.015*(cfg.config#>>array['raceGrowthModifiers',p.race])::numeric+fauxlore.state_permanent_modifier_total(target_state,array['population_growth_pp'],p.id,null))*m.urban*m.crime*greatest(0,coalesce(p.development,100))::numeric/100*fauxlore.group_status_effect(target_state,'race',p.race_id,'population')*fauxlore.group_status_effect(target_state,'religion',(select category_id from fauxlore.province_values where province_id=p.id and layer='religions'),'population')*greatest(0,1+fauxlore.state_permanent_modifier_total(target_state,array['population_growth','livestock_population_growth'],p.id,(select c.name from fauxlore.province_values v join fauxlore.map_categories c on c.layer='resources' and c.id=v.category_id where v.province_id=p.id and v.layer='resources')))))),0) end value
-from owned p cross join modifiers m cross join cfg)
-select jsonb_build_object('urbanization_growth_multiplier',m.urban,'crime_population_growth_multiplier',m.crime,
-  'population_growth',g.value,'crime',m.crime_rate,'corruption',m.corruption) from modifiers m cross join growth g
+  with factors as (select * from fauxlore.state_population_growth_factors(target_state)),
+  rows as (select growth from fauxlore.province_population_growth_rows(target_state)),
+  summary as (
+    select case when count(*) filter (where growth is null)>0 then null
+      else coalesce(sum(growth),0) end value
+    from rows
+  )
+  select jsonb_build_object(
+    'urbanization_growth_multiplier', f.urbanization_growth_multiplier,
+    'crime_population_growth_multiplier', f.crime_population_growth_multiplier,
+    'population_growth', s.value,
+    'crime', f.crime,
+    'corruption', f.corruption)
+  from factors f cross join summary s
+$$;
+
+
+--
+-- Name: state_population_growth_factors(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.state_population_growth_factors(target_state integer) RETURNS TABLE(urbanization_growth_multiplier numeric, crime_population_growth_multiplier numeric, crime numeric, corruption numeric)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  with cfg as (select config from fauxlore.economy_parameters where singleton),
+  owned as (
+    select p.* from fauxlore.provinces p
+    join fauxlore.province_values v on v.province_id=p.id and v.layer='states' and v.category_id=target_state
+    where p.kind='land'
+  ),
+  urban as (
+    select coalesce(sum(population*case province_type
+        when 'Столичная' then .35 when 'Городская' then .2 else 0 end)
+      / nullif(sum(population),0),0) ratio
+    from owned
+  ),
+  modifiers as (
+    select greatest(1-(cfg.config#>>'{stateEffects,urbanizationPenaltyCap}')::numeric,
+        1-greatest(0,ratio-(cfg.config#>>'{stateEffects,urbanizationThreshold}')::numeric)
+          *(cfg.config#>>'{stateEffects,urbanizationPenaltySlope}')::numeric) urban,
+      1-fauxlore.effective_social_rate(target_state,'crime',sp.crime)
+          *(cfg.config#>>'{stateEffects,crimePopulationPenalty}')::numeric crime,
+      fauxlore.effective_social_rate(target_state,'crime',sp.crime) crime_rate,
+      fauxlore.effective_social_rate(target_state,'corruption',sp.corruption) corruption
+    from urban cross join cfg join fauxlore.state_profiles sp on sp.state_id=target_state
+  )
+  select m.urban, m.crime, m.crime_rate, m.corruption from modifiers m
+$$;
+
+
+--
+-- Name: state_province_economy_preview(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.state_province_economy_preview(target_state integer) RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  with cfg as (select config from fauxlore.economy_parameters where singleton=true),
+  target as (select id,name from fauxlore.map_categories where layer='states' and id=target_state),
+  state_profile as (
+    select fauxlore.effective_social_rate(sp.state_id,'crime',coalesce(sp.crime,.2)) crime
+    from fauxlore.state_profiles sp where sp.state_id=target_state
+  ),
+  relevant as (
+    select p.id,
+      coalesce(p.province_class,p.province_type) province_class,
+      p.development, p.population, p.trade_status,
+      ov.category_id owner_id,
+      fauxlore.province_state_share(p.id,target_state) share
+    from fauxlore.provinces p
+    left join fauxlore.province_values ov on ov.province_id=p.id and ov.layer='states'
+    cross join target
+    where p.kind='land'
+      and (ov.category_id=target_state or lower(p.occupation)=lower(target.name))
+  ),
+  tax_summary as (
+    select r.id,
+      sum(l.gross) gross_taxes,
+      sum(l.corruption_loss) corruption_tax_loss,
+      sum(l.crime_loss) crime_tax_loss,
+      sum(l.net) taxes
+    from relevant r
+    cross join lateral fauxlore.province_tax_lines(r.id,target_state) l
+    group by r.id
+  ),
+  slot_lines as (
+    select r.id,
+      jsonb_agg(jsonb_build_object(
+        'slot', o.slot,
+        'name', o.resource_name,
+        'resource', jsonb_build_object(
+          'name', o.resource_name,
+          'category', coalesce(res->>'category',''),
+          'value', coalesce((res->>'value')::numeric,0),
+          'production', coalesce((res->>'production')::numeric,0),
+          'consumption', coalesce((res->>'consumption')::numeric,0),
+          'showInProduction', coalesce((res->>'showInProduction')::boolean,true)
+        ),
+        'amount', o.amount,
+        'value', floor(o.amount * coalesce((res->>'value')::numeric,0))
+      ) order by o.slot) slot_lines,
+      sum(floor(o.amount * coalesce((res->>'value')::numeric,0))) production
+    from relevant r
+    cross join lateral fauxlore.province_slot_output(r.id) o
+    cross join cfg
+    cross join lateral jsonb_array_elements(cfg.config->'resources') res
+    where res->>'name' = o.resource_name
+    group by r.id
+  ),
+  growth_rows as (select province_id, growth from fauxlore.province_population_growth_rows(target_state)),
+  recruit_rows as (select province_id, recruit_growth, recruit_limit from fauxlore.province_recruitment_rows(target_state)),
+  calc as (
+    select r.*,
+      t.taxes, t.gross_taxes, t.corruption_tax_loss, t.crime_tax_loss,
+      s.slot_lines, s.production,
+      case when r.owner_id = target_state then g.growth else 0 end population_growth,
+      rc.recruit_growth, rc.recruit_limit,
+      fauxlore.province_current_control(r.id,target_state) current_control,
+      fauxlore.province_control_cap(r.id,target_state) control_cap,
+      fauxlore.effective_province_control(r.id,target_state) effective_control,
+      greatest(0,coalesce(r.development,100))::numeric/100 development_multiplier
+    from relevant r
+    left join tax_summary t on t.id=r.id
+    left join slot_lines s on s.id=r.id
+    left join growth_rows g on g.province_id=r.id
+    left join recruit_rows rc on rc.province_id=r.id
+  ),
+  priced as (
+    select c.*,
+      case when cfg.config->'provinceModifiers'->c.province_class is null then null
+        else round(
+          coalesce((cfg.config->'provinceModifiers'->c.province_class->>'tradeBase')::numeric,0)
+          * coalesce((cfg.config->'provinceModifiers'->c.province_class->>'trade')::numeric,0)
+          * coalesce((cfg.config->'tradeStatusModifiers'->>coalesce(c.trade_status,'Отсутствует'))::numeric,0)
+          * c.share * c.development_multiplier
+          * (1 + coalesce(fauxlore.state_permanent_modifier_total(target_state,array['trade_influence'],c.id,null),0)), 2)
+      end trade_influence
+    from calc c cross join cfg
+  ),
+  valued as (
+    select p.*,
+      case when p.taxes is null or p.trade_influence is null or p.recruit_limit is null then null
+        else floor(
+          (p.taxes + coalesce(p.production,0)) * coalesce((cfg.config->'provinceValueWeights'->>'gold')::numeric,0)
+          + p.trade_influence * coalesce((cfg.config->'provinceValueWeights'->>'trade')::numeric,0)
+          + coalesce(p.production,0) * coalesce((cfg.config->'provinceValueWeights'->>'production')::numeric,0)
+          + p.recruit_limit * coalesce((cfg.config->'provinceValueWeights'->>'recruits')::numeric,0)
+          + p.population * coalesce((cfg.config->'provinceValueWeights'->>'population')::numeric,0) * p.share)
+      end value
+    from priced p cross join cfg
+  )
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id', v.id,
+    'taxes', v.taxes,
+    'grossTaxes', v.gross_taxes,
+    'corruptionTaxLoss', v.corruption_tax_loss,
+    'crimeTaxLoss', v.crime_tax_loss,
+    'production', v.production,
+    'slotLines', coalesce(v.slot_lines,'[]'::jsonb),
+    'tradeInfluence', v.trade_influence,
+    'populationGrowth', v.population_growth,
+    'recruitGrowth', v.recruit_growth,
+    'recruitLimit', v.recruit_limit,
+    'currentControl', v.current_control,
+    'effectiveControl', v.effective_control,
+    'productionControl', v.effective_control,
+    'controlCap', v.control_cap,
+    'crime', (select crime from state_profile),
+    'value', v.value,
+    'missing', '[]'::jsonb
+  ) order by v.id), '[]'::jsonb)
+  from valued v
 $$;
 
 
@@ -10737,12 +13548,10 @@ $$;
 -- Name: state_rankings(); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.state_rankings()
- RETURNS jsonb
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO ''
-AS $$
+CREATE FUNCTION fauxlore.state_rankings() RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
 with cfg as (select config from fauxlore.economy_parameters where singleton=true),
 latest as (select year,turn from fauxlore.trade_state_resource_turns order by year desc,turn desc limit 1),
 metrics as (
@@ -10801,42 +13610,10 @@ CREATE FUNCTION fauxlore.state_recruitment(target_state integer) RETURNS jsonb
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO ''
     AS $$
-with cfg as (select config from fauxlore.economy_parameters where singleton),
-provinces as (
-  select p.*,rv.category_id race_id,case when p.occupation is not null and lower(p.occupation)<>lower(coalesce(owner.name,'')) then
-    case when lower(p.occupation)=lower(target.name) then .5 else 0 end
-    else case when ov.category_id=target_state then 1 else 0 end end share
-  from fauxlore.provinces p join fauxlore.map_categories target on target.layer='states' and target.id=target_state
-  left join fauxlore.province_values ov on ov.province_id=p.id and ov.layer='states'
-  left join fauxlore.map_categories owner on owner.layer='states' and owner.id=ov.category_id
-  left join fauxlore.province_values rv on rv.province_id=p.id and rv.layer='races'
-  where p.kind='land' and (ov.category_id=target_state or lower(p.occupation)=lower(target.name))
-), modifiers as (
-  select fauxlore.state_permanent_modifier_total(target_state,array['recruit_growth'],null,null) recruit_growth,
-    fauxlore.state_permanent_modifier_total(target_state,array['recruit_limit'],null,null) recruit_limit
-), province_inputs as materialized (
-  select p.*,fauxlore.effective_province_control(p.id,target_state) cached_control,
-    fauxlore.group_status_effect(target_state,'race',p.race_id,'recruit') cached_race,
-    fauxlore.group_status_effect(target_state,'religion',(select category_id from fauxlore.province_values where province_id=p.id and layer='religions'),'recruit') cached_religion
-  from provinces p
-), state_crime as materialized (
-  select fauxlore.effective_social_rate(target_state,'crime',sp.crime) crime from fauxlore.state_profiles sp where sp.state_id=target_state
-)
-select jsonb_build_object(
-  'recruit_growth',coalesce(sum(floor(p.population::numeric/1000*
-    (cfg.config#>>array['recruitGrowthModifiers',p.province_type])::numeric*p.cached_control/100*p.share*
-    (1+m.recruit_growth+fauxlore.state_permanent_modifier_total(target_state,array['regional_recruit_growth','local_recruit_growth'],p.id,null))*
-    p.cached_race*
-    p.cached_religion*
-    (1+(select crime from state_crime)*(cfg.config#>>'{stateEffects,crimeRecruitBonus}')::numeric)*greatest(0,coalesce(p.development,100))::numeric/100)),0),
-  'recruit_limit',coalesce(sum(floor(p.population::numeric/10*
-    (cfg.config#>>array['recruitLimitModifiers',p.province_type])::numeric*
-    fauxlore.estate_recruit_modifier(p.province_type,p.population,cfg.config)*p.cached_control/100*p.share*
-    (1+m.recruit_limit+fauxlore.state_permanent_modifier_total(target_state,array['local_recruit_limit'],p.id,null))*
-    p.cached_race*
-    p.cached_religion*
-    greatest(0,coalesce(p.development,100))::numeric/100)),0))
-from cfg join fauxlore.state_profiles sp on sp.state_id=target_state cross join modifiers m left join province_inputs p on true
+  select jsonb_build_object(
+    'recruit_growth', coalesce(sum(recruit_growth),0),
+    'recruit_limit', coalesce(sum(recruit_limit),0))
+  from fauxlore.province_recruitment_rows(target_state)
 $$;
 
 
@@ -10844,9 +13621,10 @@ $$;
 -- Name: state_resource_balances(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-create or replace function fauxlore.state_resource_balances(target_state integer)
-returns table(resource_name text, amount numeric, status text)
-language sql stable security definer set search_path to '' as $fn$
+CREATE FUNCTION fauxlore.state_resource_balances(target_state integer) RETURNS TABLE(resource_name text, amount numeric, status text)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
   with cfg as (select config from fauxlore.economy_parameters where singleton=true),
   output as (
     select o.resource_name, sum(o.amount)::numeric amount
@@ -10885,16 +13663,44 @@ language sql stable security definer set search_path to '' as $fn$
       when amount >= consumption/2 then 'surplus'
       else 'normal' end status
   from amounts
-$fn$;
+$$;
+
+
+--
+-- Name: state_resource_consumption(integer, boolean); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.state_resource_consumption(target_state integer, use_base boolean) RETURNS TABLE(resource_name text, consumption numeric)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  with cfg as (select config from fauxlore.economy_parameters where singleton=true),
+  owned_population as (
+    select coalesce(sum(p.population),0)::numeric population
+    from fauxlore.provinces p
+    join fauxlore.province_values owner on owner.province_id=p.id and owner.layer='states' and owner.category_id=target_state
+    where p.kind='land'
+  )
+  select resource->>'name' resource_name,
+    floor(owned_population.population*(resource->>'consumption')::numeric*
+      greatest(0,1+case when use_base then fauxlore.state_permanent_modifier_total_base(
+        target_state,array['consumption','other_consumption','precious_consumption'],null,resource->>'name')
+        else fauxlore.state_permanent_modifier_total(
+        target_state,array['consumption','other_consumption','precious_consumption'],null,resource->>'name') end))::numeric consumption
+  from cfg
+  cross join owned_population
+  cross join lateral jsonb_array_elements(cfg.config->'resources') resource
+$$;
 
 
 --
 -- Name: state_resource_forecast(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-create or replace function fauxlore.state_resource_forecast(target_state integer)
-returns table(resource_name text, production numeric, consumption numeric, available numeric, keep_percent numeric, zone_export numeric)
-language sql stable security definer set search_path to '' as $fn$
+CREATE FUNCTION fauxlore.state_resource_forecast(target_state integer) RETURNS TABLE(resource_name text, production numeric, consumption numeric, contract_import numeric, contract_export numeric, available numeric, keep_percent numeric, zone_export numeric, settlement_surplus numeric)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
   with cfg as (select config from fauxlore.economy_parameters where singleton=true),
   output as (
     select o.resource_name, sum(o.amount)::numeric production
@@ -10920,8 +13726,22 @@ language sql stable security definer set search_path to '' as $fn$
       and (a.from_state_id=target_state or a.to_state_id=target_state)
     group by good->>'name'
   ),
-  imports as (
-    select t.resource_name, (t.contract_import + t.zone_import)::numeric amount
+  scheduled_in as (
+    select good->>'name' resource_name, sum((good->>'quantity')::numeric) quantity
+    from fauxlore.trade_agreements a
+    cross join lateral jsonb_array_elements(
+      case when a.from_state_id=target_state then coalesce(a.terms->'to_goods','[]'::jsonb)
+           when a.to_state_id=target_state then coalesce(a.terms->'from_goods','[]'::jsonb)
+           else '[]'::jsonb end
+    ) good
+    where a.status='accepted'
+      and (a.from_state_id=target_state or a.to_state_id=target_state)
+    group by good->>'name'
+  ),
+  trade_flows as (
+    select t.resource_name,
+      coalesce(t.contract_import,0)::numeric as actual_contract_import,
+      coalesce(t.zone_import,0)::numeric as actual_zone_import
     from fauxlore.state_trade_flows(target_state) t
   ),
   consumption as (
@@ -10933,54 +13753,83 @@ language sql stable security definer set search_path to '' as $fn$
       coalesce(output.production,0)::numeric production,
       coalesce(cons.consumption,0)::numeric consumption,
       coalesce(contract_out.quantity,0)::numeric contract_out,
-      coalesce(imports.amount,0)::numeric imported,
+      coalesce(scheduled_in.quantity,0)::numeric scheduled_in,
+      coalesce(trade_flows.actual_contract_import,0)::numeric actual_contract_import,
+      coalesce(trade_flows.actual_zone_import,0)::numeric actual_zone_import,
       coalesce((select keep_percent from fauxlore.state_resource_trade_policies
         where state_id=target_state and resource_name=resource_row->>'name'),100)::numeric keep
     from cfg
     cross join lateral jsonb_array_elements(cfg.config->'resources') resource_row
     left join output on output.resource_name=resource_row->>'name'
     left join contract_out on contract_out.resource_name=resource_row->>'name'
-    left join imports on imports.resource_name=resource_row->>'name'
+    left join scheduled_in on scheduled_in.resource_name=resource_row->>'name'
+    left join trade_flows on trade_flows.resource_name=resource_row->>'name'
     left join consumption cons on cons.resource_name=resource_row->>'name'
   ),
   residuals as (
-    select resource_name, production, consumption, keep,
-      greatest(0, production - consumption - contract_out + imported)::numeric residual
+    select resource_name, production, consumption, contract_out, scheduled_in, keep,
+      greatest(0, production - consumption - contract_out + scheduled_in + actual_zone_import)::numeric residual,
+      greatest(0, production - consumption + actual_contract_import + actual_zone_import)::numeric settlement_surplus
     from amounts
   )
-  select resource_name, production, consumption,
+  select resource_name, production, consumption, scheduled_in, contract_out,
     (residual*keep/100)::numeric available,
     keep::numeric keep_percent,
-    (residual-residual*keep/100)::numeric zone_export
+    (residual-residual*keep/100)::numeric zone_export,
+    settlement_surplus
   from residuals
-$fn$;
-
-
---
-create or replace function fauxlore.state_resource_consumption(target_state integer, use_base boolean)
-returns table(resource_name text, consumption numeric)
-language sql stable security definer set search_path to '' as $$
-  with cfg as (select config from fauxlore.economy_parameters where singleton=true),
-  owned_population as (
-    select coalesce(sum(p.population),0)::numeric population
-    from fauxlore.provinces p
-    join fauxlore.province_values owner on owner.province_id=p.id and owner.layer='states' and owner.category_id=target_state
-    where p.kind='land'
-  )
-  select resource->>'name' resource_name,
-    floor(owned_population.population*(resource->>'consumption')::numeric*
-      greatest(0,1+case when use_base then fauxlore.state_permanent_modifier_total_base(
-        target_state,array['consumption','other_consumption','precious_consumption'],null,resource->>'name')
-        else fauxlore.state_permanent_modifier_total(
-        target_state,array['consumption','other_consumption','precious_consumption'],null,resource->>'name') end))::numeric consumption
-  from cfg
-  cross join owned_population
-  cross join lateral jsonb_array_elements(cfg.config->'resources') resource
 $$;
 
 
-create or replace function fauxlore.state_resource_modifier_rows(target_state integer)
-returns jsonb language plpgsql volatile security definer set search_path to '' as $fn$
+--
+-- Name: state_resource_forecast_api(text, text, jsonb, uuid); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.state_resource_forecast_api(path text, method text, body jsonb, request_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $_$
+declare actor fauxlore.accounts; target_state integer;
+begin
+  if path !~ '^(my|admin)/states/[0-9]+/resource-forecast$' or method<>'GET' or body<>'{}'::jsonb then
+    raise sqlstate 'P0002' using message='Метод API не найден'; end if;
+  actor:=fauxlore.current_account();
+  target_state:=split_part(path,'/',3)::integer;
+  if split_part(path,'/',1)='admin' and actor.role<>'admin' then raise sqlstate '42501' using message='Доступ запрещён'; end if;
+  if actor.role<>'admin' and not exists(select 1 from fauxlore.account_states
+    where account_id=actor.id and layer='states' and state_id=target_state) then
+    raise sqlstate '42501' using message='Доступ запрещён'; end if;
+  return jsonb_build_object('state_id',target_state,'rows',coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'resource',f.resource_name,'category',r.r->>'category',
+      'production',f.production,'consumption',f.consumption,
+      'import',coalesce(t.contract_import,0)+coalesce(t.zone_import,0),
+      'export',coalesce(t.contract_export,0)+coalesce(t.zone_export,0),
+      'contract_import',coalesce(t.contract_import,0),
+      'zone_import',coalesce(t.zone_import,0),
+      'contract_export',coalesce(t.contract_export,0),
+      'zone_export',coalesce(t.zone_export,0),
+      'balance',f.production-f.consumption
+        +coalesce(t.contract_import,0)+coalesce(t.zone_import,0)
+        -coalesce(t.contract_export,0)-coalesce(t.zone_export,0),
+      'available',f.available)
+      order by r.r->>'category',f.resource_name)
+    from fauxlore.state_resource_forecast(target_state) f
+    cross join lateral (select r from fauxlore.economy_parameters ep
+      cross join lateral jsonb_array_elements(ep.config->'resources') r
+      where ep.singleton=true and r->>'name'=f.resource_name limit 1) r
+    left join fauxlore.state_trade_flows(target_state) t on t.resource_name=f.resource_name),'[]'::jsonb));
+end $_$;
+
+
+--
+-- Name: state_resource_modifier_rows(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.state_resource_modifier_rows(target_state integer) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
 declare
   current_revision text;
   cached jsonb;
@@ -11036,54 +13885,32 @@ begin
   from scaled
   where scaled_value<>0;
 
-  insert into fauxlore.state_resource_modifier_cache(state_id,revision,rows,updated_at)
-  values(target_state,current_revision,computed,now())
-  on conflict(state_id) do update
-    set revision=excluded.revision,rows=excluded.rows,updated_at=excluded.updated_at;
+  if current_setting('transaction_read_only') <> 'on' then
+    insert into fauxlore.state_resource_modifier_cache(state_id,revision,rows,updated_at)
+    values(target_state,current_revision,computed,now())
+    on conflict(state_id) do update
+      set revision=excluded.revision,rows=excluded.rows,updated_at=excluded.updated_at;
+  end if;
   return computed;
-end $fn$;
+end $$;
 
 
--- Name: state_resource_forecast_api(text, text, jsonb, uuid); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+-- Name: state_slot_output(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.state_resource_forecast_api(path text, method text, body jsonb, request_id uuid)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $$
-declare actor fauxlore.accounts; target_state integer;
-begin
-  if path !~ '^(my|admin)/states/[0-9]+/resource-forecast$' or method<>'GET' or body<>'{}'::jsonb then
-    raise sqlstate 'P0002' using message='Метод API не найден'; end if;
-  actor:=fauxlore.current_account();
-  target_state:=split_part(path,'/',3)::integer;
-  if split_part(path,'/',1)='admin' and actor.role<>'admin' then raise sqlstate '42501' using message='Доступ запрещён'; end if;
-  if actor.role<>'admin' and not exists(select 1 from fauxlore.account_states
-    where account_id=actor.id and layer='states' and state_id=target_state) then
-    raise sqlstate '42501' using message='Доступ запрещён'; end if;
-  return jsonb_build_object('state_id',target_state,'rows',coalesce((
-    select jsonb_agg(jsonb_build_object(
-      'resource',f.resource_name,'category',r.r->>'category',
-      'production',f.production,'consumption',f.consumption,
-      'import',coalesce(t.contract_import,0)+coalesce(t.zone_import,0),
-      'export',coalesce(t.contract_export,0)+coalesce(t.zone_export,0),
-      'contract_import',coalesce(t.contract_import,0),
-      'zone_import',coalesce(t.zone_import,0),
-      'contract_export',coalesce(t.contract_export,0),
-      'zone_export',coalesce(t.zone_export,0),
-      'balance',f.production-f.consumption
-        +coalesce(t.contract_import,0)+coalesce(t.zone_import,0)
-        -coalesce(t.contract_export,0)-coalesce(t.zone_export,0),
-      'available',f.available)
-      order by r.r->>'category',f.resource_name)
-    from fauxlore.state_resource_forecast(target_state) f
-    cross join lateral (select r from fauxlore.economy_parameters ep
-      cross join lateral jsonb_array_elements(ep.config->'resources') r
-      where ep.singleton=true and r->>'name'=f.resource_name limit 1) r
-    left join fauxlore.state_trade_flows(target_state) t on t.resource_name=f.resource_name),'[]'::jsonb));
-end $function$
+CREATE FUNCTION fauxlore.state_slot_output(target_state integer) RETURNS TABLE(resource_name text, amount numeric)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select o.resource_name, sum(o.amount)::numeric as amount
+  from fauxlore.provinces p
+  join fauxlore.province_values ov on ov.province_id=p.id and ov.layer='states' and ov.category_id=target_state
+  cross join lateral fauxlore.province_slot_output(p.id) o
+  where p.kind='land'
+  group by o.resource_name
+  order by o.resource_name
+$$;
 
 
 --
@@ -11132,42 +13959,25 @@ CREATE FUNCTION fauxlore.state_tax_forecast(target_state integer) RETURNS TABLE(
     SET search_path TO ''
     AS $$
   with cfg as (select config from fauxlore.economy_parameters where singleton=true),
-  profile as (
-    select sp.state_id,
-      fauxlore.effective_social_rate(sp.state_id,'crime',coalesce(sp.crime,.2)) crime,
-      fauxlore.effective_social_rate(sp.state_id,'corruption',coalesce(sp.corruption,.2)) corruption
-    from fauxlore.state_profiles sp where sp.state_id=target_state
-  ),
-  controlled as (
-    select p.id,
-      case
-        when ov.category_id=target_state and (p.occupation is null or lower(p.occupation)=lower(target_name.name)) then 1::numeric
-        when lower(p.occupation)=lower(target_name.name) then coalesce((cfg.config->>'occupationMultiplier')::numeric,.5)
-        else 0::numeric
-      end share
+  target as (select name from fauxlore.map_categories where layer='states' and id=target_state),
+  lines as (
+    select l.estate, l.net
     from fauxlore.provinces p
     join fauxlore.province_values ov on ov.province_id=p.id and ov.layer='states'
-    left join fauxlore.map_categories target_name on target_name.layer='states' and target_name.id=target_state
-    cross join cfg
+    cross join target
+    cross join lateral fauxlore.province_tax_lines(p.id,target_state) l
     where p.kind='land'
-  ),
-  lines as (
-    select g.estate,g.gross,c.id province_id,
-      floor((fauxlore.state_tax_breakdown(g.gross,p.crime,p.corruption,cfg.config)->>'net')::numeric
-        *fauxlore.effective_province_tax_efficiency(target_state,c.id)
-        *greatest(0,least(100,fauxlore.effective_province_control(c.id,target_state)))::numeric/100) net
-    from controlled c
-    cross join cfg cross join profile p
-    cross join lateral fauxlore.province_estate_gross_tax(c.id,target_state,c.share,cfg.config) g
-    where c.share>0
+      and (ov.category_id=target_state or lower(p.occupation)=lower(target.name))
   ),
   split as (
     select 'Корона'::text estate,
-      floor(l.net*(1-coalesce((cfg.config->'estateTaxGreed'->>(fauxlore.estate_status_for(target_state,l.estate)||'|'||l.estate))::numeric,0))) amount
+      floor(l.net*(1-coalesce((cfg.config->'estateTaxGreed'->>
+        (fauxlore.estate_status_for(target_state,l.estate)||'|'||l.estate))::numeric,0))) amount
     from lines l cross join cfg
     union all
     select l.estate,
-      l.net-floor(l.net*(1-coalesce((cfg.config->'estateTaxGreed'->>(fauxlore.estate_status_for(target_state,l.estate)||'|'||l.estate))::numeric,0)))
+      l.net-floor(l.net*(1-coalesce((cfg.config->'estateTaxGreed'->>
+        (fauxlore.estate_status_for(target_state,l.estate)||'|'||l.estate))::numeric,0)))
     from lines l cross join cfg
   )
   select estate,sum(amount)::numeric amount from split group by estate
@@ -11192,9 +14002,23 @@ begin
   if actor.role<>'admin' and not exists(select 1 from fauxlore.account_states
     where account_id=actor.id and layer='states' and state_id=target_state) then
     raise sqlstate '42501' using message='Доступ запрещён'; end if;
-  return jsonb_build_object('state_id',target_state,'estates',coalesce((
-    select jsonb_agg(jsonb_build_object('estate',t.estate,'amount',t.amount) order by t.estate)
-    from fauxlore.state_tax_forecast(target_state) t),'[]'::jsonb));
+  return (
+    with forecast as materialized (
+      select estate, amount from fauxlore.state_tax_forecast(target_state)
+    ), names(estate) as (
+      values ('Корона'::text), ('Знать'::text), ('Духовенство'::text), ('Горожане'::text), ('Крестьяне'::text)
+    )
+    select jsonb_build_object(
+      'state_id', target_state,
+      'estates', coalesce((
+        select jsonb_agg(jsonb_build_object('estate', estate, 'amount', amount) order by estate)
+        from forecast), '[]'::jsonb),
+      'buckets', coalesce((
+        select jsonb_object_agg(n.estate, coalesce(f.amount, 0))
+        from names n left join forecast f on f.estate = n.estate), '{}'::jsonb),
+      'total', coalesce((select sum(amount) from forecast), 0)::numeric
+    )
+  );
 end $_$;
 
 
@@ -11281,49 +14105,13 @@ end $_$;
 
 
 --
--- Name: states_within_radius(integer, integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+-- Name: state_trade_flows(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.states_within_radius(p_state integer, p_radius integer) RETURNS TABLE(state_id integer)
+CREATE FUNCTION fauxlore.state_trade_flows(target_state integer) RETURNS TABLE(resource_name text, contract_import numeric, contract_export numeric, zone_import numeric, zone_export numeric)
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO ''
     AS $$
-  with recursive owned as (
-    select pv.category_id state_id, p.id province_id
-    from fauxlore.provinces p
-    join fauxlore.province_values pv on pv.province_id = p.id and pv.layer = 'states'
-    where p.kind = 'land'
-  ),
-  adjacency as (
-    select (entry.key)::integer pid, (neighbor.value)::integer nb
-    from fauxlore.map_adjacency a
-    cross join lateral jsonb_each(a.neighbors) entry
-    cross join lateral jsonb_array_elements_text(entry.value) neighbor(value)
-    where a.singleton
-  ),
-  bfs(pid, depth) as (
-    select province_id, 0 from owned where state_id = p_state
-    union
-    select adjacency.nb, bfs.depth + 1
-    from bfs join adjacency on adjacency.pid = bfs.pid
-    where bfs.depth < p_radius
-  )
-  select distinct o.state_id
-  from bfs join owned o on o.province_id = bfs.pid
-  where o.state_id <> p_state;
-$$;
-
-
---
--- Name: state_trade_flows(target_state integer); Type: FUNCTION; Schema: fauxlore; Owner: -
---
-
-CREATE FUNCTION fauxlore.state_trade_flows(target_state integer)
- RETURNS TABLE(resource_name text, contract_import numeric, contract_export numeric, zone_import numeric, zone_export numeric)
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO ''
-AS $$
   with latest as (
     select r.year, r.turn
     from fauxlore.trade_state_resource_turns r
@@ -11342,61 +14130,13 @@ $$;
 
 
 --
--- Name: state_trade_route_limit(integer, boolean); Type: FUNCTION; Schema: fauxlore; Owner: -
+-- Name: state_trade_forecast(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.state_trade_route_limit(target_state integer, has_sea boolean) RETURNS integer
+CREATE FUNCTION fauxlore.state_trade_forecast(target_state integer) RETURNS TABLE(resource_name text, category text, production numeric, consumption numeric, contract_import numeric, zone_import numeric, contract_export numeric, zone_export numeric, balance numeric, available numeric, keep_percent numeric, base_price numeric, dynamic_price numeric, price_trend text, internal_quantity numeric, turnover numeric, duty_income numeric)
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO ''
     AS $$
-  select 10+floor(fauxlore.state_permanent_modifier_total(target_state,
-    case when coalesce(has_sea,false) then array['sea_trade_range'] else array['land_trade_range'] end,null,null))::integer
-$$;
-
-
-create or replace function fauxlore.trade_resource_elasticity(resource_name text)
-returns numeric
-language sql
-immutable
-set search_path to ''
-as $fn$
-  select (case resource_name
-    when 'Зерно' then .4 when 'Лес' then .6 when 'Морепродукты' then .7
-    when 'Животноводство' then .8 when 'Соль' then .4 when 'Хлопок' then 1
-    when 'Металлы' then 1.2 when 'Мех' then 1.5 when 'Красители' then 1.9
-    when 'Табак' then 1.3 when 'Селитра' then 2.2 when 'Фрукты' then 1.4
-    when 'Сахар' then 1.7 when 'Чай' then 1.6 when 'Кофе' then 1.6
-    when 'Шёлк' then 2.5 when 'Жемчуг' then 3 when 'Драгоценные металлы' then 2.8
-    when 'Эфемера' then 4.5 else 0 end)::numeric
-$fn$;
-
-revoke all on function fauxlore.trade_resource_elasticity(text) from public,anon,authenticated;
-
-create or replace function fauxlore.state_trade_forecast(target_state integer)
-returns table(
-  resource_name text,
-  category text,
-  production numeric,
-  consumption numeric,
-  contract_import numeric,
-  zone_import numeric,
-  contract_export numeric,
-  zone_export numeric,
-  balance numeric,
-  available numeric,
-  keep_percent numeric,
-  base_price numeric,
-  dynamic_price numeric,
-  price_trend text,
-  internal_quantity numeric,
-  turnover numeric,
-  duty_income numeric
-)
-language sql
-stable
-security definer
-set search_path to ''
-as $fn$
 with cfg as (
   select config from fauxlore.economy_parameters where singleton=true
 ),
@@ -11405,28 +14145,6 @@ sf as (
 ),
 flows as (
   select * from fauxlore.state_trade_flows(target_state)
-),
-outgoing as (
-  select good->>'name' resource_name, sum((good->>'quantity')::numeric) quantity
-  from fauxlore.trade_agreements a
-  cross join lateral jsonb_array_elements(
-    case when a.from_state_id=target_state then coalesce(a.terms->'from_goods','[]'::jsonb)
-         when a.to_state_id=target_state then coalesce(a.terms->'to_goods','[]'::jsonb)
-         else '[]'::jsonb end) good
-  where a.status='accepted'
-    and (a.from_state_id=target_state or a.to_state_id=target_state)
-  group by good->>'name'
-),
-incoming as (
-  select good->>'name' resource_name, sum((good->>'quantity')::numeric) quantity
-  from fauxlore.trade_agreements a
-  cross join lateral jsonb_array_elements(
-    case when a.from_state_id=target_state then coalesce(a.terms->'to_goods','[]'::jsonb)
-         when a.to_state_id=target_state then coalesce(a.terms->'from_goods','[]'::jsonb)
-         else '[]'::jsonb end) good
-  where a.status='accepted'
-    and (a.from_state_id=target_state or a.to_state_id=target_state)
-  group by good->>'name'
 ),
 previous as (
   select distinct on (t.resource_name) t.resource_name, t.dynamic_price
@@ -11445,22 +14163,20 @@ base as (
     coalesce(r->>'category','')::text as category,
     coalesce(sf.production,0)::numeric as production,
     coalesce(sf.consumption,0)::numeric as consumption,
-    coalesce(fl.contract_import,0)::numeric as contract_import,
+    coalesce(sf.contract_import,0)::numeric as contract_import,
     coalesce(fl.zone_import,0)::numeric as zone_import,
-    coalesce(outgoing.quantity,0)::numeric as contract_export,
+    coalesce(sf.contract_export,0)::numeric as contract_export,
     coalesce(sf.zone_export,0)::numeric as zone_export,
     coalesce(sf.available,0)::numeric as available,
     coalesce(sf.keep_percent,100)::numeric as keep_percent,
     (r->>'value')::numeric as base_price,
-    coalesce(incoming.quantity,0)::numeric as scheduled_in,
-    coalesce(outgoing.quantity,0)::numeric as scheduled_out,
+    coalesce(sf.contract_import,0)::numeric as scheduled_in,
+    coalesce(sf.contract_export,0)::numeric as scheduled_out,
     coalesce(nullif(previous.dynamic_price,0),(r->>'value')::numeric)::numeric as previous_price
   from cfg
   cross join lateral jsonb_array_elements(cfg.config->'resources') r
   left join sf on sf.resource_name=r->>'name'
   left join flows fl on fl.resource_name=r->>'name'
-  left join outgoing on outgoing.resource_name=r->>'name'
-  left join incoming on incoming.resource_name=r->>'name'
   left join previous on previous.resource_name=r->>'name'
 ),
 scored as (
@@ -11515,106 +14231,17 @@ select
   f.duty_income
 from final f
 order by f.category,f.resource_name
-$fn$;
+$$;
 
-revoke all on function fauxlore.state_trade_forecast(integer) from public,anon,authenticated;
 
-create or replace function fauxlore.trade_zone_forecast()
-returns table(zone_id integer, zone_name text, resources jsonb, participants jsonb)
-language sql
-stable
-security definer
-set search_path to ''
-as $fn$
-with cfg as (
-  select config from fauxlore.economy_parameters where singleton=true
-),
-latest as (
-  select t.year,t.turn from fauxlore.trade_zone_resource_turns t order by t.year desc,t.turn desc limit 1
-),
-zoned as (
-  select r.zone_id,r.resource_name,r.local_supply,r.demand,r.dynamic_price as previous_price,
-    (res.value->>'value')::numeric as base_price
-  from fauxlore.trade_zone_resource_turns r
-  cross join latest l
-  cross join cfg
-  cross join lateral jsonb_array_elements(cfg.config->'resources') res(value)
-  where r.year=l.year and r.turn=l.turn
-    and res.value->>'name'=r.resource_name
-    and (r.local_supply<>0 or r.demand<>0)
-),
-priced as (
-  select z.*,
-    fauxlore.trade_step_price(z.base_price,fauxlore.trade_resource_elasticity(z.resource_name),z.demand,z.local_supply,z.previous_price)::numeric as dynamic_price
-  from zoned z
-),
-rows as (
-  select p.*,
-    floor(least(p.local_supply,p.demand)*p.dynamic_price)::numeric as local_turnover
-  from priced p
-),
-zone_resources as (
-  select r.zone_id,
-    jsonb_agg(jsonb_build_object(
-      'resource_name',r.resource_name,
-      'local_supply',r.local_supply,
-      'demand',r.demand,
-      'balance',r.local_supply-r.demand,
-      'base_price',r.base_price,
-      'dynamic_price',r.dynamic_price,
-      'price_trend',case when r.dynamic_price>r.previous_price then 'up'
-                         when r.dynamic_price<r.previous_price then 'down'
-                         else 'stable' end,
-      'local_turnover',r.local_turnover,
-      'incoming',0,
-      'incoming_turnover',0
-    ) order by r.resource_name) as resources
-  from rows r group by r.zone_id
-),
-zone_turnover as (
-  select r.zone_id, coalesce(sum(r.local_turnover),0)::numeric as turnover
-  from rows r group by r.zone_id
-),
-latest_income as (
-  select i.zone_id,i.state_id,i.influence,c.name as state_name,
-    case when sum(i.influence) over (partition by i.zone_id)>0
-      then i.influence/sum(i.influence) over (partition by i.zone_id) else 0 end as share
-  from fauxlore.trade_zone_income_turns i
-  cross join latest l
-  join fauxlore.map_categories c on c.layer='states' and c.id=i.state_id
-  where i.year=l.year and i.turn=l.turn and i.influence>0
-),
-zone_participants as (
-  select li.zone_id,
-    jsonb_agg(jsonb_build_object(
-      'state_name',li.state_name,
-      'state_id',li.state_id,
-      'influence',li.influence,
-      'share',li.share,
-      'local_income',coalesce(zt.turnover,0)*li.share,
-      'export_income',0
-    ) order by li.influence desc,li.state_id) as participants
-  from latest_income li
-  left join zone_turnover zt on zt.zone_id=li.zone_id
-  group by li.zone_id
-)
-select z.id,z.name,coalesce(zr.resources,'[]'::jsonb),coalesce(zp.participants,'[]'::jsonb)
-from fauxlore.map_categories z
-left join zone_resources zr on zr.zone_id=z.id
-left join zone_participants zp on zp.zone_id=z.id
-where z.layer='trade'
-order by z.id
-$fn$;
+--
+-- Name: state_trade_forecast_summary(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
 
-revoke all on function fauxlore.trade_zone_forecast() from public,anon,authenticated;
-
-create or replace function fauxlore.state_trade_forecast_summary(target_state integer)
-returns jsonb
-language plpgsql
-stable
-security definer
-set search_path to ''
-as $fn$
+CREATE FUNCTION fauxlore.state_trade_forecast_summary(target_state integer) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
 declare
   rows_json jsonb;
   zones_json jsonb;
@@ -11677,9 +14304,54 @@ begin
     'zone_income_by_estate',distributed,
     'zones',zones_json
   );
-end $fn$;
+end $$;
 
-revoke all on function fauxlore.state_trade_forecast_summary(integer) from public,anon,authenticated;
+
+--
+-- Name: state_trade_route_limit(integer, boolean); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.state_trade_route_limit(target_state integer, has_sea boolean) RETURNS integer
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select 10+floor(fauxlore.state_permanent_modifier_total(target_state,
+    case when coalesce(has_sea,false) then array['sea_trade_range'] else array['land_trade_range'] end,null,null))::integer
+$$;
+
+
+--
+-- Name: states_within_radius(integer, integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.states_within_radius(p_state integer, p_radius integer) RETURNS TABLE(state_id integer)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  with recursive owned as (
+    select pv.category_id state_id, p.id province_id
+    from fauxlore.provinces p
+    join fauxlore.province_values pv on pv.province_id = p.id and pv.layer = 'states'
+    where p.kind = 'land'
+  ),
+  adjacency as (
+    select (entry.key)::integer pid, (neighbor.value)::integer nb
+    from fauxlore.map_adjacency a
+    cross join lateral jsonb_each(a.neighbors) entry
+    cross join lateral jsonb_array_elements_text(entry.value) neighbor(value)
+    where a.singleton
+  ),
+  bfs(pid, depth) as (
+    select province_id, 0 from owned where state_id = p_state
+    union
+    select adjacency.nb, bfs.depth + 1
+    from bfs join adjacency on adjacency.pid = bfs.pid
+    where bfs.depth < p_radius
+  )
+  select distinct o.state_id
+  from bfs join owned o on o.province_id = bfs.pid
+  where o.state_id <> p_state;
+$$;
 
 
 --
@@ -11887,12 +14559,10 @@ $$;
 -- Name: trade_api(text, text, jsonb, uuid); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.trade_api(path text, method text, body jsonb, request_id uuid)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $$
+CREATE FUNCTION fauxlore.trade_api(path text, method text, body jsonb, request_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $_$
 declare
   actor fauxlore.accounts; calendar_row fauxlore.game_calendar; previous fauxlore.operations;
   state_from integer; state_to integer; origin_id integer; destination_id integer;
@@ -12088,7 +14758,49 @@ begin
     return result;
   end if;
   raise sqlstate 'P0002' using message='Метод API торговли не найден';
-end $$;
+end $_$;
+
+
+--
+-- Name: trade_availability_api(text, text, jsonb, uuid); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.trade_availability_api(path text, method text, body jsonb, request_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $_$
+declare actor fauxlore.accounts; state_value integer;
+begin
+  actor:=fauxlore.current_account();
+  if actor.id is null then raise sqlstate '42501' using message='Войдите, чтобы просматривать торговые остатки'; end if;
+  if method<>'GET' or body<>'{}'::jsonb or path !~ '^my/trade-availability/[0-9]+$' then raise sqlstate 'P0002' using message='Метод API не найден'; end if;
+  state_value:=split_part(path,'/',3)::integer;
+  if not exists(select 1 from fauxlore.state_profiles where state_id=state_value) then raise sqlstate 'P0002' using message='Государство не найдено'; end if;
+  return jsonb_build_object('state_id',state_value,'resources',coalesce((
+    with forecast as materialized (
+      select f.resource_name,f.available from fauxlore.state_resource_forecast(state_value) f
+    )
+    select jsonb_agg(jsonb_build_object('name',r->>'name','available',greatest(0,coalesce(f.available,0)))
+      order by r->>'category',r->>'name')
+    from fauxlore.economy_parameters ep
+    cross join lateral jsonb_array_elements(ep.config->'resources') r
+    left join forecast f on f.resource_name=r->>'name'
+    where ep.singleton and coalesce((r->>'showInProduction')::boolean,true)
+  ),'[]'::jsonb));
+end $_$;
+
+
+--
+-- Name: trade_dynamic_price(numeric, numeric, numeric, numeric); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.trade_dynamic_price(base_value numeric, elasticity numeric, demand numeric, supply numeric) RETURNS numeric
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO ''
+    AS $$
+  SELECT CASE WHEN base_value<=0 THEN 0 ELSE round((base_value*greatest(.2,least(5,
+    power(greatest(demand,0)/greatest(supply,.0001),elasticity))))::numeric,4) END
+$$;
 
 
 --
@@ -12160,6 +14872,25 @@ end $_$;
 
 
 --
+-- Name: trade_resource_elasticity(text); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.trade_resource_elasticity(resource_name text) RETURNS numeric
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO ''
+    AS $$
+  select (case resource_name
+    when 'Зерно' then .4 when 'Лес' then .6 when 'Морепродукты' then .7
+    when 'Животноводство' then .8 when 'Соль' then .4 when 'Хлопок' then 1
+    when 'Металлы' then 1.2 when 'Мех' then 1.5 when 'Красители' then 1.9
+    when 'Табак' then 1.3 when 'Селитра' then 2.2 when 'Фрукты' then 1.4
+    when 'Сахар' then 1.7 when 'Чай' then 1.6 when 'Кофе' then 1.6
+    when 'Шёлк' then 2.5 when 'Жемчуг' then 3 when 'Драгоценные металлы' then 2.8
+    when 'Эфемера' then 4.5 else 0 end)::numeric
+$$;
+
+
+--
 -- Name: trade_resource_surplus(integer, text); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
@@ -12177,12 +14908,10 @@ $$;
 -- Name: trade_resource_surplus_base(integer, text); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.trade_resource_surplus_base(state_value integer, resource_value text)
- RETURNS numeric
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO ''
-AS $$
+CREATE FUNCTION fauxlore.trade_resource_surplus_base(state_value integer, resource_value text) RETURNS numeric
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
   select coalesce((select b.amount from fauxlore.state_resource_balances(state_value) b
     where b.resource_name=resource_value),0)
 $$;
@@ -12256,6 +14985,19 @@ end $_$;
 
 
 --
+-- Name: trade_settlement_surplus(integer, text); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.trade_settlement_surplus(state_value integer, resource_value text) RETURNS numeric
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select coalesce((select f.settlement_surplus from fauxlore.state_resource_forecast(state_value) f
+    where f.resource_name=resource_value),0)
+$$;
+
+
+--
 -- Name: trade_step_price(numeric, numeric, numeric, numeric, numeric, numeric, numeric); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
@@ -12273,6 +15015,95 @@ BEGIN
   RETURN round(greatest(minimum_price,least(maximum_price,
     current_price+greatest(-current_price*.1,least(current_price*.1,target_price-current_price)))),4);
 END
+$$;
+
+
+--
+-- Name: trade_zone_forecast(); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.trade_zone_forecast() RETURNS TABLE(zone_id integer, zone_name text, resources jsonb, participants jsonb)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+with cfg as (
+  select config from fauxlore.economy_parameters where singleton=true
+),
+latest as (
+  select t.year,t.turn from fauxlore.trade_zone_resource_turns t order by t.year desc,t.turn desc limit 1
+),
+zoned as (
+  select r.zone_id,r.resource_name,r.local_supply,r.demand,r.dynamic_price as previous_price,
+    (res.value->>'value')::numeric as base_price
+  from fauxlore.trade_zone_resource_turns r
+  cross join latest l
+  cross join cfg
+  cross join lateral jsonb_array_elements(cfg.config->'resources') res(value)
+  where r.year=l.year and r.turn=l.turn
+    and res.value->>'name'=r.resource_name
+    and (r.local_supply<>0 or r.demand<>0)
+),
+priced as (
+  select z.*,
+    fauxlore.trade_step_price(z.base_price,fauxlore.trade_resource_elasticity(z.resource_name),z.demand,z.local_supply,z.previous_price)::numeric as dynamic_price
+  from zoned z
+),
+rows as (
+  select p.*,
+    floor(least(p.local_supply,p.demand)*p.dynamic_price)::numeric as local_turnover
+  from priced p
+),
+zone_resources as (
+  select r.zone_id,
+    jsonb_agg(jsonb_build_object(
+      'resource_name',r.resource_name,
+      'local_supply',r.local_supply,
+      'demand',r.demand,
+      'balance',r.local_supply-r.demand,
+      'base_price',r.base_price,
+      'dynamic_price',r.dynamic_price,
+      'price_trend',case when r.dynamic_price>r.previous_price then 'up'
+                         when r.dynamic_price<r.previous_price then 'down'
+                         else 'stable' end,
+      'local_turnover',r.local_turnover,
+      'incoming',0,
+      'incoming_turnover',0
+    ) order by r.resource_name) as resources
+  from rows r group by r.zone_id
+),
+zone_turnover as (
+  select r.zone_id, coalesce(sum(r.local_turnover),0)::numeric as turnover
+  from rows r group by r.zone_id
+),
+latest_income as (
+  select i.zone_id,i.state_id,i.influence,c.name as state_name,
+    case when sum(i.influence) over (partition by i.zone_id)>0
+      then i.influence/sum(i.influence) over (partition by i.zone_id) else 0 end as share
+  from fauxlore.trade_zone_income_turns i
+  cross join latest l
+  join fauxlore.map_categories c on c.layer='states' and c.id=i.state_id
+  where i.year=l.year and i.turn=l.turn and i.influence>0
+),
+zone_participants as (
+  select li.zone_id,
+    jsonb_agg(jsonb_build_object(
+      'state_name',li.state_name,
+      'state_id',li.state_id,
+      'influence',li.influence,
+      'share',li.share,
+      'local_income',coalesce(zt.turnover,0)*li.share,
+      'export_income',0
+    ) order by li.influence desc,li.state_id) as participants
+  from latest_income li
+  left join zone_turnover zt on zt.zone_id=li.zone_id
+  group by li.zone_id
+)
+select z.id,z.name,coalesce(zr.resources,'[]'::jsonb),coalesce(zp.participants,'[]'::jsonb)
+from fauxlore.map_categories z
+left join zone_resources zr on zr.zone_id=z.id
+left join zone_participants zp on zp.zone_id=z.id
+where z.layer='trade'
+order by z.id
 $$;
 
 
@@ -12388,12 +15219,10 @@ end $_$;
 -- Name: turn_api(text, text, jsonb, uuid); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION CREATE FUNCTION fauxlore.turn_api(path text, method text, body jsonb, request_id uuid)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $
+CREATE FUNCTION fauxlore.turn_api(path text, method text, body jsonb, request_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $_$
 declare a fauxlore.accounts; calendar_row fauxlore.game_calendar; previous fauxlore.operations;
   fingerprint text; result jsonb; cfg jsonb; tax_rows jsonb; state_rows jsonb; states_count integer:=0;
   province_row record; estate_line record; tax_gross numeric; tax_net numeric; tax_effects jsonb; crown_tax numeric; estate_tax numeric; status_value text;
@@ -12550,7 +15379,26 @@ begin
     'calculated_year',calendar_row.year-1,'calculated_turn',calendar_row.turn-1,'states_calculated',states_count);
   insert into fauxlore.operations(account_id,request_id,fingerprint,result) values(a.id,turn_api.request_id,fingerprint,result);
   return result;
-end $;
+end $_$;
+
+
+--
+-- Name: turn_budget_report_api(text, text); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.turn_budget_report_api(path text, method text) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare a fauxlore.accounts; result jsonb;
+begin
+  if path<>'admin/turn/latest-report' or method<>'GET' then raise sqlstate 'P0002' using message='Метод API не найден'; end if;
+  a:=fauxlore.current_account();
+  if a.role is distinct from 'admin' then raise sqlstate '42501' using message='Нужна роль администратора'; end if;
+  select jsonb_build_object('year',r.year,'turn',r.turn,'states',r.report) into result
+  from fauxlore.turn_economy_reports r order by r.year desc,r.turn desc limit 1;
+  return coalesce(result,jsonb_build_object('year',null,'turn',null,'states','[]'::jsonb));
+end $$;
 
 
 --
@@ -12749,12 +15597,10 @@ end $$;
 -- Name: validate_state_application_connectivity(); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.validate_state_application_connectivity()
- RETURNS trigger
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $$
+CREATE FUNCTION fauxlore.validate_state_application_connectivity() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
 declare adjacency_data jsonb; reached_count integer; limit_value integer;
 begin
   limit_value:=greatest(1,least(100,(fauxlore.registration_settings()->>'province_limit')::integer));
@@ -12957,7 +15803,7 @@ begin
       end if;
     end loop;
     insert into fauxlore.notifications(account_id,kind,title,message) select account_id,'wall_verdict','Вердикт на пост','Администратор вынес вердикт по посту №'||pid||'.' from fauxlore.account_states where layer='states' and state_id=verdict_state;
-    return jsonb_build_object('post_id',pid,'state_id',verdict_state);
+return jsonb_build_object('post_id',pid,'state_id',verdict_state);
   elsif action in ('get_verdict_draft','save_verdict_draft') then
     pid:=(payload->>'post_id')::bigint;
     select p.state_id, p.account_id into verdict_state, post_author from fauxlore.wall_posts p where p.id=pid;
@@ -13025,11 +15871,10 @@ end $$;
 -- Name: wall_verdict_many(jsonb); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.wall_verdict_many(payload jsonb)
- RETURNS jsonb
- LANGUAGE plpgsql SECURITY DEFINER
- SET search_path TO ''
-AS $$
+CREATE FUNCTION fauxlore.wall_verdict_many(payload jsonb) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
 begin
   -- Совместимость: вердикт всегда относится к государству автора поста.
   return fauxlore.wall_api('verdict', (payload - 'state_ids') - 'state_id');
@@ -13441,16 +16286,10 @@ $$;
 -- Name: fauxlore_api(text, text, jsonb, uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
-
---
--- Name: garrison_api(text, integer, integer, jsonb); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.fauxlore_api(path text, method text DEFAULT 'GET'::text, body jsonb DEFAULT '{}'::jsonb, request_id uuid DEFAULT NULL::uuid)
- RETURNS jsonb
- LANGUAGE plpgsql
- SET search_path TO ''
-AS $$ begin
+CREATE FUNCTION public.fauxlore_api(path text, method text DEFAULT 'GET'::text, body jsonb DEFAULT '{}'::jsonb, request_id uuid DEFAULT NULL::uuid) RETURNS jsonb
+    LANGUAGE plpgsql
+    SET search_path TO ''
+    AS $_$ begin
  if path ~ '^admin/(markers/[0-9]+/position|characters/[0-9]+)$' then return fauxlore.admin_marker_character_edit_api(path,method,body,request_id); end if;
  if path ~ '^(my|admin)/states/[0-9]+/estate-tax-rates$' then return fauxlore.estate_tax_rates_api(path,method,body,request_id); end if; if path in ('economy/config','admin/economy/config') then return fauxlore.economy_config_api(path,method,body,request_id);
  elsif path ~ '^(my|admin)/states/[0-9]+/politics$' and method='PATCH' then return fauxlore.group_status_api(path,method,body,request_id); end if;
@@ -13499,6 +16338,244 @@ if path ~ '^(my|admin)/states/[0-9]+/loans(/(borrow|[0-9]+/repay))?$' then retur
  elsif path='admin/states' then return fauxlore.state_api(path,method,body,request_id);
  elsif path='my/states' or path like 'admin/states/%' then return fauxlore.game_state_api(path,method,body,request_id);
  elsif path='my/diplomatic-proposals' or path ~ '^my/diplomatic-proposals/[0-9]+/(accept|reject|cancel|end)$' then return fauxlore.diplomatic_proposals_api(path,method,body,request_id); else return fauxlore.api(path,method,body,request_id); end if;
+end $_$;
+
+
+--
+-- Name: fauxlore_resource_slots(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.fauxlore_resource_slots() RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select coalesce(jsonb_object_agg(t.province_id::text,t.slots),'{}'::jsonb)
+  from (
+    select s.province_id,jsonb_build_array(
+      max(s.name) filter (where s.slot=1),
+      max(s.name) filter (where s.slot=2),
+      max(s.name) filter (where s.slot=3)
+    ) slots
+    from (
+      select s.province_id,s.slot,c.name
+      from fauxlore.province_resources_slot s
+      join fauxlore.map_categories c on c.layer='resources' and c.id=s.resource_id
+    ) s
+    group by s.province_id
+  ) t
+$$;
+
+
+--
+-- Name: garrison_api(text, integer, integer, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.garrison_api(action text, target_state integer DEFAULT NULL::integer, province_key integer DEFAULT NULL::integer, payload jsonb DEFAULT '{}'::jsonb) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare account_row fauxlore.accounts; sid integer; owner_id integer; site fauxlore.garrison_sites;
+ province_row fauxlore.provinces; unit_row fauxlore.military_unit_catalog; quantity_value integer;
+ used_value integer; cost_value numeric; balance_value numeric; current_level integer; target_level integer;
+ project_kind text; duration integer; project_key bigint; is_owned boolean; marker_key bigint;
+begin
+ if action='info' then
+  return (select jsonb_build_object('province_id',p.id,'fort_level',coalesce(g.fort_level,0),
+    'wall_level',coalesce(g.wall_level,0),'capacity',fauxlore.garrison_capacity(p.id),
+    'building',(select coalesce(jsonb_agg(jsonb_build_object('kind',pr.kind,'target_level',pr.target_level,
+       'turns_remaining',pr.turns_remaining)),'[]'::jsonb) from fauxlore.garrison_projects pr
+       where pr.province_id=p.id and pr.status='building'))
+    from fauxlore.provinces p left join fauxlore.garrison_sites g on g.province_id=p.id where p.id=province_key);
+ end if;
+ account_row:=fauxlore.current_account();sid:=target_state;
+ if sid is null or not exists(select 1 from fauxlore.state_profiles where state_id=sid) then
+  raise sqlstate '22023' using message='Выберите государство'; end if;
+ if account_row.role<>'admin' and not exists(select 1 from fauxlore.account_states where account_id=account_row.id and state_id=sid) then
+  raise sqlstate '42501' using message='Нет доступа к государству'; end if;
+ if action='snapshot' then
+  return jsonb_build_object('state_id',sid,
+   'troop_upkeep',(select coalesce(sum(fauxlore.garrison_troop_upkeep(g.province_id)),0) from fauxlore.garrison_sites g where g.state_id=sid),
+   'fortification_upkeep',fauxlore.garrison_upkeep(sid)-(select coalesce(sum(fauxlore.garrison_troop_upkeep(g.province_id)),0) from fauxlore.garrison_sites g where g.state_id=sid),
+   'units',(select coalesce(jsonb_agg(to_jsonb(c) order by c.domain,c.id),'[]'::jsonb)
+     from fauxlore.military_unit_catalog c where c.active and c.hireable and c.domain in ('land','siege') and (c.state_id is null or c.state_id=sid)),
+   'provinces',(select coalesce(jsonb_agg(jsonb_build_object('id',p.id,'name',p.name,'type',p.province_type,
+     'development',p.development,'neutral',v.category_id is null,'owned',v.category_id=sid,'troop_upkeep',coalesce(fauxlore.garrison_troop_upkeep(p.id),0),
+     'fortification_upkeep',coalesce(fauxlore.garrison_site_upkeep(p.id),0)-coalesce(fauxlore.garrison_troop_upkeep(p.id),0),
+     'capacity',fauxlore.garrison_capacity(p.id),'used',coalesce((select sum(u.quantity*c.recruit_cost)
+       from fauxlore.garrison_units u join fauxlore.military_unit_catalog c on c.id=u.unit_id where u.province_id=p.id),0),
+     'fort_level',coalesce(g.fort_level,0),'wall_level',coalesce(g.wall_level,0),'sponsor',coalesce(g.sponsor_estate,'Корона'),'free_fort',coalesce(g.free_fort,false),
+     'free_wall',coalesce(g.free_wall,false),'units',(select coalesce(jsonb_agg(jsonb_build_object('unit_id',u.unit_id,
+       'name',c.name,'quantity',u.quantity,'recruits',c.recruit_cost,'upkeep',c.upkeep,
+    'total_upkeep',u.quantity*c.upkeep*.4*greatest(0,1+fauxlore.state_permanent_modifier_total(sid,array['garrison_upkeep'],p.id,null))*fauxlore.state_cost_multiplier(sid)) order by c.name),'[]'::jsonb)
+       from fauxlore.garrison_units u join fauxlore.military_unit_catalog c on c.id=u.unit_id where u.province_id=p.id),
+     'projects',(select coalesce(jsonb_agg(jsonb_build_object('kind',pr.kind,'target_level',pr.target_level,
+       'turns_remaining',pr.turns_remaining,'cost',pr.cost) order by pr.id),'[]'::jsonb)
+       from fauxlore.garrison_projects pr where pr.province_id=p.id and pr.status='building')) order by p.name),'[]'::jsonb)
+       from fauxlore.provinces p left join fauxlore.province_values v on v.province_id=p.id and v.layer='states'
+       left join fauxlore.garrison_sites g on g.province_id=p.id
+       where p.kind='land' and (v.category_id=sid or (v.category_id is null and (g.state_id is null or g.state_id=sid) and
+      ((g.state_id=sid and g.fort_level>0) or p.id in (select e.key::integer from fauxlore.map_adjacency a
+       cross join lateral jsonb_each(a.neighbors) e(key,value)
+       cross join lateral jsonb_array_elements_text(e.value) n(value)
+       join fauxlore.province_values ownv on ownv.province_id=n.value::integer and ownv.layer='states' and ownv.category_id=sid
+       where a.singleton)))))
+  );
+ end if;
+
+ if action='sponsor' then raise sqlstate '22023' using message='Финансирование гарнизонов сословиями удалено'; end if;
+ if action not in ('hire','build','quote_hire','quote_build') then raise sqlstate '22023' using message='Неизвестное действие гарнизона'; end if;
+ if action in ('quote_hire','quote_build') then
+  select * into province_row from fauxlore.provinces where id=province_key and kind='land';
+ else
+  select * into province_row from fauxlore.provinces where id=province_key and kind='land' for update;
+ end if;
+ if not found then raise sqlstate '22023' using message='Выберите сухопутную провинцию'; end if;
+ select category_id into owner_id from fauxlore.province_values where province_id=province_key and layer='states';
+ is_owned:=coalesce(owner_id=sid,false);
+ if action in ('quote_hire','quote_build') then
+  select * into site from fauxlore.garrison_sites where province_id=province_key;
+ else
+  select * into site from fauxlore.garrison_sites where province_id=province_key for update;
+ end if;
+ if action in ('hire','quote_hire') then
+  if not is_owned and not (owner_id is null and site.state_id=sid and site.fort_level>0) then
+    raise sqlstate '42501' using message='Гарнизон можно нанять в своей провинции или своём нейтральном форте'; end if;
+  quantity_value:=coalesce((payload->>'quantity')::integer,0);
+  if quantity_value<1 or quantity_value>100000 then raise sqlstate '22023' using message='Укажите количество от 1 до 100 000'; end if;
+  select * into unit_row from fauxlore.military_unit_catalog where id=(payload->>'unit_id')::bigint
+    and active and hireable and domain in ('land','siege') and (state_id is null or state_id=sid);
+  if not found then raise sqlstate '22023' using message='Этот юнит нельзя нанять в гарнизон'; end if;
+  if unit_row.prerequisite='saltpeter' and not exists(select 1 from fauxlore.trade_state_resource_turns r
+    where r.state_id=sid and r.resource_name='Селитра'
+      and r.production+r.contract_import+r.zone_import>r.consumption+r.contract_export+r.zone_export
+      and (r.year,r.turn)=(select year,turn from fauxlore.trade_state_resource_turns order by year desc,turn desc limit 1)) then
+    raise sqlstate '22023' using message='Нужен избыток селитры'; end if;
+  select coalesce(sum(u.quantity*c.recruit_cost),0) into used_value from fauxlore.garrison_units u
+   join fauxlore.military_unit_catalog c on c.id=u.unit_id where u.province_id=province_key;
+  if used_value+quantity_value*unit_row.recruit_cost>fauxlore.garrison_capacity(province_key) then
+   raise sqlstate '22023' using message='Превышен лимит гарнизона провинции'; end if;
+  if action='quote_hire' then
+    perform 1 from fauxlore.state_profiles where state_id=sid and recruits>=quantity_value*unit_row.recruit_cost;
+  else
+    perform 1 from fauxlore.state_profiles where state_id=sid and recruits>=quantity_value*unit_row.recruit_cost for update;
+  end if;
+  if not found then raise sqlstate '22023' using message='Недостаточно рекрутов'; end if;
+  cost_value:=floor(quantity_value*unit_row.hire_cost*.7*greatest(0,1+fauxlore.state_permanent_modifier_total(sid,array['garrison_hire_cost'],province_key,null))*fauxlore.state_cost_multiplier(sid));
+  if action in ('quote_hire','quote_build') then return jsonb_build_object('cost',cost_value); end if;
+  select balance into balance_value from fauxlore.state_treasuries where state_id=sid and estate=coalesce(site.sponsor_estate,'Корона') for update;
+  if coalesce(balance_value,0)<cost_value then raise sqlstate '22023' using message='Недостаточно G в казне плательщика'; end if;
+  if site.province_id is null then
+   insert into fauxlore.garrison_sites(province_id,state_id) values(province_key,sid);
+  end if;
+  insert into fauxlore.garrison_units(province_id,unit_id,quantity) values(province_key,unit_row.id,quantity_value)
+    on conflict(province_id,unit_id) do update set quantity=fauxlore.garrison_units.quantity+excluded.quantity;
+  update fauxlore.state_profiles set recruits=recruits-quantity_value*unit_row.recruit_cost,treasury=treasury-cost_value where state_id=sid;
+  update fauxlore.state_treasuries set balance=balance-cost_value,updated_at=now() where state_id=sid and estate=coalesce(site.sponsor_estate,'Корона');
+  return jsonb_build_object('cost',cost_value,'recruits',quantity_value*unit_row.recruit_cost);
+ end if;
+ project_kind:=payload->>'kind';target_level:=coalesce((payload->>'level')::integer,0);
+ if project_kind not in ('fort','wall') then raise sqlstate '22023' using message='Выберите тип укрепления'; end if;
+ if project_kind='fort' and (target_level<1 or target_level>4) or project_kind='wall' and (target_level<1 or target_level>3) then
+   raise sqlstate '22023' using message='Недопустимый уровень укрепления'; end if;
+ if owner_id is distinct from sid then
+  if project_kind<>'fort' or owner_id is not null then raise sqlstate '42501' using message='Городские стены и крепости строятся в своих провинциях'; end if;
+  if site.province_id is not null and site.state_id<>sid then raise sqlstate '42501' using message='Нейтральная провинция занята чужим фортом'; end if;
+  if exists(select 1 from fauxlore.colonization_missions m where m.province_id=province_key and m.status='active') then
+      raise sqlstate '22023' using message='Эта провинция уже колонизируется'; end if;
+    if not fauxlore.neutral_fort_colonizable(sid,province_key) then
+      raise sqlstate '22023' using message='Форт можно построить только там, где доступна колонизация'; end if;
+    if target_level<>1 then raise sqlstate '22023' using message='В нейтральной провинции можно построить только форт'; end if;
+ else
+  if site.province_id is not null and site.state_id<>sid then raise sqlstate '42501' using message='Укрепление закреплено за другим государством'; end if;
+ end if;
+ if project_kind='wall' and province_row.province_type not in ('Столичная','Городская') then
+  raise sqlstate '22023' using message='Стены доступны только столице и городам'; end if;
+ if exists(select 1 from fauxlore.garrison_projects where province_id=province_key and status='building') then
+  raise sqlstate '22023' using message='В провинции уже строится укрепление'; end if;
+ current_level:=case when project_kind='fort' then coalesce(site.fort_level,0) else coalesce(site.wall_level,0) end;
+ if target_level<=current_level then raise sqlstate '22023' using message='Укрепление этого уровня уже есть'; end if;
+ cost_value:=(case when project_kind='fort' then (array[0,10000,30000,60000,120000])[target_level+1]
+   else (array[0,50000,150000,300000])[target_level+1] end)
+   -(case when project_kind='fort' then (array[0,10000,30000,60000,120000])[current_level+1]
+     else (array[0,50000,150000,300000])[current_level+1] end);
+  cost_value:=floor(cost_value*greatest(0,1+fauxlore.state_permanent_modifier_total(sid,array['construction_cost'],null,null)));
+  cost_value:=floor(cost_value*fauxlore.state_cost_multiplier(sid));
+  if action in ('quote_hire','quote_build') then return jsonb_build_object('cost',cost_value); end if;
+  select balance into balance_value from fauxlore.state_treasuries where state_id=sid and estate=coalesce(site.sponsor_estate,'Корона') for update;
+  if coalesce(balance_value,0)<cost_value then raise sqlstate '22023' using message='Недостаточно G в казне плательщика'; end if;
+  if project_kind='fort' and current_level=0 and
+    (jsonb_typeof(payload->'x') is distinct from 'number' or jsonb_typeof(payload->'y') is distinct from 'number' or
+     not ((payload->>'x')::numeric>=(province_row.bbox->>0)::numeric and (payload->>'x')::numeric<(province_row.bbox->>2)::numeric and
+      (payload->>'y')::numeric>=(province_row.bbox->>1)::numeric and (payload->>'y')::numeric<(province_row.bbox->>3)::numeric)) then
+      raise sqlstate '22023' using message='Укажите точку внутри выбранной провинции'; end if;
+   if site.province_id is null then insert into fauxlore.garrison_sites(province_id,state_id) values(province_key,sid); end if;
+  duration:=case when (project_kind='fort' and target_level=4) or (project_kind='wall' and target_level=3) then 2 else 1 end;
+  insert into fauxlore.garrison_projects(province_id,state_id,kind,target_level,turns_remaining,cost,started_year,started_turn,marker_x,marker_y)
+   select province_key,sid,project_kind,target_level,duration,cost_value,year,turn,
+    case when project_kind='fort' then (payload->>'x')::double precision end,
+    case when project_kind='fort' then (payload->>'y')::double precision end from fauxlore.game_calendar where singleton
+   returning id into project_key;
+  update fauxlore.state_treasuries set balance=balance-cost_value,updated_at=now() where state_id=sid and estate=coalesce(site.sponsor_estate,'Корона');
+  update fauxlore.state_profiles set treasury=treasury-cost_value where state_id=sid;
+  return jsonb_build_object('project_id',project_key,'cost',cost_value,'turns',duration);
+end $$;
+
+
+--
+-- Name: government_form_preview_api(jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.government_form_preview_api(chosen jsonb) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  account_value fauxlore.accounts;
+  form_value text;
+begin
+  account_value:=fauxlore.current_account();
+  if account_value.id is null then
+    raise sqlstate '42501' using message='Требуется войти в аккаунт';
+  end if;
+  if jsonb_typeof(chosen) is distinct from 'object' then
+    return jsonb_build_object('valid',false,'error','Выберите все принципы государства.');
+  end if;
+  begin
+    form_value:=fauxlore.government_form(chosen);
+    return jsonb_build_object('valid',true,'government_name',form_value);
+  exception when sqlstate '22023' then
+    return jsonb_build_object('valid',false,'error',sqlerrm);
+  end;
+end;
+$$;
+
+
+--
+-- Name: instant_modifier_api(jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.instant_modifier_api(payload jsonb) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare actor fauxlore.accounts; sid integer; province_key integer; group_key integer; effect_key text; scope_key text; amount numeric; ids integer[]; label text; row_value record;
+begin
+ actor:=fauxlore.current_account(); sid:=nullif(payload->>'state_id','')::integer;
+ if actor.id is null or (actor.role<>'admin' and not fauxlore.judge_can_review(actor.id,sid)) then raise sqlstate '42501' using message='Нет доступа к государству'; end if;
+ effect_key:=payload->>'effect';scope_key:=coalesce(payload->>'scope','state');amount:=nullif(payload->>'value','')::numeric;province_key:=nullif(payload->>'province_id','')::integer;group_key:=nullif(payload->>'group_id','')::integer;
+ label:=coalesce(nullif(left(btrim(payload->>'source'),120),''),'Разовое назначение');
+ if effect_key not in ('population','development') or scope_key not in ('state','province','capital','cities','regions','race','religion') or amount is null or amount=0 or amount<>trunc(amount) or abs(amount)>1000000000 or (scope_key='province' and province_key is null) or (scope_key in ('race','religion') and group_key is null) then raise sqlstate '22023' using message='Проверьте показатель, область и целое значение'; end if;
+ perform 1 from fauxlore.game_calendar where singleton for share;
+ select array_agg(p.id order by p.id) into ids from fauxlore.provinces p join fauxlore.province_values o on o.province_id=p.id and o.layer='states' and o.category_id=sid
+ where p.kind='land' and (scope_key='state' or scope_key='province' and p.id=province_key or scope_key='capital' and p.province_type='Столичная' or scope_key='cities' and p.province_type in ('Столичная','Городская') or scope_key='regions' and p.province_type='Регион' or scope_key in ('race','religion') and exists(select 1 from fauxlore.province_values g where g.province_id=p.id and g.layer=case scope_key when 'race' then 'races' else 'religions' end and g.category_id=group_key));
+ if coalesce(cardinality(ids),0)=0 then raise sqlstate '22023' using message='В области действия нет подходящих провинций'; end if;
+ for row_value in select p.id,p.population,p.development from fauxlore.provinces p where p.id=any(ids) order by p.id for update loop
+  if effect_key='population' and (row_value.population+amount<0 or row_value.population+amount>2147483647) or effect_key='development' and (row_value.development+amount<0 or row_value.development+amount>1000000) then raise sqlstate '22023' using message='Изменение выходит за пределы показателя провинции'; end if;
+ end loop;
+ if effect_key='population' then update fauxlore.provinces set population=population+amount where id=any(ids); else update fauxlore.provinces set development=development+amount where id=any(ids); end if;
+ insert into fauxlore.instant_modifier_events(state_id,province_id,effect_key,value,source,created_by) select sid,id,effect_key,amount::integer,label,actor.id from unnest(ids) id;
+ update fauxlore._settings set value_json=to_jsonb((value_json#>>'{}')::bigint+1) where key='data_revision';
+ return jsonb_build_object('applied',true,'province_count',cardinality(ids));
 end $$;
 
 
@@ -13688,7 +16765,7 @@ if action='snapshot' then
    'crown',(select balance from fauxlore.state_treasuries where state_id=sid and estate='Корона'),
    'traditions',(select jsonb_build_object('land',fauxlore.effective_tradition(sid,'land'),'naval',fauxlore.effective_tradition(sid,'naval')) from fauxlore.military_traditions t where state_id=sid),
    'catalog',(with factors as materialized (select u.*,fauxlore.military_unit_cost_factor(sid,u.id,'hire') as _hire_factor,fauxlore.military_unit_cost_factor(sid,u.id,'upkeep') as _upkeep_factor from fauxlore.military_unit_catalog u where u.active and (u.state_id is null or u.state_id=sid)) select coalesce(jsonb_agg((to_jsonb(u)-'_hire_factor'-'_upkeep_factor')||jsonb_build_object('hire_factor',u._hire_factor,'upkeep_factor',u._upkeep_factor,'hire_price',floor(u.hire_cost*u._hire_factor),'upkeep_price',floor(u.upkeep*u._upkeep_factor)) order by u.domain,u.id),'[]'::jsonb) from factors u),
-   'formations',(select coalesce(jsonb_agg(to_jsonb(f)||jsonb_build_object('units',
+   'formations',(select coalesce(jsonb_agg(to_jsonb(f)||jsonb_build_object('city_company_id',(select cc.id from fauxlore.city_mercenary_companies cc where cc.formation_id=f.id and cc.status='hired'),'city_upkeep_price',(select fauxlore.city_mercenary_company_price(cc.id) from fauxlore.city_mercenary_companies cc where cc.formation_id=f.id and cc.status='hired'),'units',
      (select coalesce(jsonb_agg(jsonb_build_object('unit_id',fu.unit_id,'name',u.name,'quantity',fu.quantity,'upkeep',u.upkeep,'capacity',u.capacity,'unit_upkeep',floor(u.upkeep*fauxlore.military_unit_cost_factor(sid,u.id,'upkeep')),'total_upkeep',case when f.kind='regular' then floor(u.upkeep*fauxlore.military_unit_cost_factor(sid,u.id,'upkeep')*greatest(0,fu.quantity-case when u.name='Копейщик' then least(fu.quantity,coalesce(f.free_upkeep_quantity,0)) else 0 end)) when f.kind='militia' then floor(fu.quantity*u.upkeep*fauxlore.state_cost_multiplier(sid)) else 0 end) order by fu.unit_id),'[]'::jsonb)
       from fauxlore.military_formation_units fu join fauxlore.military_unit_catalog u on u.id=fu.unit_id where fu.formation_id=f.id)) order by f.id),'[]'::jsonb)
      from fauxlore.military_formations f where f.state_id=sid and f.active),
@@ -14027,6 +17104,18 @@ begin
   return jsonb_build_object('ok',true,'battle_id',battle_row.id,'winner_state_id',winner_key,
     'losses',losses_value,'retreats',retreats_value,'control_transferred',battle_row.domain='land','transported_armies_lost',transported_losses);
 end;
+$$;
+
+
+--
+-- Name: military_city_mercenaries_api(text, integer, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.military_city_mercenaries_api(action text, target_state integer DEFAULT NULL::integer, payload jsonb DEFAULT '{}'::jsonb) RETURNS jsonb
+    LANGUAGE sql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select fauxlore.city_mercenary_api(action,target_state,payload)
 $$;
 
 
@@ -14676,6 +17765,31 @@ end $$;
 
 
 --
+-- Name: state_finance_forecast_api(integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.state_finance_forecast_api(target_state integer) RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select fauxlore.state_finance_forecast(target_state)
+$$;
+
+
+--
+-- Name: state_finance_forecast_prepared_api(integer, jsonb, jsonb, jsonb, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.state_finance_forecast_prepared_api(target_state integer, tax_buckets jsonb, trade_summary jsonb, military jsonb, permanent_modifiers jsonb) RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select fauxlore.state_finance_forecast_prepared(
+    target_state,tax_buckets,trade_summary,military,permanent_modifiers)
+$$;
+
+
+--
 -- Name: state_journal_api(text, integer, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -14718,6 +17832,30 @@ end $$;
 
 
 --
+-- Name: state_politics_projection_api(integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.state_politics_projection_api(target_state integer) RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select fauxlore.state_politics_projection(target_state)
+$$;
+
+
+--
+-- Name: state_province_economy_api(integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.state_province_economy_api(target_state integer) RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select fauxlore.state_province_economy_preview(target_state)
+$$;
+
+
+--
 -- Name: state_rankings(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -14726,6 +17864,18 @@ CREATE FUNCTION public.state_rankings() RETURNS jsonb
     SET search_path TO ''
     AS $$
   select fauxlore.state_rankings()
+$$;
+
+
+--
+-- Name: state_trade_forecast_summary_api(integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.state_trade_forecast_summary_api(target_state integer) RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select fauxlore.state_trade_forecast_summary(target_state)
 $$;
 
 
@@ -15657,6 +18807,144 @@ ALTER TABLE fauxlore.army_unit_types ALTER COLUMN id ADD GENERATED ALWAYS AS IDE
 
 
 --
+-- Name: changelog_entries; Type: TABLE; Schema: fauxlore; Owner: -
+--
+
+CREATE TABLE fauxlore.changelog_entries (
+    id bigint NOT NULL,
+    published_at date DEFAULT CURRENT_DATE NOT NULL,
+    version text DEFAULT ''::text NOT NULL,
+    title text NOT NULL,
+    body text DEFAULT ''::text NOT NULL,
+    category text DEFAULT 'mechanics'::text NOT NULL,
+    is_published boolean DEFAULT true NOT NULL,
+    CONSTRAINT changelog_entries_category_check CHECK ((category = ANY (ARRAY['mechanics'::text, 'rules'::text, 'balance'::text, 'fix'::text, 'content'::text])))
+);
+
+
+--
+-- Name: changelog_entries_id_seq; Type: SEQUENCE; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE fauxlore.changelog_entries ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME fauxlore.changelog_entries_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: character_traits; Type: TABLE; Schema: fauxlore; Owner: -
+--
+
+CREATE TABLE fauxlore.character_traits (
+    character_id bigint NOT NULL,
+    trait_key text NOT NULL,
+    source text DEFAULT 'birth'::text NOT NULL,
+    acquired_turn integer,
+    acquired_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT character_traits_source_check CHECK ((source = ANY (ARRAY['birth'::text, 'life'::text, 'admin'::text, 'migration'::text])))
+);
+
+
+--
+-- Name: city_mercenary_companies; Type: TABLE; Schema: fauxlore; Owner: -
+--
+
+CREATE TABLE fauxlore.city_mercenary_companies (
+    id bigint NOT NULL,
+    state_id integer NOT NULL,
+    city_province_id integer NOT NULL,
+    home_province_id integer NOT NULL,
+    domain text NOT NULL,
+    name text NOT NULL,
+    composition jsonb NOT NULL,
+    formation_id bigint,
+    status text DEFAULT 'offered'::text NOT NULL,
+    created_year integer NOT NULL,
+    created_turn integer NOT NULL,
+    hired_year integer,
+    hired_turn integer,
+    disbanded_reason text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT city_mercenary_companies_composition_check CHECK (((jsonb_typeof(composition) = 'array'::text) AND (jsonb_array_length(composition) > 0))),
+    CONSTRAINT city_mercenary_companies_domain_check CHECK ((domain = ANY (ARRAY['land'::text, 'naval'::text]))),
+    CONSTRAINT city_mercenary_companies_name_check CHECK (((length(btrim(name)) >= 2) AND (length(btrim(name)) <= 100))),
+    CONSTRAINT city_mercenary_companies_status_check CHECK ((status = ANY (ARRAY['offered'::text, 'hired'::text, 'disbanded'::text])))
+);
+
+
+--
+-- Name: city_mercenary_companies_id_seq; Type: SEQUENCE; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE fauxlore.city_mercenary_companies ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
+    SEQUENCE NAME fauxlore.city_mercenary_companies_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: city_mercenary_ledger; Type: TABLE; Schema: fauxlore; Owner: -
+--
+
+CREATE TABLE fauxlore.city_mercenary_ledger (
+    id bigint NOT NULL,
+    state_id integer NOT NULL,
+    company_id bigint,
+    year integer NOT NULL,
+    turn integer NOT NULL,
+    kind text NOT NULL,
+    amount numeric DEFAULT 0 NOT NULL,
+    payer_estate text,
+    recipient_estate text,
+    details jsonb DEFAULT '{}'::jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT city_mercenary_ledger_amount_check CHECK ((amount >= (0)::numeric)),
+    CONSTRAINT city_mercenary_ledger_kind_check CHECK ((kind = ANY (ARRAY['formation'::text, 'readiness'::text, 'hire'::text, 'upkeep'::text, 'disbanded'::text])))
+);
+
+
+--
+-- Name: city_mercenary_ledger_id_seq; Type: SEQUENCE; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE fauxlore.city_mercenary_ledger ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
+    SEQUENCE NAME fauxlore.city_mercenary_ledger_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: city_mercenary_state_budget; Type: TABLE; Schema: fauxlore; Owner: -
+--
+
+CREATE TABLE fauxlore.city_mercenary_state_budget (
+    state_id integer NOT NULL,
+    ordinary_income numeric DEFAULT 0 NOT NULL,
+    ordinary_expense numeric DEFAULT 0 NOT NULL,
+    free_income numeric DEFAULT 0 NOT NULL,
+    capacity_limit numeric DEFAULT 0 NOT NULL,
+    recruit_limit integer DEFAULT 0 NOT NULL,
+    refreshed_year integer,
+    refreshed_turn integer,
+    refreshed_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
 -- Name: colonization_attempts; Type: TABLE; Schema: fauxlore; Owner: -
 --
 
@@ -16352,6 +19640,9 @@ CREATE TABLE fauxlore.military_formations (
     position_y double precision NOT NULL,
     transported_by bigint,
     naval_state jsonb DEFAULT '[]'::jsonb NOT NULL,
+    raid_success_turn integer,
+    raid_success_count smallint DEFAULT 0 NOT NULL,
+    raid_blocked_turn integer,
     CONSTRAINT military_formations_domain_check CHECK ((domain = ANY (ARRAY['land'::text, 'naval'::text]))),
     CONSTRAINT military_formations_free_upkeep_quantity_check CHECK ((free_upkeep_quantity >= 0)),
     CONSTRAINT military_formations_kind_check CHECK ((kind = ANY (ARRAY['regular'::text, 'mercenary'::text, 'militia'::text]))),
@@ -16932,6 +20223,45 @@ CREATE TABLE fauxlore.province_weather (
 
 
 --
+-- Name: raid_events; Type: TABLE; Schema: fauxlore; Owner: -
+--
+
+CREATE TABLE fauxlore.raid_events (
+    id bigint NOT NULL,
+    province_id integer NOT NULL,
+    attacker_state_id integer,
+    formation_id bigint NOT NULL,
+    defender_state_id integer,
+    year integer NOT NULL,
+    turn integer NOT NULL,
+    chance numeric(5,2) NOT NULL,
+    roll integer NOT NULL,
+    success boolean NOT NULL,
+    development_lost integer DEFAULT 0 NOT NULL,
+    loot numeric(14,2) DEFAULT 0 NOT NULL,
+    army_losses jsonb DEFAULT '[]'::jsonb NOT NULL,
+    garrison_losses jsonb DEFAULT '[]'::jsonb NOT NULL,
+    factors jsonb DEFAULT '[]'::jsonb NOT NULL,
+    created_by bigint,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: raid_events_id_seq; Type: SEQUENCE; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE fauxlore.raid_events ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME fauxlore.raid_events_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
 -- Name: religion_turn_events; Type: TABLE; Schema: fauxlore; Owner: -
 --
 
@@ -17326,7 +20656,7 @@ CREATE TABLE fauxlore.state_applications (
     CONSTRAINT state_applications_emblem_type_check CHECK ((emblem_type = ANY (ARRAY['image/jpeg'::text, 'image/png'::text, 'image/webp'::text]))),
     CONSTRAINT state_applications_history_check CHECK (((length(history) >= 1500) AND (length(history) <= 4000))),
     CONSTRAINT state_applications_principles_check CHECK ((jsonb_typeof(principles) = 'object'::text)),
-    CONSTRAINT state_applications_province_ids_check CHECK ((CHECK (((cardinality(province_ids) >= 1) AND (cardinality(province_ids) <= 100))))),
+    CONSTRAINT state_applications_province_ids_check CHECK (((cardinality(province_ids) >= 1) AND (cardinality(province_ids) <= 100))),
     CONSTRAINT state_applications_ruler_age_check CHECK ((ruler_age >= 30)),
     CONSTRAINT state_applications_ruler_gender_check CHECK ((ruler_gender = ANY (ARRAY['Мужской'::text, 'Женский'::text, 'Иной'::text]))),
     CONSTRAINT state_applications_state_color_check CHECK ((state_color ~ '^#[0-9a-fA-F]{6}$'::text)),
@@ -17889,7 +21219,7 @@ CREATE TABLE fauxlore.trade_agreements (
     CONSTRAINT trade_agreements_check1 CHECK ((route_province_ids[1] = from_city_province_id)),
     CONSTRAINT trade_agreements_check2 CHECK ((route_province_ids[array_length(route_province_ids, 1)] = to_city_province_id)),
     CONSTRAINT trade_agreements_proposal_cost_check CHECK ((proposal_cost >= 0)),
-    CONSTRAINT trade_agreements_route_province_ids_check CHECK (((array_length(route_province_ids, 1) >= 2) AND (array_length(route_province_ids, 1) <= 10))),
+    CONSTRAINT trade_agreements_route_province_ids_check CHECK (((cardinality(route_province_ids) >= 2) AND (cardinality(route_province_ids) <= 20))),
     CONSTRAINT trade_agreements_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'accepted'::text, 'declined'::text, 'cancelled'::text]))),
     CONSTRAINT trade_agreements_terms_check CHECK ((jsonb_typeof(terms) = 'object'::text))
 );
@@ -18051,6 +21381,32 @@ CREATE TABLE fauxlore.trade_zone_resource_turns (
 
 
 --
+-- Name: trait_definitions; Type: TABLE; Schema: fauxlore; Owner: -
+--
+
+CREATE TABLE fauxlore.trait_definitions (
+    key text NOT NULL,
+    name text NOT NULL,
+    description text DEFAULT ''::text NOT NULL,
+    category text NOT NULL,
+    is_dangerous boolean DEFAULT false NOT NULL,
+    is_harmful boolean DEFAULT false NOT NULL,
+    generation_chance numeric DEFAULT 0 NOT NULL,
+    inherit_chance_one numeric DEFAULT 0 NOT NULL,
+    inherit_chance_both numeric DEFAULT 0 NOT NULL,
+    effects jsonb DEFAULT '[]'::jsonb NOT NULL,
+    incompatible text[] DEFAULT '{}'::text[] NOT NULL,
+    active boolean DEFAULT true NOT NULL,
+    sort_order integer DEFAULT 0 NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT trait_definitions_category_check CHECK ((category = ANY (ARRAY['genetic'::text, 'personality'::text]))),
+    CONSTRAINT trait_definitions_generation_chance_check CHECK (((generation_chance >= (0)::numeric) AND (generation_chance <= (1)::numeric))),
+    CONSTRAINT trait_definitions_inherit_chance_both_check CHECK (((inherit_chance_both >= (0)::numeric) AND (inherit_chance_both <= (1)::numeric))),
+    CONSTRAINT trait_definitions_inherit_chance_one_check CHECK (((inherit_chance_one >= (0)::numeric) AND (inherit_chance_one <= (1)::numeric)))
+);
+
+
+--
 -- Name: turn_economy_reports; Type: TABLE; Schema: fauxlore; Owner: -
 --
 
@@ -18185,9 +21541,9 @@ CREATE TABLE fauxlore.wall_verdict_drafts (
     prestige_expense integer DEFAULT 0 NOT NULL,
     modifiers jsonb DEFAULT '[]'::jsonb NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT wall_verdict_drafts_modifiers_check CHECK ((jsonb_typeof(modifiers) = 'array'::text)),
     CONSTRAINT wall_verdict_drafts_prestige_expense_check CHECK ((prestige_expense >= 0)),
-    CONSTRAINT wall_verdict_drafts_treasury_expense_check CHECK ((treasury_expense >= 0)),
-    CONSTRAINT wall_verdict_drafts_modifiers_check CHECK ((jsonb_typeof(modifiers) = 'array'::text))
+    CONSTRAINT wall_verdict_drafts_treasury_expense_check CHECK ((treasury_expense >= 0))
 );
 
 
@@ -18652,6 +22008,54 @@ ALTER TABLE ONLY fauxlore.army_unit_types
 
 
 --
+-- Name: changelog_entries changelog_entries_pkey; Type: CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.changelog_entries
+    ADD CONSTRAINT changelog_entries_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: character_traits character_traits_pkey; Type: CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.character_traits
+    ADD CONSTRAINT character_traits_pkey PRIMARY KEY (character_id, trait_key);
+
+
+--
+-- Name: city_mercenary_companies city_mercenary_companies_formation_id_key; Type: CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.city_mercenary_companies
+    ADD CONSTRAINT city_mercenary_companies_formation_id_key UNIQUE (formation_id);
+
+
+--
+-- Name: city_mercenary_companies city_mercenary_companies_pkey; Type: CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.city_mercenary_companies
+    ADD CONSTRAINT city_mercenary_companies_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: city_mercenary_ledger city_mercenary_ledger_pkey; Type: CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.city_mercenary_ledger
+    ADD CONSTRAINT city_mercenary_ledger_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: city_mercenary_state_budget city_mercenary_state_budget_pkey; Type: CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.city_mercenary_state_budget
+    ADD CONSTRAINT city_mercenary_state_budget_pkey PRIMARY KEY (state_id);
+
+
+--
 -- Name: colonization_attempts colonization_attempts_pkey; Type: CONSTRAINT; Schema: fauxlore; Owner: -
 --
 
@@ -19108,6 +22512,14 @@ ALTER TABLE ONLY fauxlore.provinces
 
 
 --
+-- Name: raid_events raid_events_pkey; Type: CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.raid_events
+    ADD CONSTRAINT raid_events_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: religion_turn_events religion_turn_events_pkey; Type: CONSTRAINT; Schema: fauxlore; Owner: -
 --
 
@@ -19468,6 +22880,14 @@ ALTER TABLE ONLY fauxlore.trade_zone_resource_turns
 
 
 --
+-- Name: trait_definitions trait_definitions_pkey; Type: CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.trait_definitions
+    ADD CONSTRAINT trait_definitions_pkey PRIMARY KEY (key);
+
+
+--
 -- Name: turn_economy_reports turn_economy_reports_pkey; Type: CONSTRAINT; Schema: fauxlore; Owner: -
 --
 
@@ -19521,6 +22941,14 @@ ALTER TABLE ONLY fauxlore.wall_reactions
 
 ALTER TABLE ONLY fauxlore.wall_settings
     ADD CONSTRAINT wall_settings_pkey PRIMARY KEY (singleton);
+
+
+--
+-- Name: wall_verdict_drafts wall_verdict_drafts_pkey; Type: CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.wall_verdict_drafts
+    ADD CONSTRAINT wall_verdict_drafts_pkey PRIMARY KEY (post_id, account_id);
 
 
 --
@@ -20104,6 +23532,27 @@ CREATE INDEX army_unit_types_updated_by_idx ON fauxlore.army_unit_types USING bt
 --
 
 CREATE UNIQUE INDEX category_name_idx ON fauxlore.map_categories USING btree (layer, lower(name));
+
+
+--
+-- Name: city_mercenary_companies_active_idx; Type: INDEX; Schema: fauxlore; Owner: -
+--
+
+CREATE INDEX city_mercenary_companies_active_idx ON fauxlore.city_mercenary_companies USING btree (state_id, status, city_province_id);
+
+
+--
+-- Name: city_mercenary_companies_city_idx; Type: INDEX; Schema: fauxlore; Owner: -
+--
+
+CREATE INDEX city_mercenary_companies_city_idx ON fauxlore.city_mercenary_companies USING btree (city_province_id, status);
+
+
+--
+-- Name: city_mercenary_ledger_state_turn_idx; Type: INDEX; Schema: fauxlore; Owner: -
+--
+
+CREATE INDEX city_mercenary_ledger_state_turn_idx ON fauxlore.city_mercenary_ledger USING btree (state_id, year, turn, kind);
 
 
 --
@@ -21192,6 +24641,13 @@ CREATE TRIGGER zzzzzzzzzz_astroism_after_turn AFTER UPDATE ON fauxlore.game_cale
 
 
 --
+-- Name: game_calendar zzzzzzzzzz_city_mercenaries_before_turn; Type: TRIGGER; Schema: fauxlore; Owner: -
+--
+
+CREATE TRIGGER zzzzzzzzzz_city_mercenaries_before_turn BEFORE UPDATE OF year, turn ON fauxlore.game_calendar FOR EACH ROW EXECUTE FUNCTION fauxlore.city_mercenary_finish_turn_before();
+
+
+--
 -- Name: game_calendar zzzzzzzzzzzz_state_turn_snapshots; Type: TRIGGER; Schema: fauxlore; Owner: -
 --
 
@@ -21476,6 +24932,78 @@ ALTER TABLE ONLY fauxlore.application_provinces
 
 ALTER TABLE ONLY fauxlore.army_unit_types
     ADD CONSTRAINT army_unit_types_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES fauxlore.accounts(id);
+
+
+--
+-- Name: character_traits character_traits_character_id_fkey; Type: FK CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.character_traits
+    ADD CONSTRAINT character_traits_character_id_fkey FOREIGN KEY (character_id) REFERENCES fauxlore.state_characters(id) ON DELETE CASCADE;
+
+
+--
+-- Name: character_traits character_traits_trait_key_fkey; Type: FK CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.character_traits
+    ADD CONSTRAINT character_traits_trait_key_fkey FOREIGN KEY (trait_key) REFERENCES fauxlore.trait_definitions(key) ON DELETE CASCADE;
+
+
+--
+-- Name: city_mercenary_companies city_mercenary_companies_city_province_id_fkey; Type: FK CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.city_mercenary_companies
+    ADD CONSTRAINT city_mercenary_companies_city_province_id_fkey FOREIGN KEY (city_province_id) REFERENCES fauxlore.provinces(id) ON DELETE CASCADE;
+
+
+--
+-- Name: city_mercenary_companies city_mercenary_companies_formation_id_fkey; Type: FK CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.city_mercenary_companies
+    ADD CONSTRAINT city_mercenary_companies_formation_id_fkey FOREIGN KEY (formation_id) REFERENCES fauxlore.military_formations(id) ON DELETE SET NULL;
+
+
+--
+-- Name: city_mercenary_companies city_mercenary_companies_home_province_id_fkey; Type: FK CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.city_mercenary_companies
+    ADD CONSTRAINT city_mercenary_companies_home_province_id_fkey FOREIGN KEY (home_province_id) REFERENCES fauxlore.provinces(id);
+
+
+--
+-- Name: city_mercenary_companies city_mercenary_companies_state_id_fkey; Type: FK CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.city_mercenary_companies
+    ADD CONSTRAINT city_mercenary_companies_state_id_fkey FOREIGN KEY (state_id) REFERENCES fauxlore.state_profiles(state_id) ON DELETE CASCADE;
+
+
+--
+-- Name: city_mercenary_ledger city_mercenary_ledger_company_id_fkey; Type: FK CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.city_mercenary_ledger
+    ADD CONSTRAINT city_mercenary_ledger_company_id_fkey FOREIGN KEY (company_id) REFERENCES fauxlore.city_mercenary_companies(id) ON DELETE SET NULL;
+
+
+--
+-- Name: city_mercenary_ledger city_mercenary_ledger_state_id_fkey; Type: FK CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.city_mercenary_ledger
+    ADD CONSTRAINT city_mercenary_ledger_state_id_fkey FOREIGN KEY (state_id) REFERENCES fauxlore.state_profiles(state_id) ON DELETE CASCADE;
+
+
+--
+-- Name: city_mercenary_state_budget city_mercenary_state_budget_state_id_fkey; Type: FK CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.city_mercenary_state_budget
+    ADD CONSTRAINT city_mercenary_state_budget_state_id_fkey FOREIGN KEY (state_id) REFERENCES fauxlore.state_profiles(state_id) ON DELETE CASCADE;
 
 
 --
@@ -22143,6 +25671,22 @@ ALTER TABLE ONLY fauxlore.province_weather
 
 
 --
+-- Name: raid_events raid_events_formation_id_fkey; Type: FK CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.raid_events
+    ADD CONSTRAINT raid_events_formation_id_fkey FOREIGN KEY (formation_id) REFERENCES fauxlore.military_formations(id);
+
+
+--
+-- Name: raid_events raid_events_province_id_fkey; Type: FK CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.raid_events
+    ADD CONSTRAINT raid_events_province_id_fkey FOREIGN KEY (province_id) REFERENCES fauxlore.provinces(id);
+
+
+--
 -- Name: siege_actions siege_actions_siege_id_fkey; Type: FK CONSTRAINT; Schema: fauxlore; Owner: -
 --
 
@@ -22687,6 +26231,22 @@ ALTER TABLE ONLY fauxlore.wall_reactions
 
 
 --
+-- Name: wall_verdict_drafts wall_verdict_drafts_account_id_fkey; Type: FK CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.wall_verdict_drafts
+    ADD CONSTRAINT wall_verdict_drafts_account_id_fkey FOREIGN KEY (account_id) REFERENCES fauxlore.accounts(id) ON DELETE CASCADE;
+
+
+--
+-- Name: wall_verdict_drafts wall_verdict_drafts_post_id_fkey; Type: FK CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.wall_verdict_drafts
+    ADD CONSTRAINT wall_verdict_drafts_post_id_fkey FOREIGN KEY (post_id) REFERENCES fauxlore.wall_posts(id) ON DELETE CASCADE;
+
+
+--
 -- Name: wall_verdicts wall_verdicts_admin_account_id_fkey; Type: FK CONSTRAINT; Schema: fauxlore; Owner: -
 --
 
@@ -22861,6 +26421,24 @@ ALTER TABLE fauxlore.archived_markers ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE fauxlore.army_unit_types ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: city_mercenary_companies; Type: ROW SECURITY; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE fauxlore.city_mercenary_companies ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: city_mercenary_ledger; Type: ROW SECURITY; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE fauxlore.city_mercenary_ledger ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: city_mercenary_state_budget; Type: ROW SECURITY; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE fauxlore.city_mercenary_state_budget ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: colonization_attempts; Type: ROW SECURITY; Schema: fauxlore; Owner: -
@@ -23445,6 +27023,12 @@ ALTER TABLE fauxlore.wall_reactions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE fauxlore.wall_settings ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: wall_verdict_drafts; Type: ROW SECURITY; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE fauxlore.wall_verdict_drafts ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: wall_verdicts; Type: ROW SECURITY; Schema: fauxlore; Owner: -
 --
 
@@ -23841,6 +27425,202 @@ REVOKE ALL ON FUNCTION fauxlore.child_race_for_parents(race_a text, race_b text)
 
 
 --
+-- Name: FUNCTION city_mercenary_api(action text, target_state integer, payload jsonb); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.city_mercenary_api(action text, target_state integer, payload jsonb) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION city_mercenary_band_size(target_city integer); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.city_mercenary_band_size(target_city integer) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION city_mercenary_candidate_composition(target_city integer, target_domain text); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.city_mercenary_candidate_composition(target_city integer, target_domain text) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION city_mercenary_capacity_from_parts(tax_buckets jsonb, trade_summary jsonb, military jsonb); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.city_mercenary_capacity_from_parts(tax_buckets jsonb, trade_summary jsonb, military jsonb) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION city_mercenary_city_eligible(target_province integer, target_state integer); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.city_mercenary_city_eligible(target_province integer, target_state integer) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION city_mercenary_company_cost(company_key bigint); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.city_mercenary_company_cost(company_key bigint) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION city_mercenary_company_price(company_key bigint); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.city_mercenary_company_price(company_key bigint) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION city_mercenary_composition_cost(target_state integer, composition_value jsonb); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.city_mercenary_composition_cost(target_state integer, composition_value jsonb) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION city_mercenary_composition_headcount(composition_value jsonb); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.city_mercenary_composition_headcount(composition_value jsonb) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION city_mercenary_composition_price(target_state integer, composition_value jsonb); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.city_mercenary_composition_price(target_state integer, composition_value jsonb) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION city_mercenary_disband(company_key bigint, reason_value text, year_value integer, turn_value integer); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.city_mercenary_disband(company_key bigint, reason_value text, year_value integer, turn_value integer) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION city_mercenary_enforce_recruit_limit(target_state integer, year_value integer, turn_value integer); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.city_mercenary_enforce_recruit_limit(target_state integer, year_value integer, turn_value integer) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION city_mercenary_ensure_state_budget(target_state integer, year_value integer, turn_value integer); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.city_mercenary_ensure_state_budget(target_state integer, year_value integer, turn_value integer) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION city_mercenary_finish_turn_before(); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.city_mercenary_finish_turn_before() FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION city_mercenary_generate_for_state(target_state integer, year_value integer, turn_value integer); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.city_mercenary_generate_for_state(target_state integer, year_value integer, turn_value integer) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION city_mercenary_is_city(target_province integer); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.city_mercenary_is_city(target_province integer) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION city_mercenary_is_occupied(target_province integer); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.city_mercenary_is_occupied(target_province integer) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION city_mercenary_loyalty(target_state integer); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.city_mercenary_loyalty(target_state integer) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION city_mercenary_loyalty_multiplier(loyalty_points numeric); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.city_mercenary_loyalty_multiplier(loyalty_points numeric) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION city_mercenary_owner(target_province integer); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.city_mercenary_owner(target_province integer) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION city_mercenary_port(target_city integer, target_state integer); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.city_mercenary_port(target_city integer, target_state integer) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION city_mercenary_reconcile_all(); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.city_mercenary_reconcile_all() FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION city_mercenary_refresh_state_budget(target_state integer); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.city_mercenary_refresh_state_budget(target_state integer) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION city_mercenary_settle_state(target_state integer, year_value integer, turn_value integer); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.city_mercenary_settle_state(target_state integer, year_value integer, turn_value integer) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION city_mercenary_snapshot(target_state integer); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.city_mercenary_snapshot(target_state integer) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION city_mercenary_state_summary(target_state integer); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.city_mercenary_state_summary(target_state integer) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION city_mercenary_unit_hire_factor(target_state integer, target_unit bigint); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.city_mercenary_unit_hire_factor(target_state integer, target_unit bigint) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION city_mercenary_unit_weights(target_race text, target_religion text, domain_key text); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.city_mercenary_unit_weights(target_race text, target_religion text, domain_key text) FROM PUBLIC;
+
+
+--
 -- Name: FUNCTION clear_deleted_state_occupation(); Type: ACL; Schema: fauxlore; Owner: -
 --
 
@@ -23997,46 +27777,6 @@ REVOKE ALL ON FUNCTION fauxlore.edit_province(province_id integer, changes jsonb
 --
 
 REVOKE ALL ON FUNCTION fauxlore.effective_estate_loyalties(target_state integer) FROM PUBLIC;
-
-
---
--- Name: FUNCTION state_development_load(target_state integer); Type: ACL; Schema: fauxlore; Owner: -
---
-
-REVOKE ALL ON FUNCTION fauxlore.state_development_load(target_state integer) FROM PUBLIC;
-
-
-
---
--- Name: FUNCTION state_development_limit(target_state integer, base_mode boolean); Type: ACL; Schema: fauxlore; Owner: -
---
-
-REVOKE ALL ON FUNCTION fauxlore.state_development_limit(target_state integer, base_mode boolean) FROM PUBLIC;
-
-
-
---
--- Name: FUNCTION state_development_overload_ratio(target_state integer, base_mode boolean); Type: ACL; Schema: fauxlore; Owner: -
---
-
-REVOKE ALL ON FUNCTION fauxlore.state_development_overload_ratio(target_state integer, base_mode boolean) FROM PUBLIC;
-
-
-
---
--- Name: FUNCTION province_current_control(province_key integer, target_state integer, base_mode boolean); Type: ACL; Schema: fauxlore; Owner: -
---
-
-REVOKE ALL ON FUNCTION fauxlore.province_current_control(province_key integer, target_state integer, base_mode boolean) FROM PUBLIC;
-
-
-
---
--- Name: FUNCTION province_control_cap(province_key integer, target_state integer, base_mode boolean); Type: ACL; Schema: fauxlore; Owner: -
---
-
-REVOKE ALL ON FUNCTION fauxlore.province_control_cap(province_key integer, target_state integer, base_mode boolean) FROM PUBLIC;
-
 
 
 --
@@ -24395,6 +28135,7 @@ REVOKE ALL ON FUNCTION fauxlore.military_open_sea(sea_province integer) FROM PUB
 
 REVOKE ALL ON FUNCTION fauxlore.military_order_api(action text, formation_key bigint, payload jsonb) FROM PUBLIC;
 
+
 --
 -- Name: FUNCTION military_order_auto_approvable(target_state integer, route_ids integer[]); Type: ACL; Schema: fauxlore; Owner: -
 --
@@ -24581,6 +28322,13 @@ REVOKE ALL ON FUNCTION fauxlore.permanent_prestige_contract_cost(target_state in
 
 
 --
+-- Name: FUNCTION plural_provinces(n integer); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.plural_provinces(n integer) FROM PUBLIC;
+
+
+--
 -- Name: FUNCTION port_upkeep(target_state integer); Type: ACL; Schema: fauxlore; Owner: -
 --
 
@@ -24623,6 +28371,20 @@ REVOKE ALL ON FUNCTION fauxlore.profile(a fauxlore.accounts) FROM PUBLIC;
 
 
 --
+-- Name: FUNCTION province_control_cap(province_key integer, target_state integer, base_mode boolean); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.province_control_cap(province_key integer, target_state integer, base_mode boolean) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION province_current_control(province_key integer, target_state integer, base_mode boolean); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.province_current_control(province_key integer, target_state integer, base_mode boolean) FROM PUBLIC;
+
+
+--
 -- Name: FUNCTION province_estate_gross_tax(target_province integer, target_state integer, share numeric, cfg jsonb); Type: ACL; Schema: fauxlore; Owner: -
 --
 
@@ -24634,6 +28396,20 @@ REVOKE ALL ON FUNCTION fauxlore.province_estate_gross_tax(target_province intege
 --
 
 REVOKE ALL ON FUNCTION fauxlore.province_payload(p fauxlore.provinces) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION province_population_growth_rows(target_state integer); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.province_population_growth_rows(target_state integer) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION province_recruitment_rows(target_state integer); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.province_recruitment_rows(target_state integer) FROM PUBLIC;
 
 
 --
@@ -24651,6 +28427,13 @@ REVOKE ALL ON FUNCTION fauxlore.province_slot_output_base(province_key integer) 
 
 
 --
+-- Name: FUNCTION province_state_share(province_key integer, target_state integer); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.province_state_share(province_key integer, target_state integer) FROM PUBLIC;
+
+
+--
 -- Name: FUNCTION province_tax_efficiency(province_type text); Type: ACL; Schema: fauxlore; Owner: -
 --
 
@@ -24662,6 +28445,13 @@ REVOKE ALL ON FUNCTION fauxlore.province_tax_efficiency(province_type text) FROM
 --
 
 REVOKE ALL ON FUNCTION fauxlore.province_tax_efficiency_base() FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION province_tax_lines(target_province integer, target_state integer); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.province_tax_lines(target_province integer, target_state integer) FROM PUBLIC;
 
 
 --
@@ -24706,6 +28496,13 @@ GRANT ALL ON FUNCTION fauxlore.registration_api(path text, method text, body jso
 
 REVOKE ALL ON FUNCTION fauxlore.registration_api_with_surname(path text, method text, body jsonb, request_id uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION fauxlore.registration_api_with_surname(path text, method text, body jsonb, request_id uuid) TO authenticated;
+
+
+--
+-- Name: FUNCTION registration_settings(); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.registration_settings() FROM PUBLIC;
 
 
 --
@@ -24982,6 +28779,27 @@ REVOKE ALL ON FUNCTION fauxlore.state_development_growth_rows(target_state integ
 
 
 --
+-- Name: FUNCTION state_development_limit(target_state integer, base_mode boolean); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.state_development_limit(target_state integer, base_mode boolean) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION state_development_load(target_state integer); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.state_development_load(target_state integer) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION state_development_overload_ratio(target_state integer, base_mode boolean); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.state_development_overload_ratio(target_state integer, base_mode boolean) FROM PUBLIC;
+
+
+--
 -- Name: FUNCTION state_emblem_api(path text, method text, body jsonb, request_id uuid); Type: ACL; Schema: fauxlore; Owner: -
 --
 
@@ -25002,6 +28820,21 @@ GRANT ALL ON FUNCTION fauxlore.state_estate_loans_api(path text, method text, bo
 --
 
 REVOKE ALL ON FUNCTION fauxlore.state_estate_tax_rates_json(target_state integer) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION state_finance_forecast(target_state integer); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.state_finance_forecast(target_state integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION fauxlore.state_finance_forecast(target_state integer) TO fauxlore_rpc;
+
+
+--
+-- Name: FUNCTION state_finance_forecast_prepared(target_state integer, tax_buckets_in jsonb, trade_summary_in jsonb, military_in jsonb, permanent_modifiers_in jsonb); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.state_finance_forecast_prepared(target_state integer, tax_buckets_in jsonb, trade_summary_in jsonb, military_in jsonb, permanent_modifiers_in jsonb) FROM PUBLIC;
 
 
 --
@@ -25062,7 +28895,7 @@ REVOKE ALL ON FUNCTION fauxlore.state_permanent_modifier_total_base(target_state
 
 
 --
--- Name: FUNCTION state_permanent_modifier_total_ctx_source(integer, text[], integer, text, numeric, numeric, integer, text); Type: ACL; Schema: fauxlore; Owner: -
+-- Name: FUNCTION state_permanent_modifier_total_ctx_source(target_state integer, modifier_keys text[], target_province integer, target_resource text, nobles_loyalty numeric, key_loyalty_min numeric, key_loyalty_count integer, source_kind_filter text); Type: ACL; Schema: fauxlore; Owner: -
 --
 
 REVOKE ALL ON FUNCTION fauxlore.state_permanent_modifier_total_ctx_source(target_state integer, modifier_keys text[], target_province integer, target_resource text, nobles_loyalty numeric, key_loyalty_min numeric, key_loyalty_count integer, source_kind_filter text) FROM PUBLIC;
@@ -25090,10 +28923,32 @@ REVOKE ALL ON FUNCTION fauxlore.state_permanent_modifiers_for_display(target_sta
 
 
 --
+-- Name: FUNCTION state_politics_projection(target_state integer); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.state_politics_projection(target_state integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION fauxlore.state_politics_projection(target_state integer) TO fauxlore_rpc;
+
+
+--
 -- Name: FUNCTION state_population_growth(target_state integer); Type: ACL; Schema: fauxlore; Owner: -
 --
 
 REVOKE ALL ON FUNCTION fauxlore.state_population_growth(target_state integer) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION state_population_growth_factors(target_state integer); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.state_population_growth_factors(target_state integer) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION state_province_economy_preview(target_state integer); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.state_province_economy_preview(target_state integer) FROM PUBLIC;
 
 
 --
@@ -25116,6 +28971,20 @@ REVOKE ALL ON FUNCTION fauxlore.state_recruitment(target_state integer) FROM PUB
 --
 
 REVOKE ALL ON FUNCTION fauxlore.state_resource_balances(target_state integer) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION state_resource_consumption(target_state integer, use_base boolean); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.state_resource_consumption(target_state integer, use_base boolean) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION state_resource_forecast(target_state integer); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.state_resource_forecast(target_state integer) FROM PUBLIC;
 
 
 --
@@ -25190,6 +29059,20 @@ GRANT ALL ON FUNCTION fauxlore.state_trade_duty_api(path text, method text, body
 --
 
 REVOKE ALL ON FUNCTION fauxlore.state_trade_flows(target_state integer) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION state_trade_forecast(target_state integer); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.state_trade_forecast(target_state integer) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION state_trade_forecast_summary(target_state integer); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.state_trade_forecast_summary(target_state integer) FROM PUBLIC;
 
 
 --
@@ -25282,6 +29165,13 @@ GRANT ALL ON FUNCTION fauxlore.trade_overview_api(path text, method text, body j
 
 
 --
+-- Name: FUNCTION trade_resource_elasticity(resource_name text); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.trade_resource_elasticity(resource_name text) FROM PUBLIC;
+
+
+--
 -- Name: FUNCTION trade_resource_surplus(state_value integer, resource_value text); Type: ACL; Schema: fauxlore; Owner: -
 --
 
@@ -25304,10 +29194,24 @@ GRANT ALL ON FUNCTION fauxlore.trade_route_transit_api(path text, method text, b
 
 
 --
+-- Name: FUNCTION trade_settlement_surplus(state_value integer, resource_value text); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.trade_settlement_surplus(state_value integer, resource_value text) FROM PUBLIC;
+
+
+--
 -- Name: FUNCTION trade_step_price(base_value numeric, elasticity numeric, demand numeric, supply numeric, previous_price numeric, min_multiplier numeric, max_multiplier numeric); Type: ACL; Schema: fauxlore; Owner: -
 --
 
 REVOKE ALL ON FUNCTION fauxlore.trade_step_price(base_value numeric, elasticity numeric, demand numeric, supply numeric, previous_price numeric, min_multiplier numeric, max_multiplier numeric) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION trade_zone_forecast(); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.trade_zone_forecast() FROM PUBLIC;
 
 
 --
@@ -25637,6 +29541,14 @@ REVOKE ALL ON FUNCTION public.military_battle_api(battle_key bigint, payload jso
 
 
 --
+-- Name: FUNCTION military_city_mercenaries_api(action text, target_state integer, payload jsonb); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.military_city_mercenaries_api(action text, target_state integer, payload jsonb) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.military_city_mercenaries_api(action text, target_state integer, payload jsonb) TO authenticated;
+
+
+--
 -- Name: FUNCTION military_map_api(); Type: ACL; Schema: public; Owner: -
 --
 
@@ -25744,6 +29656,22 @@ GRANT ALL ON FUNCTION public.state_development_growth_api(target_state integer) 
 
 
 --
+-- Name: FUNCTION state_finance_forecast_api(target_state integer); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.state_finance_forecast_api(target_state integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.state_finance_forecast_api(target_state integer) TO fauxlore_rpc;
+
+
+--
+-- Name: FUNCTION state_finance_forecast_prepared_api(target_state integer, tax_buckets jsonb, trade_summary jsonb, military jsonb, permanent_modifiers jsonb); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.state_finance_forecast_prepared_api(target_state integer, tax_buckets jsonb, trade_summary jsonb, military jsonb, permanent_modifiers jsonb) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.state_finance_forecast_prepared_api(target_state integer, tax_buckets jsonb, trade_summary jsonb, military jsonb, permanent_modifiers jsonb) TO fauxlore_rpc;
+
+
+--
 -- Name: FUNCTION state_journal_api(action text, target_state integer, note text); Type: ACL; Schema: public; Owner: -
 --
 
@@ -25752,11 +29680,35 @@ GRANT ALL ON FUNCTION public.state_journal_api(action text, target_state integer
 
 
 --
+-- Name: FUNCTION state_politics_projection_api(target_state integer); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.state_politics_projection_api(target_state integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.state_politics_projection_api(target_state integer) TO fauxlore_rpc;
+
+
+--
+-- Name: FUNCTION state_province_economy_api(target_state integer); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.state_province_economy_api(target_state integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.state_province_economy_api(target_state integer) TO fauxlore_rpc;
+
+
+--
 -- Name: FUNCTION state_rankings(); Type: ACL; Schema: public; Owner: -
 --
 
 REVOKE ALL ON FUNCTION public.state_rankings() FROM PUBLIC;
 GRANT ALL ON FUNCTION public.state_rankings() TO authenticated;
+
+
+--
+-- Name: FUNCTION state_trade_forecast_summary_api(target_state integer); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.state_trade_forecast_summary_api(target_state integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.state_trade_forecast_summary_api(target_state integer) TO fauxlore_rpc;
 
 
 --
@@ -25864,590 +29816,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict XKGvTzpsR91XlEW4MeLJiGmCd0gSdHvWcHBhGw5OlVnt3HwSdzwJhyqKbGu8PYs
+\unrestrict qnbyixx3N2NKhQtlfaKBbNgb0ZtgZRhbJmCFMwSBjzxlsOfRJJhglUSfzdHEwY1
 
--- ---------------------------------------------------------------------------
--- Трейты персонажей (2026.12.11)
-
-create table if not exists fauxlore.trait_definitions (
-  key text primary key,
-  name text not null,
-  description text not null default '',
-  category text not null check (category in ('genetic','personality')),
-  is_dangerous boolean not null default false,
-  is_harmful boolean not null default false,
-  generation_chance numeric not null default 0 check (generation_chance between 0 and 1),
-  inherit_chance_one numeric not null default 0 check (inherit_chance_one between 0 and 1),
-  inherit_chance_both numeric not null default 0 check (inherit_chance_both between 0 and 1),
-  effects jsonb not null default '[]'::jsonb,
-  incompatible text[] not null default '{}',
-  active boolean not null default true,
-  sort_order integer not null default 0,
-  updated_at timestamptz not null default now()
-);
-
-create table if not exists fauxlore.character_traits (
-  character_id bigint not null references fauxlore.state_characters(id) on delete cascade,
-  trait_key text not null references fauxlore.trait_definitions(key) on delete cascade,
-  source text not null default 'birth' check (source in ('birth','life','admin','migration')),
-  acquired_turn integer,
-  acquired_at timestamptz not null default now(),
-  primary key (character_id, trait_key)
-);
-
-CREATE FUNCTION fauxlore.character_death_chance(target_character_id bigint, target_age integer, race_name text)
- RETURNS numeric
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO ''
-AS $
-  select least(0.95, greatest(0,
-    (case
-      when race_name in ('Люди','Полуэльфы','Зверолюди') then
-        case when target_age<60 then 0 when target_age<=70 then .05 when target_age<=80 then .15
-             when target_age<=90 then .25 when target_age<=100 then .50 else .70 end
-      when race_name='Дварфы' then
-        case when target_age<80 then 0 when target_age<=90 then .05 when target_age<=100 then .15
-             when target_age<=110 then .25 when target_age<=120 then .50 else .70 end
-      when race_name='Эльфы' then
-        case when target_age<100 then 0 when target_age<=120 then .05 when target_age<=140 then .15
-             when target_age<=160 then .25 when target_age<=180 then .50 else .70 end
-      else 0 end)
-    + case when target_age>=16 then coalesce((
-        select sum((e->>'value')::numeric)
-        from fauxlore.character_traits ct
-        join fauxlore.trait_definitions td on td.key=ct.trait_key
-        cross join lateral jsonb_array_elements(td.effects) e
-        where ct.character_id=target_character_id and (e->>'key')='death_chance'
-      ),0) else 0 end
-  ))
-$;
-
-CREATE FUNCTION fauxlore.close_kin_penalty(first_id bigint, second_id bigint)
- RETURNS numeric
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO ''
-AS $
-  with recursive anc(side,id,depth) as (
-    select side,id,1 from (
-      select 'a' side,x.id from fauxlore.state_characters c
-        cross join lateral (select c.father_id as id union all select c.mother_id) x
-        where c.id=first_id and x.id is not null
-      union all
-      select 'b',x.id from fauxlore.state_characters c
-        cross join lateral (select c.father_id as id union all select c.mother_id) x
-        where c.id=second_id and x.id is not null
-    ) s
-    union
-    select a.side,x.id,a.depth+1
-    from anc a
-    cross join lateral (
-      select c.father_id as id from fauxlore.state_characters c where c.id=a.id and c.father_id is not null
-      union all
-      select c.mother_id from fauxlore.state_characters c where c.id=a.id and c.mother_id is not null
-    ) x
-    where a.depth<4
-  ), shared as (
-    select min(a.depth) depth,count(*) cnt
-    from anc a join anc b on b.id=a.id and b.side='b'
-    where a.side='a'
-  )
-  select case when coalesce((select cnt from shared),0)=0 then 0
-    else case when (select depth from shared)<=1 then 0.20
-              when (select depth from shared)<=3 then 0.10
-              else 0.05 end
-         + case when (select cnt from shared)>=2 then 0.05 else 0 end
-  end
-$;
-
-CREATE FUNCTION fauxlore.roll_genetic_traits(father_id bigint, mother_id bigint, child_gender text)
- RETURNS text[]
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $
-declare result_danger text[]:='{}'; result_other text[]:='{}'; r record;
-  chance numeric; has_f boolean; has_m boolean; kin numeric;
-  f_traits text[]:='{}'; m_traits text[]:='{}';
-  parent_hemophilia boolean:=false;
-begin
-  select coalesce(array_agg(trait_key),'{}') into f_traits from fauxlore.character_traits where character_id=father_id;
-  select coalesce(array_agg(trait_key),'{}') into m_traits from fauxlore.character_traits where character_id=mother_id;
-  kin:=fauxlore.close_kin_penalty(father_id,mother_id);
-  parent_hemophilia:=exists(select 1 from fauxlore.character_traits
-    where character_id in (father_id,mother_id) and trait_key in ('hemophilia','hemophilia_carrier'));
-
-  for r in select * from fauxlore.trait_definitions
-    where category='genetic' and active and key not in ('hemophilia','hemophilia_carrier')
-    order by is_dangerous desc,sort_order
-  loop
-    has_f:=r.key=any(f_traits); has_m:=r.key=any(m_traits);
-    chance:=r.generation_chance;
-    if has_f and has_m then chance:=greatest(chance,r.inherit_chance_both);
-    elsif has_f or has_m then chance:=greatest(chance,r.inherit_chance_one); end if;
-    if r.is_harmful then chance:=least(0.5,chance+kin); end if;
-    if random()<chance then
-      if r.is_dangerous then
-        if cardinality(result_danger)=0 then result_danger:=result_danger||r.key; end if;
-      elsif cardinality(result_danger)+cardinality(result_other)<2 then
-        result_other:=result_other||r.key;
-      end if;
-    end if;
-  end loop;
-
-  if not parent_hemophilia then
-    if child_gender='Мужской' and random()<0.005 then result_danger:=array_append(result_danger,'hemophilia');
-    elsif child_gender='Женский' and random()<0.002 then result_other:=array_append(result_other,'hemophilia_carrier');
-    end if;
-  else
-    if father_id is not null and 'hemophilia'=any(f_traits) and child_gender='Женский' then
-      result_other:=array_append(result_other,'hemophilia_carrier');
-    end if;
-    if mother_id is not null and 'hemophilia_carrier'=any(m_traits) then
-      if child_gender='Мужской' then
-        if cardinality(result_danger)=0 and random()<0.5 then result_danger:=array_append(result_danger,'hemophilia'); end if;
-      elsif random()<0.5 then
-        if cardinality(result_danger)+cardinality(result_other)<2 then result_other:=array_append(result_other,'hemophilia_carrier'); end if;
-      end if;
-    end if;
-  end if;
-
-  return (select coalesce(array_agg(distinct k),'{}') from unnest(result_danger||result_other) k);
-end $;
-
-CREATE FUNCTION fauxlore.roll_personality_trait(target_character_id bigint, age_value integer)
- RETURNS void
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $
-declare chosen text;
-begin
-  if age_value=0 or age_value%10<>0 then return; end if;
-  if (select count(*) from fauxlore.character_traits ct join fauxlore.trait_definitions td on td.key=ct.trait_key
-      where ct.character_id=target_character_id and td.category='personality')>=4 then return; end if;
-  if random()>=0.35 then return; end if;
-  select td.key into chosen
-  from fauxlore.trait_definitions td
-  where td.category='personality' and td.active
-    and not exists(select 1 from fauxlore.character_traits ct where ct.character_id=target_character_id and ct.trait_key=td.key)
-    and not exists(select 1 from fauxlore.character_traits ct where ct.character_id=target_character_id and ct.trait_key=any(td.incompatible))
-    and not exists(select 1 from fauxlore.character_traits ct join fauxlore.trait_definitions cur on cur.key=ct.trait_key
-      where ct.character_id=target_character_id and td.key=any(cur.incompatible))
-  order by random() limit 1;
-  if chosen is not null then
-    insert into fauxlore.character_traits(character_id,trait_key,source,acquired_turn)
-      values(target_character_id,chosen,'life',(select turn from fauxlore.game_calendar where singleton))
-      on conflict do nothing;
-  end if;
-end $;
-
-CREATE FUNCTION fauxlore.generate_character_traits(target_character_id bigint, current_age integer)
- RETURNS void
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $
-declare person record; traits text[]; m integer;
-begin
-  select id,father_id,mother_id,gender from fauxlore.state_characters where id=target_character_id into person;
-  if not found then return; end if;
-  if exists(select 1 from fauxlore.character_traits where character_id=target_character_id) then return; end if;
-  traits:=fauxlore.roll_genetic_traits(person.father_id,person.mother_id,person.gender);
-  if cardinality(traits)>0 then
-    insert into fauxlore.character_traits(character_id,trait_key,source)
-      select target_character_id,k,'migration' from unnest(traits) k on conflict do nothing;
-  end if;
-  for m in select generate_series(10,current_age,10) loop
-    perform fauxlore.roll_personality_trait(target_character_id,m);
-  end loop;
-end $;
-
-CREATE FUNCTION fauxlore.admin_traits_api(path text, method text, body jsonb, request_id uuid)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $
-declare a fauxlore.accounts; key_value text; character_value bigint; result jsonb;
-begin
-  a:=fauxlore.current_account();
-  if a.role<>'admin' then raise sqlstate '42501' using message='Нужна роль администратора'; end if;
-  if path='admin/traits' and method='GET' then
-    return coalesce((select jsonb_agg(to_jsonb(td) order by td.category,td.sort_order,td.name) from fauxlore.trait_definitions td),'[]'::jsonb);
-  end if;
-  if path='admin/traits' and method='POST' then
-    key_value:=btrim(coalesce(body->>'key',''));
-    if key_value !~ '^[a-z][a-z0-9_]{0,49}$' then raise sqlstate '22023' using message='Ключ трейта: латиница, цифры и подчёркивание'; end if;
-    if length(btrim(coalesce(body->>'name',''))) not between 1 and 100 then raise sqlstate '22023' using message='Укажите название трейта'; end if;
-    if body->>'category' not in ('genetic','personality') then raise sqlstate '22023' using message='Категория должна быть genetic или personality'; end if;
-    if jsonb_typeof(coalesce(body->'effects','[]'::jsonb)) is distinct from 'array' then raise sqlstate '22023' using message='Эффекты должны быть массивом'; end if;
-    if exists(select 1 from jsonb_array_elements(coalesce(body->'effects','[]'::jsonb)) e
-      where jsonb_typeof(e->'value') is distinct from 'number'
-        or coalesce(e->>'key','') not in (select distinct modifier_key from fauxlore.permanent_modifier_definitions)
-           and coalesce(e->>'key','') not in ('death_chance','birth_chance')) then
-      raise sqlstate '22023' using message='Неизвестный параметр эффекта или нечисловое значение'; end if;
-    insert into fauxlore.trait_definitions(key,name,description,category,is_dangerous,is_harmful,generation_chance,
-      inherit_chance_one,inherit_chance_both,effects,incompatible,active,sort_order,updated_at)
-    values(key_value,btrim(body->>'name'),coalesce(body->>'description',''),body->>'category',
-      coalesce((body->>'is_dangerous')::boolean,false),coalesce((body->>'is_harmful')::boolean,false),
-      coalesce((body->>'generation_chance')::numeric,0),coalesce((body->>'inherit_chance_one')::numeric,0),
-      coalesce((body->>'inherit_chance_both')::numeric,0),coalesce(body->'effects','[]'::jsonb),
-      coalesce((select array_agg(x) from jsonb_array_elements_text(coalesce(body->'incompatible','[]'::jsonb)) x),'{}'::text[]),
-      coalesce((body->>'active')::boolean,true),coalesce((body->>'sort_order')::integer,0),now())
-    on conflict (key) do update set name=excluded.name,description=excluded.description,category=excluded.category,
-      is_dangerous=excluded.is_dangerous,is_harmful=excluded.is_harmful,generation_chance=excluded.generation_chance,
-      inherit_chance_one=excluded.inherit_chance_one,inherit_chance_both=excluded.inherit_chance_both,
-      effects=excluded.effects,incompatible=excluded.incompatible,active=excluded.active,sort_order=excluded.sort_order,updated_at=now();
-    update fauxlore._settings set value_json=to_jsonb((value_json#>>'{}')::bigint+1) where key='data_revision';
-    return jsonb_build_object('saved',true,'key',key_value);
-  end if;
-  if path like 'admin/traits/%' and method='DELETE' then
-    key_value:=split_part(path,'/',3);
-    delete from fauxlore.trait_definitions where key=key_value;
-    if not found then raise sqlstate 'P0002' using message='Трейт не найден'; end if;
-    update fauxlore._settings set value_json=to_jsonb((value_json#>>'{}')::bigint+1) where key='data_revision';
-    return jsonb_build_object('deleted',true,'key',key_value);
-  end if;
-  if path ~ '^admin/characters/[0-9]+/traits$' and method='PATCH' then
-    character_value:=split_part(path,'/',3)::bigint;
-    if not exists(select 1 from fauxlore.state_characters where id=character_value) then raise sqlstate 'P0002' using message='Персонаж не найден'; end if;
-    if jsonb_typeof(body->'traits') is distinct from 'array' then raise sqlstate '22023' using message='Передайте список трейтов'; end if;
-    if exists(select 1 from jsonb_array_elements_text(body->'traits') k where not exists(select 1 from fauxlore.trait_definitions td where td.key=k)) then
-      raise sqlstate '22023' using message='Неизвестный трейт'; end if;
-    delete from fauxlore.character_traits where character_id=character_value;
-    insert into fauxlore.character_traits(character_id,trait_key,source,acquired_turn)
-      select character_value,k,'admin',(select turn from fauxlore.game_calendar where singleton)
-      from jsonb_array_elements_text(body->'traits') k;
-    update fauxlore._settings set value_json=to_jsonb((value_json#>>'{}')::bigint+1) where key='data_revision';
-    return jsonb_build_object('saved',true,'character_id',character_value);
-  end if;
-  raise sqlstate 'P0002' using message='Метод API трейтов не найден';
-end $;
-
--- ---------------------------------------------------------------------------
--- История изменений для игроков (2026.12.11)
-
-create table if not exists fauxlore.changelog_entries (
-  id bigint generated always as identity primary key,
-  published_at date not null default current_date,
-  version text not null default '',
-  title text not null,
-  body text not null default '',
-  category text not null default 'mechanics' check (category in ('mechanics','rules','balance','fix','content')),
-  is_published boolean not null default true
-);
-
-CREATE FUNCTION fauxlore.changelog_api(path text, method text, body jsonb, request_id uuid) returns jsonb
- LANGUAGE plpgsql SECURITY DEFINER SET search_path TO ''
-as $$
-declare a fauxlore.accounts; entry_id bigint;
-begin
-  if path='changelog' and method='GET' then
-    return coalesce((select jsonb_agg(jsonb_build_object('id',e.id,'published',to_char(e.published_at,'DD.MM.YYYY'),'title',e.title,'body',e.body,'category',e.category) order by e.published_at desc,e.id desc)
-      from (select * from fauxlore.changelog_entries where is_published order by published_at desc,id desc limit 50) e),'[]'::jsonb);
-  end if;
-  a:=fauxlore.current_account();
-  if a.role<>'admin' then raise sqlstate '42501' using message='Нужна роль администратора'; end if;
-  if path='admin/changelog' and method='POST' then
-    if length(btrim(coalesce(body->>'title',''))) not between 1 and 200 then raise sqlstate '22023' using message='Укажите заголовок записи'; end if;
-    if body->>'category' not in ('mechanics','rules','balance','fix','content') then raise sqlstate '22023' using message='Неверная категория'; end if;
-    entry_id:=nullif(body->>'id','')::bigint;
-    if entry_id is null then
-      insert into fauxlore.changelog_entries(published_at,version,title,body,category,is_published)
-      values(coalesce((body->>'published_at')::date,current_date),coalesce(body->>'version',''),btrim(body->>'title'),coalesce(body->>'body',''),body->>'category',coalesce((body->>'is_published')::boolean,true));
-    else
-      update fauxlore.changelog_entries set published_at=coalesce((body->>'published_at')::date,published_at),
-        version=coalesce(body->>'version',version),title=btrim(body->>'title'),body=coalesce(body->>'body',body),
-        category=body->>'category',is_published=coalesce((body->>'is_published')::boolean,is_published) where id=entry_id;
-    end if;
-    return jsonb_build_object('saved',true);
-  end if;
-  if path like 'admin/changelog/%' and method='DELETE' then
-    entry_id:=split_part(path,'/',3)::bigint;
-    delete from fauxlore.changelog_entries where id=entry_id;
-    if not found then raise sqlstate 'P0002' using message='Запись не найдена'; end if;
-    return jsonb_build_object('deleted',true);
-  end if;
-  raise sqlstate 'P0002' using message='Метод API истории не найден';
-end $$;
-
--- ---------------------------------------------------------------------------
--- Набеги (2026.12.12)
-
-alter table fauxlore.military_formations add column if not exists raid_success_turn integer;
-alter table fauxlore.military_formations add column if not exists raid_success_count smallint not null default 0;
-alter table fauxlore.military_formations add column if not exists raid_blocked_turn integer;
-
-create table if not exists fauxlore.raid_events (
-  id bigint generated always as identity primary key,
-  province_id integer not null references fauxlore.provinces(id),
-  attacker_state_id integer,
-  formation_id bigint not null references fauxlore.military_formations(id),
-  defender_state_id integer,
-  year integer not null,
-  turn integer not null,
-  chance numeric(5,2) not null,
-  roll integer not null,
-  success boolean not null,
-  development_lost integer not null default 0,
-  loot numeric(14,2) not null default 0,
-  army_losses jsonb not null default '[]'::jsonb,
-  garrison_losses jsonb not null default '[]'::jsonb,
-  factors jsonb not null default '[]'::jsonb,
-  created_by bigint,
-  created_at timestamptz not null default now()
-);
-
-insert into fauxlore.permanent_modifier_definitions(source_kind,source_key,modifier_key,effect,value,unit,scope,condition_text)
-values
-  ('constructor','raid','raid_success_pp','Шанс успешного набега',0,'%','Государство',''),
-  ('constructor','raid_defense','raid_defense_pp','Шанс защиты при набеге',0,'%','Государство','')
-on conflict do nothing;
-
-create or replace function fauxlore.raid_unit_weight(category text) returns numeric
- language sql immutable
-as $$ select case category when 'Пехота' then 1.0 when 'Кавалерия' then 1.4 when 'Стрелки' then 1.1 when 'Артиллерия' then 1.8 when 'Осада' then 1.2 when 'Логистика' then 0.4 else 0 end $$;
-
-create or replace function fauxlore.raid_controller(target_province integer) returns integer
- language sql stable security definer set search_path to ''
-as $$
-  select coalesce(
-    (select c.id from fauxlore.map_categories c
-      join fauxlore.provinces p on p.id=target_province
-      where c.layer='states' and p.occupation is not null and lower(c.name)=lower(p.occupation) limit 1),
-    (select v.category_id from fauxlore.province_values v where v.province_id=target_province and v.layer='states'))
-$$;
-
-create or replace function fauxlore.raid_preview(target_province integer, target_formation bigint)
- returns jsonb
- language plpgsql stable security definer set search_path to ''
-as $
-declare f fauxlore.military_formations; p fauxlore.provinces; controller integer; attacker integer;
-  attacker_power numeric:=0; garrison_power numeric:=0; field_power numeric:=0; defender_power numeric;
-  ratio numeric; terrain_value numeric:=0; relief_value numeric:=0; fort_value numeric:=0; owner_value numeric:=0;
-  attack_mod numeric:=0; defense_mod numeric:=0; chance numeric; ratio_factor numeric;
-  factors jsonb:='[]'::jsonb; calendar_turn integer;
-  garrison_list jsonb:='[]'::jsonb; field_list jsonb:='[]'::jsonb; army_list jsonb:='[]'::jsonb;
-  blocked boolean:=false; reason text:=''; remaining integer;
-begin
-  select * into f from fauxlore.military_formations where id=target_formation;
-  if not found or not f.active or f.domain<>'land' or f.transported_by is not null then
-    raise sqlstate '22023' using message='Армия не может совершить набег';
-  end if;
-  select * into p from fauxlore.provinces where id=target_province;
-  if not found or p.kind<>'land' then raise sqlstate '22023' using message='Набег возможен только на сухопутную провинцию'; end if;
-  if f.province_id<>target_province then raise sqlstate '22023' using message='Армия должна находиться в провинции'; end if;
-  if exists(select 1 from fauxlore.military_battles b where b.status='pending'
-      and b.participants @> jsonb_build_array(jsonb_build_object('formation_id',target_formation))) then
-    raise sqlstate '55000' using message='Армия ожидает решения судьи по сражению';
-  end if;
-  select turn into calendar_turn from fauxlore.game_calendar where singleton;
-  attacker:=f.state_id;
-  controller:=fauxlore.raid_controller(target_province);
-
-  select coalesce(sum(fu.quantity*fauxlore.raid_unit_weight(u.category)),0),
-         coalesce(jsonb_agg(jsonb_build_object('name',u.name,'category',u.category,'quantity',fu.quantity) order by u.name),'[]'::jsonb)
-    into attacker_power,army_list
-    from fauxlore.military_formation_units fu join fauxlore.military_unit_catalog u on u.id=fu.unit_id
-    where fu.formation_id=target_formation;
-
-  select coalesce(sum(gu.quantity*fauxlore.raid_unit_weight(u.category)),0),
-         coalesce(jsonb_agg(jsonb_build_object('name',u.name,'category',u.category,'quantity',gu.quantity) order by u.name),'[]'::jsonb)
-    into garrison_power,garrison_list
-    from fauxlore.garrison_units gu join fauxlore.military_unit_catalog u on u.id=gu.unit_id
-    where gu.province_id=target_province;
-
-  select coalesce(sum(fu.quantity*fauxlore.raid_unit_weight(u.category)),0),
-         coalesce(jsonb_agg(distinct jsonb_build_object('id',df.id,'name',df.name,'soldiers',df.soldiers) ),'[]'::jsonb)
-    into field_power,field_list
-    from (
-      select df.id,df.name,coalesce(sum(fu.quantity),0) soldiers
-      from fauxlore.military_formations df
-      left join fauxlore.military_formation_units fu on fu.formation_id=df.id
-      where df.province_id=target_province and df.state_id=controller and df.active and df.domain='land'
-        and df.transported_by is null and df.id<>target_formation
-      group by df.id,df.name
-    ) df
-    left join fauxlore.military_formation_units fu on fu.formation_id=df.id
-    left join fauxlore.military_unit_catalog u on u.id=fu.unit_id;
-  defender_power:=garrison_power+field_power;
-
-  terrain_value:=case p.landform when 'forest' then -10 when 'marsh' then -20 when 'ephemeral_wastes' then -5 else 0 end;
-  relief_value:=case p.relief when 'hills' then -5 when 'mountains' then -15 when 'high_mountains' then -25 else 0 end;
-  select coalesce(max(least(25,(fort_level+wall_level)*5)),0) into fort_value
-    from fauxlore.garrison_sites where province_id=target_province;
-  fort_value:=-fort_value;
-  owner_value:=case when attacker is not null and controller=attacker then 20 when controller is null then 0 else -10 end;
-  if attacker is not null then
-    attack_mod:=100*fauxlore.state_permanent_modifier_total(attacker,array['raid_success_pp'],target_province,null);
-  end if;
-  if controller is not null then
-    defense_mod:=100*fauxlore.state_permanent_modifier_total(controller,array['raid_defense_pp'],target_province,null);
-  end if;
-  if defender_power<=0 then ratio_factor:=30;
-  elsif attacker_power<=0 then ratio_factor:=-30;
-  else ratio_factor:=greatest(-30,least(30,30*ln(attacker_power/defender_power)/ln(2)));
-  end if;
-  chance:=greatest(0,least(100,100+terrain_value+relief_value+fort_value+owner_value+attack_mod-defense_mod+ratio_factor));
-  if f.raid_blocked_turn is not null and f.raid_blocked_turn>=calendar_turn then
-    blocked:=true; reason:='Армия уже провалила набег в этом ходу'; remaining:=0;
-  elsif f.raid_success_turn=calendar_turn and f.raid_success_count>=3 then
-    blocked:=true; reason:='Исчерпан лимит трёх успешных набегов за ход'; remaining:=0;
-  else
-    remaining:=3-case when f.raid_success_turn=calendar_turn then coalesce(f.raid_success_count,0) else 0 end;
-  end if;
-
-  factors:=jsonb_build_array(
-    jsonb_build_object('label','Местность','value',terrain_value),
-    jsonb_build_object('label','Рельеф','value',relief_value),
-    jsonb_build_object('label','Укрепления','value',fort_value),
-    jsonb_build_object('label','Владелец провинции','value',owner_value),
-    jsonb_build_object('label','Соотношение сил','value',round(ratio_factor,1)),
-    jsonb_build_object('label','Модификаторы набега','value',round(attack_mod,1)),
-    jsonb_build_object('label','Модификаторы защиты','value',round(-defense_mod,1))
-  );
-
-  return jsonb_build_object(
-    'province_id',target_province,'province_name',p.name,'formation_id',f.id,'formation_name',f.name,
-    'attacker_state_id',attacker,
-    'attacker_state',(select name from fauxlore.map_categories where layer='states' and id=attacker),
-    'defender_state_id',controller,
-    'defender_state',(select name from fauxlore.map_categories where layer='states' and id=controller),
-    'army',army_list,'garrison',garrison_list,'defender_formations',field_list,
-    'attacker_power',round(attacker_power,1),'garrison_power',round(garrison_power,1),'field_power',round(field_power,1),
-    'defender_power',round(defender_power,1),'chance',round(chance,1),'factors',factors,
-    'blocked',blocked,'blocked_reason',reason,'remaining_raids',remaining,
-    'own_province',attacker is not null and controller=attacker,
-    'fort_level',(select coalesce(max(fort_level+wall_level),0) from fauxlore.garrison_sites where province_id=target_province));
-end $;
-
-create or replace function fauxlore.raid_execute(target_province integer, target_formation bigint, request_id uuid)
- returns jsonb
- language plpgsql security definer set search_path to ''
-as $
-declare preview jsonb; f fauxlore.military_formations; p fauxlore.provinces; controller integer; attacker integer;
-  calendar_turn integer; chance numeric; roll integer; success boolean; pct integer; lost integer; loot numeric;
-  army_losses jsonb:='[]'::jsonb; garrison_losses jsonb:='[]'::jsonb; result jsonb;
-  year_value integer; actor_id bigint;
-begin
-  if request_id is null then raise sqlstate '22023' using message='Нужен идентификатор команды'; end if;
-  perform pg_advisory_xact_lock(hashtextextended('raid:'||target_province::text,0));
-  select * into p from fauxlore.provinces where id=target_province for update;
-  select * into f from fauxlore.military_formations where id=target_formation for update;
-  preview:=fauxlore.raid_preview(target_province,target_formation);
-  if (preview->>'blocked')::boolean then raise sqlstate '22023' using message=preview->>'blocked_reason'; end if;
-  chance:=(preview->>'chance')::numeric;
-  if chance<=0 then raise sqlstate '22023' using message='Шанс набега равен нулю'; end if;
-  select year,turn into year_value,calendar_turn from fauxlore.game_calendar where singleton;
-  actor_id:=(fauxlore.current_account()).id;
-  attacker:=f.state_id; controller:=(preview->>'defender_state_id')::integer;
-  roll:=1+floor(random()*100)::integer;
-  success:=roll>(100-chance);
-
-  if success then
-    pct:=5+floor(random()*11)::integer;
-    lost:=greatest(0,least(20,least(greatest(0,p.development-10),round(p.development*pct/100.0)::integer)));
-    if lost>0 then
-      update fauxlore.provinces set development=development-lost where id=target_province;
-      loot:=lost*(1000+floor(random()*4001)::integer);
-      if attacker is not null and controller=attacker then loot:=floor(loot*0.5); end if;
-      if attacker is null then loot:=0; end if;
-      if loot>0 then
-        update fauxlore.state_treasuries set balance=balance+loot,updated_at=now()
-        where state_id=attacker and estate='Корона';
-        if not found then raise sqlstate '55000' using message='Нет казны для начисления лута'; end if;
-      end if;
-    else loot:=0; end if;
-    update fauxlore.military_formations set
-      raid_success_turn=calendar_turn,
-      raid_success_count=case when raid_success_turn=calendar_turn then raid_success_count+1 else 1 end,
-      raid_blocked_turn=null
-      where id=target_formation;
-    result:=jsonb_build_object('success',true,'roll',roll,'chance',chance,'development_lost',lost,'loot',loot);
-  else
-    army_losses:=fauxlore.raid_apply_formation_losses(target_formation,1+floor(random()*20)::integer);
-    garrison_losses:=fauxlore.raid_apply_garrison_losses(target_province,1+floor(random()*10)::integer);
-    update fauxlore.military_formations set raid_success_count=3,raid_blocked_turn=calendar_turn where id=target_formation;
-    result:=jsonb_build_object('success',false,'roll',roll,'chance',chance,'development_lost',0,'loot',0,
-      'army_losses',army_losses,'garrison_losses',garrison_losses);
-  end if;
-
-  insert into fauxlore.raid_events(province_id,attacker_state_id,formation_id,defender_state_id,year,turn,chance,roll,success,
-    development_lost,loot,army_losses,garrison_losses,factors,created_by)
-  values(target_province,attacker,target_formation,controller,year_value,calendar_turn,chance,roll,success,
-    coalesce((result->>'development_lost')::integer,0),coalesce((result->>'loot')::numeric,0),
-    coalesce(result->'army_losses','[]'::jsonb),coalesce(result->'garrison_losses','[]'::jsonb),
-    preview->'factors',actor_id);
-
-  insert into fauxlore.notifications(account_id,kind,title,message)
-  select distinct recipients.account_id,'raid',case when success then 'Набег удался' else 'Набег провалился' end,
-    case when success then 'Набег на провинцию '||p.name||' удался: потеряно '||coalesce((result->>'development_lost'),'0')||' развития.'
-      else 'Набег на провинцию '||p.name||' провалился.' end
-  from (select distinct ast.account_id from fauxlore.account_states ast
-        where ast.layer='states' and ast.state_id in (attacker,controller)
-        union select ac.id from fauxlore.accounts ac where ac.role='admin') recipients
-  where recipients.account_id is not null;
-
-  update fauxlore._settings set value_json=to_jsonb((value_json#>>'{}')::bigint+1) where key='data_revision';
-  return result;
-end $;
-
-create or replace function fauxlore.raid_apply_formation_losses(target_formation bigint, loss_pct integer)
- returns jsonb language plpgsql security definer set search_path to ''
-as $
-declare row_record record; result jsonb:='[]'::jsonb; loss integer;
-begin
-  for row_record in select fu.unit_id,fu.quantity,u.name,u.category from fauxlore.military_formation_units fu
-    join fauxlore.military_unit_catalog u on u.id=fu.unit_id where fu.formation_id=target_formation loop
-    loss:=floor(row_record.quantity*loss_pct/100.0)::integer;
-    if loss>0 then
-      update fauxlore.military_formation_units set quantity=quantity-loss
-      where formation_id=target_formation and unit_id=row_record.unit_id;
-      result:=result||jsonb_build_array(jsonb_build_object('name',row_record.name,'lost',loss));
-    end if;
-  end loop;
-  delete from fauxlore.military_formation_units where formation_id=target_formation and quantity<=0;
-  return result;
-end $;
-
-create or replace function fauxlore.raid_apply_garrison_losses(target_province integer, loss_pct integer)
- returns jsonb language plpgsql security definer set search_path to ''
-as $
-declare row_record record; result jsonb:='[]'::jsonb; loss integer;
-begin
-  for row_record in select gu.unit_id,gu.quantity,u.name,u.category from fauxlore.garrison_units gu
-    join fauxlore.military_unit_catalog u on u.id=gu.unit_id where gu.province_id=target_province loop
-    loss:=floor(row_record.quantity*loss_pct/100.0)::integer;
-    if loss>0 then
-      update fauxlore.garrison_units set quantity=quantity-loss
-      where province_id=target_province and unit_id=row_record.unit_id;
-      result:=result||jsonb_build_array(jsonb_build_object('name',row_record.name,'lost',loss));
-    end if;
-  end loop;
-  delete from fauxlore.garrison_units where province_id=target_province and quantity<=0;
-  return result;
-end $;
-
-create or replace function fauxlore.raid_api(path text, method text, body jsonb, request_id uuid)
- returns jsonb language plpgsql security definer set search_path to ''
-as $
-declare actor fauxlore.accounts; formation_row fauxlore.military_formations; province_value integer; formation_value bigint;
-begin
-  actor:=fauxlore.current_account();
-  if path not in ('my/raids/preview','my/raids/execute','admin/raids/preview','admin/raids/execute') then
-    raise sqlstate 'P0002' using message='Метод API набегов не найден'; end if;
-  province_value:=nullif(body->>'province_id','')::integer;
-  formation_value:=nullif(body->>'formation_id','')::bigint;
-  if province_value is null or formation_value is null then raise sqlstate '22023' using message='Укажите провинцию и армию'; end if;
-  select * into formation_row from fauxlore.military_formations where id=formation_value;
-  if not found then raise sqlstate 'P0002' using message='Армия не найдена'; end if;
-  if left(path,3)='my/' then
-    if actor.role<>'admin' and not exists(select 1 from fauxlore.account_states where account_id=actor.id and layer='states' and state_id=formation_row.state_id) then
-      raise sqlstate '42501' using message='Нет доступа к этой армии'; end if;
-  elsif actor.role<>'admin' then raise sqlstate '42501' using message='Нужна роль администратора'; end if;
-  if method<>'POST' then raise sqlstate '22023' using message='Некорректный запрос'; end if;
-  if path like '%/preview' then return fauxlore.raid_preview(province_value,formation_value); end if;
-  return fauxlore.raid_execute(province_value,formation_value,request_id);
-end $;

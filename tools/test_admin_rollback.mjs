@@ -1,3 +1,4 @@
+import {readUiSource, uiIncludes} from './ui-sources.mjs';
 // Откат строительства: серверная функция возврата, RPC, панель и сборка.
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
@@ -25,8 +26,8 @@ assert.ok(wrappers.includes('function public.admin_rollback_api'), 'Нет пу�
 const api = read('supabase-api.js');
 assert.ok(api.includes('export async function adminRollbackApi'), 'Нет обёртки adminRollbackApi');
 
-const ui = read('ui.js');
-assert.ok(ui.includes('renderAdminRollback') && ui.includes('data-master-rollback'), 'Панель отката не подключена к профилю');
+const ui = readUiSource();
+assert.ok(uiIncludes(ui, 'renderAdminRollback') && uiIncludes(ui, 'data-master-rollback'), 'Панель отката не подключена к профилю');
 
 const panel = read('admin-rollback-ui.js');
 assert.ok(panel.includes("'cancel_port_project'"), 'Панель не отменяет строительство порта');

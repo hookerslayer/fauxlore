@@ -21,7 +21,7 @@
 - Все клиентские импорты и `vps/production-index.html` переведены на тег `exhaustion-20261221b`; релиз `exhaustion-20261221b` (140 файлов, 57 JS, 91 модификатор) проверен `validate_release.mjs`, выложен в `/opt/fauxlore/releases/exhaustion-20261221b`, nginx переключён после `nginx -t`; прежний конфиг сохранён как `/opt/fauxlore/nginx-configs/fauxlore-20261220T214500Z-pre-exhaustion-b.conf`.
 - Проверено: все 31 `tools/test_*.mjs` проходят; прямой авторизованный запрос к production PostgREST возвращает 200 для `history`, `formation_preview` (4 596 провинций, 196 816 байт) и `route_preview`; production отдаёт новый тег, а `vps-postgrest-client.js` содержит разрешение `military_exhaustion_api`. SQL и серверный мост менять не потребовалось.
 - Публичная запись `fauxlore.changelog_entries` версии `2026.12.21.2` добавлена.
-- Коммит: указывается после фиксации.
+- Коммит: `02f5736` (`fix: enable exhaustion forecast RPC in browser client`).
 
 ## 2026.12.21.1 — 2026-12-21
 

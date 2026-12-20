@@ -11,6 +11,18 @@
 - Запись добавляется до коммита; изменение без записи не считается завершённым.
 - История до создания журнала остаётся в Git; журнал ведётся начиная с версии `2026.11.29.1`.
 
+## 2026.12.20.3 — 2026-12-20
+
+### Потери населения в Мастерской
+
+- В «Мастерской» добавлена вкладка **«Потери»**: администратор выбирает любое государство, судья — только государство назначенного ему игрока. Вводится целое число жителей, после чего оно списывается из общего населения государства. Сервер распределяет потери по принадлежащим государству сухопутным провинциям пропорционально их населению методом наибольших остатков, поэтому сумма списаний точно равна введённой величине. Списать больше имеющегося населения или ноль нельзя.
+- Расчёт выполняется только в SQL: `fauxlore.state_population_loss_api` использует каноническое население `state_land_totals`, блокирует государство и его провинции в одном порядке, записывает списания в `instant_modifier_events` с источником «Потери» и увеличивает `data_revision`. Клиент показывает текущее население и итог, но не считает распределение. RPC добавлен в `ALLOWED_RPC` моста, production-клиент и `supabase-api.js`.
+- Общий ключ кэша импортов `supabase-api.js` обновлён до `population-losses-20261220` во всех клиентских модулях, поэтому новый экспорт не смешивается со старым закэшированным файлом. В снимок схемы дополнительно возвращена уже действовавшая функция `state_land_totals`, на которую опирается расчёт.
+- Миграция `20261220132000_population_losses.sql` применена к `fauxlore_production_candidate` после бэкапа `/var/backups/fauxlore/fauxlore_production_candidate-20261220T102712Z-pre-population-losses.dump`; `data_revision` увеличена с 3695 до 3696. В публичной истории добавлена запись **«Потери населения»** версии `2026.12.20.3`.
+- Файлы: `supabase/migrations/20261220132000_population_losses.sql`, `supabase/schema.sql`, `ui.js`, `supabase-api.js`, `vps/postgrest_bridge.py`, `vps-postgrest-client.js`, `vps/postgrest_preview.sql`, `vps/test_postgrest_permissions.sql`, `vps/production-index.html`, `viewer.js`, `wall.js`, `military-ui.js`, `garrison-ui.js`, `local-events.js`, `neutral-forces-ui.js`, `admin-rollback-ui.js`, `docs/fauxlore.md`, `docs/ui_new.md`, `docs/single_source_boundary.md`, `docs/deployment_checklist.md`, `PROJECT_MAP.md`, `ARCHITECTURE.md`, `tools/test_population_losses.sql`, `tools/test_population_losses.mjs`, `changes-updates.md`.
+- Тесты: все `tools/test_*.mjs` прошли, включая новый `test_population_losses.mjs`; на копии-транзакции до применения и на live после миграции прошли `test_population_losses.sql`, `test_runtime_contract.sql`, `test_single_source.sql`, `test_state_scope_and_modifier_cache.sql`. `test_population_losses.sql` проверяет доступ судьи, распределение 10 потерь по населению 100/200/300 как 2/3/5, историю, ревизию и отказ при нуле и превышении населения.
+- Выпущен релиз `population-losses-20261220` (105 файлов), `validate_release.mjs` — OK; код моста обновлён, `fauxlore-postgrest-bridge-production` перезапущен; nginx переключён после `nginx -t`; отдаваемые `index.html`, `viewer.js` и `ui.js` содержат новый тег и вкладку, `/api/health` — 200. Откат: релиз `trade-import-20261219` + `/opt/fauxlore/nginx-configs/fauxlore-20261220T102845Z.conf`, код моста — `/var/backups/fauxlore/postgrest_bridge-20261220T102712Z.py`, бэкап БД — `...-20261220T102712Z-pre-population-losses.dump`.
+
 ## 2026.12.20.2 — 2026-12-20
 
 ### Правило масштаба государственных запросов

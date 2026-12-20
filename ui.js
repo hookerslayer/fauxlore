@@ -1,5 +1,5 @@
 import {modifierTypes,resourceModifiers,isResourceModifier,resourceModifierPayload,instantModifiers,isInstantModifier} from './modifier-catalog.js?v=registration-settings-20261210';
-import {playerContactsApi,supabaseApi,supabaseLogin,loadSupabaseInitialMap,hasAuthenticatedSession,militaryApi,militaryOrderApi,militarySplitApi,militiaApi,garrisonApi,colonizationApi,conquestApi,turnLimitsApi,turnReportApi,adminColonizationModifiersApi,adminResourcesApi,adminModifiersApi,instantModifierApi,judgeAssignmentsApi,judgeStateStatisticsApi,adminGlobalModifiersApi,stateProvinceProjectionApi as requestStateProjection,stateRankingsApi,provinceProjectionApi as requestProvinceProjection,governmentFormPreviewApi,stateJournalApi,stateDevelopmentGrowthApi,adminMercenariesApi,neutralForcesApi} from './supabase-api.js?v=wall-cat-costume-20261202';
+import {playerContactsApi,supabaseApi,supabaseLogin,loadSupabaseInitialMap,hasAuthenticatedSession,militaryApi,militaryOrderApi,militarySplitApi,militiaApi,garrisonApi,colonizationApi,conquestApi,turnLimitsApi,turnReportApi,adminColonizationModifiersApi,adminResourcesApi,adminModifiersApi,instantModifierApi,populationLossApi,judgeAssignmentsApi,judgeStateStatisticsApi,adminGlobalModifiersApi,stateProvinceProjectionApi as requestStateProjection,stateRankingsApi,provinceProjectionApi as requestProvinceProjection,governmentFormPreviewApi,stateJournalApi,stateDevelopmentGrowthApi,adminMercenariesApi,neutralForcesApi} from './supabase-api.js?v=population-losses-20261220';
 
 // В ретро-режиме шапка сжимается по высоте под содержимое, поэтому её реальная
 // высота сообщается раскладке через --app-header-height: от неё зависят
@@ -524,11 +524,13 @@ const MASTER_TABS_ADMIN=[
   ['events','События'],
   ['military','Военное'],
   ['economy','Экономика'],
+  ['losses','Потери'],
   ['traits','Трейты'],
   ['map','Карта'],
 ];
 const MASTER_TABS_JUDGE=[
   ['states','Мои государства'],
+  ['losses','Потери'],
   ['modifiers','Модификаторы'],
   ['events','События'],
 ];
@@ -600,6 +602,11 @@ function renderMasterTab(container,tab){
     container.innerHTML='<section class="application-panel" data-master-economy></section><section class="application-panel" data-master-development-limit></section>';
     void renderAdminResourceEditor(container.querySelector('[data-master-economy]'));
     void renderAdminDevelopmentLimit(container.querySelector('[data-master-development-limit]'));
+    return;
+  }
+  if(tab==='losses'){
+    container.innerHTML='<section class="application-panel" data-master-losses></section>';
+    void renderAdminPopulationLosses(container.querySelector('[data-master-losses]'));
     return;
   }
   if(tab==='traits'){container.innerHTML='<section class="application-panel" data-master-traits></section>';void renderAdminTraits(container.querySelector('[data-master-traits]'));return;}
@@ -751,6 +758,36 @@ async function renderAdminResourceEditor(panel){
       finally{submit.disabled=false;}
     });
   }catch(error){panel.innerHTML=`<h3>Ресурсы государств</h3><p class="form-message">${escape(error.message)}</p>`;}
+}
+async function renderAdminPopulationLosses(panel){
+  if(!panel)return;
+  try{
+    let states=await populationLossApi('snapshot');
+    if(!panel.isConnected)return;
+    if(!Array.isArray(states)||!states.length){panel.innerHTML='<h3>Потери</h3><p class="hint">Нет государств, доступных для изменения.</p>';return;}
+    panel.innerHTML=`<h3>Потери</h3><p class="hint">Списание населения государства. Потери распределяются по принадлежащим государству сухопутным провинциям пропорционально их населению.</p><form class="admin-population-loss-form"><div class="inline-actions"><label>Государство <select name="state_id" required>${states.map(s=>`<option value="${Number(s.id)}">${escape(s.name)}</option>`).join('')}</select></label><label>Размер потерь, чел. <input name="amount" type="number" min="1" step="1" required aria-label="Размер потерь"></label><button type="submit" class="primary">Применить</button></div><p class="hint">Текущее население: <strong data-current-population></strong></p><p class="form-message" role="status"></p></form>`;
+    const form=panel.querySelector('form'),select=form.elements.state_id,amount=form.elements.amount,current=panel.querySelector('[data-current-population]'),message=form.querySelector('[role="status"]'),submit=form.querySelector('[type="submit"]');
+    const getSelected=()=>states.find(s=>Number(s.id)===Number(select.value));
+    const updateCurrent=()=>{
+      const population=Number(getSelected()?.population||0);
+      current.textContent=population.toLocaleString('ru-RU');
+      amount.max=String(Math.max(0,population));
+      amount.disabled=population<=0;submit.disabled=population<=0;
+    };
+    select.addEventListener('change',updateCurrent);updateCurrent();
+    form.addEventListener('submit',async event=>{
+      event.preventDefault();submit.disabled=true;message.textContent='';
+      const loss=Number(amount.value);
+      try{
+        const updated=await populationLossApi('loss',Number(select.value),loss);
+        states=states.map(state=>Number(state.id)===Number(updated.id)?{...state,population:Number(updated.population_after)}:state);
+        amount.value='';updateCurrent();
+        message.textContent=`${updated.name}: потери ${Number(updated.loss).toLocaleString('ru-RU')} чел., население ${Number(updated.population_before).toLocaleString('ru-RU')} → ${Number(updated.population_after).toLocaleString('ru-RU')}. Затронуто провинций: ${Number(updated.provinces_affected).toLocaleString('ru-RU')}.`;
+        window.dispatchEvent(new Event('state:resources-changed'));window.dispatchEvent(new Event('map:refresh'));
+      }catch(error){message.textContent=error.message;}
+      finally{updateCurrent();}
+    });
+  }catch(error){panel.innerHTML=`<h3>Потери</h3><p class="form-message">${escape(error.message)}</p>`;}
 }
 // Базовый лимит развития государства: перенесён из «Государство → Обзор».
 // Итоговый лимит с модификаторами по-прежнему считает только сервер, клиент

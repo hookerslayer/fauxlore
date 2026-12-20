@@ -1,4 +1,4 @@
-import {localEventsApi} from './supabase-api.js?v=wall-cat-costume-20261202';
+import {localEventsApi} from './supabase-api.js?v=population-losses-20261220';
 
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const localKeys=new Set(['tax_efficiency','production','trade_influence','population_growth','recruit_growth','recruit_limit','development']);

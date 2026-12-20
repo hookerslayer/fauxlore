@@ -294,6 +294,19 @@ export async function adminResourcesApi(action, targetState = null, resource = n
   return data;
 }
 
+export async function populationLossApi(action, targetState = null, amount = 0) {
+  const db = await client();
+  const {data, error} = await db.rpc('state_population_loss_api', {
+    action, target_state: targetState, amount,
+  });
+  if (error) {
+    const failure = new Error(error.message || 'Не удалось применить потери населения');
+    failure.code = error.code;
+    throw failure;
+  }
+  return data;
+}
+
 export async function instantModifierApi(payload){
   const db=await client();const {data,error}=await db.rpc('instant_modifier_api',{payload});
   if(error)throw new Error(error.message||'Не удалось применить разовое изменение');return data;

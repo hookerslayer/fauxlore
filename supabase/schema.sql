@@ -10383,6 +10383,30 @@ $$;
 
 
 --
+-- Name: state_land_totals(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.state_land_totals(target_state integer) RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $function$
+  with owned as (
+    select p.population,p.province_type,p.development
+    from fauxlore.provinces p
+    join fauxlore.province_values v on v.province_id=p.id and v.layer='states'
+    where p.kind='land' and v.category_id=target_state
+  )
+  select jsonb_build_object(
+    'province_count',count(*),
+    'population',coalesce(sum(population),0),
+    'urban',coalesce(sum(population*case province_type when 'Столичная' then .35 when 'Городская' then .2 else 0 end),0),
+    'development',sum(development),
+    'missing_development',count(*) filter (where development is null))
+  from owned
+$function$;
+
+
+--
 -- Name: state_modifiers_display_cached_loyalties(integer, jsonb); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
@@ -10763,6 +10787,119 @@ select coalesce(jsonb_agg(value||jsonb_build_object('status',case
     (not exists(select 1 from loyalty where status='Ключевое') or exists(select 1 from loyalty where status='Ключевое' and effective_loyalty<=.60)) then 'Условие не выполнено'
   else value->>'status' end) order by ord),'[]'::jsonb) from items
 $$;
+
+
+--
+-- Name: state_population_loss_api(text, integer, bigint); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.state_population_loss_api(action text DEFAULT NULL::text, target_state integer DEFAULT NULL::integer, amount bigint DEFAULT 0) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $function$
+declare
+  actor fauxlore.accounts;
+  state_name text;
+  total_population bigint;
+  affected_provinces integer;
+begin
+  actor:=fauxlore.current_account();
+  if actor.id is null then raise sqlstate '42501' using message='Войдите в аккаунт'; end if;
+
+  if action='snapshot' then
+    if actor.role<>'admin' and not exists(select 1 from fauxlore.judge_assignments where judge_id=actor.id) then
+      return '[]'::jsonb;
+    end if;
+    return coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id',c.id,
+        'name',c.name,
+        'population',coalesce((fauxlore.state_land_totals(c.id)->>'population')::bigint,0)
+      ) order by c.name)
+      from fauxlore.map_categories c
+      join fauxlore.state_profiles sp on sp.state_id=c.id
+      where c.layer='states'
+        and (actor.role='admin' or fauxlore.judge_can_review(actor.id,c.id))
+    ),'[]'::jsonb);
+  end if;
+
+  if action is distinct from 'loss' or target_state is null then
+    raise sqlstate '22023' using message='Некорректные параметры потерь';
+  end if;
+  select c.name into state_name
+  from fauxlore.map_categories c
+  join fauxlore.state_profiles sp on sp.state_id=c.id
+  where c.layer='states' and c.id=target_state;
+  if not found then raise sqlstate 'P0002' using message='Государство не найдено'; end if;
+  if actor.role<>'admin' and not fauxlore.judge_can_review(actor.id,target_state) then
+    raise sqlstate '42501' using message='Нет доступа к государству';
+  end if;
+  if amount is null or amount<=0 then
+    raise sqlstate '22023' using message='Размер потерь должен быть положительным целым числом';
+  end if;
+
+  perform 1 from fauxlore.state_profiles sp where sp.state_id=target_state for update;
+  perform 1
+  from fauxlore.provinces p
+  join fauxlore.province_values v on v.province_id=p.id and v.layer='states' and v.category_id=target_state
+  where p.kind='land'
+  order by p.id
+  for update of p;
+
+  select coalesce((fauxlore.state_land_totals(target_state)->>'population')::bigint,0)
+    into total_population;
+  if total_population<=0 then raise sqlstate '22023' using message='В государстве нет населения'; end if;
+  if amount>total_population then
+    raise sqlstate '22023' using message='Потери не могут превышать население государства';
+  end if;
+
+  with owned as (
+    select p.id,p.population::bigint population
+    from fauxlore.provinces p
+    join fauxlore.province_values v on v.province_id=p.id and v.layer='states' and v.category_id=target_state
+    where p.kind='land'
+  ), prepared as (
+    select id,
+      (amount::numeric*population::numeric/total_population)::bigint base_loss,
+      mod(amount::numeric*population::numeric,total_population::numeric)::bigint remainder
+    from owned
+  ), ranked as (
+    select id,base_loss,
+      row_number() over(order by remainder desc,id) rank_order,
+      amount-sum(base_loss) over() leftover
+    from prepared
+  ), distribution as (
+    select id,
+      base_loss+case when rank_order<=leftover then 1 else 0 end loss_amount
+    from ranked
+  ), updated as (
+    update fauxlore.provinces p
+      set population=p.population-d.loss_amount
+      from distribution d
+      where p.id=d.id and d.loss_amount>0
+      returning p.id,d.loss_amount
+  ), logged as (
+    insert into fauxlore.instant_modifier_events(state_id,province_id,effect_key,value,source,created_by)
+    select target_state,id,'population',-loss_amount,'Потери',actor.id
+    from updated
+    returning 1
+  )
+  select count(*) into affected_provinces from updated;
+
+  update fauxlore._settings
+    set value_json=to_jsonb((value_json#>>'{}')::bigint+1)
+    where key='data_revision';
+
+  return jsonb_build_object(
+    'id',target_state,
+    'name',state_name,
+    'loss',amount,
+    'population_before',total_population,
+    'population_after',total_population-amount,
+    'provinces_affected',affected_provinces
+  );
+end
+$function$;
 
 
 --
@@ -14777,6 +14914,18 @@ begin
     'can_edit_admin',actor.role='admin','player_updated_at',journal_row.player_updated_at,
     'admin_updated_at',journal_row.admin_updated_at);
 end $$;
+
+
+--
+-- Name: state_population_loss_api(text, integer, bigint); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.state_population_loss_api(action text DEFAULT NULL::text, target_state integer DEFAULT NULL::integer, amount bigint DEFAULT 0) RETURNS jsonb
+    LANGUAGE sql
+    SET search_path TO 'pg_catalog', 'fauxlore'
+    AS $function$
+  select fauxlore.state_population_loss_api(action,target_state,amount);
+$function$;
 
 
 --
@@ -25242,6 +25391,14 @@ REVOKE ALL ON FUNCTION fauxlore.state_permanent_modifiers_for_display(target_sta
 
 
 --
+-- Name: FUNCTION state_population_loss_api(action text, target_state integer, amount bigint); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.state_population_loss_api(action text, target_state integer, amount bigint) FROM PUBLIC;
+GRANT ALL ON FUNCTION fauxlore.state_population_loss_api(action text, target_state integer, amount bigint) TO authenticated;
+
+
+--
 -- Name: FUNCTION state_population_growth(target_state integer); Type: ACL; Schema: fauxlore; Owner: -
 --
 
@@ -25901,6 +26058,14 @@ GRANT ALL ON FUNCTION public.state_development_growth_api(target_state integer) 
 
 REVOKE ALL ON FUNCTION public.state_journal_api(action text, target_state integer, note text) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.state_journal_api(action text, target_state integer, note text) TO authenticated;
+
+
+--
+-- Name: FUNCTION state_population_loss_api(action text, target_state integer, amount bigint); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.state_population_loss_api(action text, target_state integer, amount bigint) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.state_population_loss_api(action text, target_state integer, amount bigint) TO authenticated;
 
 
 --

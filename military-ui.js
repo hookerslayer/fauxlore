@@ -1,4 +1,4 @@
-import {militaryApi,militaryOrderApi,militarySplitApi,militaryTransportApi,militiaApi,garrisonApi} from './supabase-api.js?v=wall-cat-costume-20261202';
+import {militaryApi,militaryOrderApi,militarySplitApi,militaryTransportApi,militiaApi,garrisonApi} from './supabase-api.js?v=population-losses-20261220';
 import {makeSortable,filterRows} from './table-tools.js?v=conquest-20261110f';
 import {renderGarrisonPanel} from './garrison-ui.js?v=conquest-20261110fb';
 

@@ -1,7 +1,7 @@
 # Карта проекта Fauxlore
 
 Назначение: быстро найти нужный файл и его зависимости, не читая проект целиком.
-Последняя полная сверка с кодом и live-сервером: **2026-12-12** (релиз `retro-shell-20261212e`). Точечные обновления: **2026-12-18** — единый источник внутренней торговли и торговых зон, реестр источников.
+Последняя полная сверка с кодом и live-сервером: **2026-12-12** (релиз `retro-shell-20261212e`). Точечные обновления: **2026-12-20** — кэш постоянных модификаторов и ограничение военного снимка провинциями государства; **2026-12-18** — единый источник внутренней торговли и торговых зон, реестр источников.
 
 Правила работы с этим файлом — в [AGENTS.md](AGENTS.md). Если карта расходится с кодом,
 актуален код; расхождение нужно исправить здесь и сообщить о нём.
@@ -176,13 +176,13 @@
 | Путь | Роль |
 |---|---|
 | `schema.sql` | Снимок схемы `fauxlore`/`public` с функциями и правами. Обновляется при изменениях схемы |
-| `migrations/*.sql` | История изменений схемы: 579 файлов с 2026-10-20 по 2026-12-17. Не действующие правила, а журнал воспроизведения схемы |
+| `migrations/*.sql` | История изменений схемы: 580 файлов с 2026-10-20 по 2026-12-20. Не действующие правила, а журнал воспроизведения схемы |
 | `functions/province-projection/index.js` | **Действующий** расчётный модуль: `handleProvinceProjection`. Запускается VPS-воркером |
 | `functions/province-projection/economy.js`, `estate-demography.js`, `finance-projection.js` | Модули того же расчёта (производство, демография сословий, финансы) |
 | `test-*.sql` | SQL-тесты схемы (ручные, на копии базы) |
 | `README.md` | Заметки о схеме и её происхождении |
 
-Схемы в live-БД: `fauxlore` (игровая логика и данные, 116 таблиц), `public`
+Схемы в live-БД: `fauxlore` (игровая логика и данные, 121 таблица), `public`
 (тонкие обёртки `*_api` для PostgREST), `auth` (пользователи и идентичности),
 `fauxlore_vps_preview` (серверные сессии, таблица `sessions`), `extensions`.
 
@@ -190,6 +190,13 @@
 нужную функцию `fauxlore.*`. Через него подключены пути, которым не нужен отдельный RPC,
 в том числе `changelog` и `admin/changelog`. Публичная история изменений хранится в
 `fauxlore.changelog_entries` и отдаётся `fauxlore.changelog_api`.
+
+Постоянные модификаторы государства (`state_permanent_modifiers`) собираются из
+`state_permanent_modifiers_base` и `state_resource_modifier_rows` и кэшируются в
+`state_permanent_modifier_cache` по ревизии `data_revision:live_revision`; кэш хранит
+готовый результат и не вводит новых правил. `military_api('snapshot')` возвращает
+только провинции, нужные государству, его активным формированиям, портам и
+наёмникам, а не всю сухопутную карту.
 
 ## 5. Инструменты (`tools/`)
 
@@ -217,7 +224,7 @@
 `test_province_mask.py` — Python-проверки; `test_colonization_cost_base.sql` —
 минимальная ставка колонизации; `test_assimilation_status_recalc.sql` — пересчёт ассимиляции при смене статуса; `test_ten_province_applications.sql` — настройки регистрации: лимит провинций, стартовая казна и престиж; `test_family_registry.sql` — родственники правителя и отдельный список связанных с государством персонажей; `test_succession_window.sql` — окно выбора кандидата при смерти правителя; `test_character_name_pools.sql` — размеры пулов имён по расам и полу; `test_traits.sql` — каталог трейтов, шанс смерти, лимиты наследования и трейты в payload; `test_raids.sql` — шанс и лимит набегов, блокировка после провала, потери армии и гарнизона; `test_garrison_upkeep_wall_judge.sql` — содержание
 укреплений и портов, надбавка за недозаполненный гарнизон, Судья в постах Стены и
-престиж в снимке модификаторов. `test_trade_route_limit.sql` — лимит торгового маршрута с модификаторами Соли для земли и моря, отдача лимитов через `GET my/trade-agreements` и граница длины в `trade_api`; `test_trade_route_limit_ui.mjs` — выборщик маршрута использует серверный лимит вместо константы 10.
+престиж в снимке модификаторов. `test_trade_route_limit.sql` — лимит торгового маршрута с модификаторами Соли для земли и моря, отдача лимитов через `GET my/trade-agreements` и граница длины в `trade_api`; `test_trade_route_limit_ui.mjs` — выборщик маршрута использует серверный лимит вместо константы 10; `test_state_scope_and_modifier_cache.sql` — военный снимок не раскрывает все сухопутные провинции, а кэш постоянных модификаторов обновляется при смене ревизии.
 
 ## 6. Документация
 
@@ -252,6 +259,7 @@
 | Модификаторы | `modifier-catalog.js`, `ui.js` → `admin_modifiers_api` |
 | Расчётные показатели (карта, карточка — read-only preview) | `province_projection.py`, `province_worker.mjs`, `supabase/functions/province-projection/*` |
 | Внутренняя торговля, торговые зоны, цены | SQL в `supabase/schema.sql`: `state_trade_forecast`, `state_trade_forecast_summary`, `trade_zone_forecast`, `trade_step_price`, `trade_resource_elasticity`; API `trade_overview_api` → `overview.trade_forecast`; `supabase/functions/province-projection/index.js` только передаёт его в `ui.js` |
+| Постоянные модификаторы и военный снимок | `state_permanent_modifiers_base`, `state_permanent_modifiers`, `state_permanent_modifier_cache`; `public.military_api('snapshot')`; `tools/test_state_scope_and_modifier_cache.sql` |
 | Источники показателей и их потребители | `docs/single_source_boundary.md`, раздел «Реестр единственных источников» |
 | Вход и сессии | `auth_app.py`, `auth_router.py`, `session_store.py`, `vps-client.js` |
 | Новый RPC | SQL-функция в `fauxlore`/`public`, `postgrest_bridge.py` (`ALLOWED_RPC`), `vps-postgrest-client.js` (`enabled`), `supabase-api.js`, миграция, `schema.sql` |

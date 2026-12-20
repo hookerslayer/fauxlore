@@ -10588,106 +10588,164 @@ end $$;
 -- Name: state_permanent_modifiers(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.state_permanent_modifiers(target_state integer) RETURNS jsonb
-    LANGUAGE sql STABLE SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
-  select coalesce(jsonb_agg(value order by ord),'[]'::jsonb)
+create or replace function fauxlore.state_permanent_modifiers(target_state integer)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path to ''
+as $function$
+declare
+  current_revision text;
+  cached jsonb;
+  computed jsonb;
+begin
+  if target_state is null then return '[]'::jsonb; end if;
+
+  select coalesce((select value_json#>>'{}' from fauxlore._settings where key='data_revision'),'')||':'||
+         coalesce((select value_json#>>'{}' from fauxlore._settings where key='live_revision'),'')
+    into current_revision;
+
+  select modifier_rows into cached
+  from fauxlore.state_permanent_modifier_cache
+  where state_id=target_state and revision=current_revision;
+  if cached is not null then return cached; end if;
+
+  select coalesce(jsonb_agg(value order by ord),'[]'::jsonb) into computed
   from (
     select value,ord from jsonb_array_elements(fauxlore.state_permanent_modifiers_base(target_state))
       with ordinality as t(value,ord)
     union all
     select value,1000+ord from jsonb_array_elements(fauxlore.state_resource_modifier_rows(target_state))
       with ordinality as t(value,ord)
-  ) rows
-$$;
+  ) rows;
 
+  insert into fauxlore.state_permanent_modifier_cache(state_id,revision,modifier_rows,updated_at)
+  values(target_state,current_revision,computed,now())
+  on conflict(state_id) do update
+    set revision=excluded.revision,
+        modifier_rows=excluded.modifier_rows,
+        base_rows=case when fauxlore.state_permanent_modifier_cache.revision=excluded.revision
+          then fauxlore.state_permanent_modifier_cache.base_rows else null end,
+        updated_at=excluded.updated_at;
+  return computed;
+end
+$function$;
 
 --
 -- Name: state_permanent_modifiers_base(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
-CREATE FUNCTION fauxlore.state_permanent_modifiers_base(target_state integer)
- RETURNS jsonb
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO ''
-AS $
-with state_row as (
-  select sp.principles,sp.state_id from fauxlore.state_profiles sp where sp.state_id=target_state
-), present_groups as (
-  select distinct v.layer source_kind,c.name source_key
-  from fauxlore.province_values owner_value
-  join fauxlore.provinces p on p.id=owner_value.province_id and p.kind='land'
-  join fauxlore.province_values v on v.province_id=p.id and v.layer in ('races','religions')
-  join fauxlore.map_categories c on c.layer=v.layer and c.id=v.category_id
-  where owner_value.layer='states' and owner_value.category_id=target_state
-), active as (
-  select d.* from fauxlore.permanent_modifier_definitions d cross join state_row s
-  where (d.source_kind in ('authority','structure','economy','military') and
-    case d.source_kind when 'authority' then s.principles->>'authority' when 'structure' then s.principles->>'structure'
-      when 'economy' then s.principles->>'economy' when 'military' then s.principles->>'military' end=d.source_key)
-    or (d.source_kind='race' and exists(
-      select 1 from fauxlore.state_profiles sp3
-      join fauxlore.map_categories c3 on c3.layer='races' and c3.id=sp3.official_race_id
-      where sp3.state_id=s.state_id and c3.name=d.source_key))
-    or (d.source_kind='religion' and exists(
-      select 1 from fauxlore.state_profiles sp2
-      join fauxlore.map_categories c2 on c2.layer='religions' and c2.id=sp2.official_religion_id
-      where sp2.state_id=s.state_id and c2.name=d.source_key))
-), modifiers as (
-  select d.source_kind,d.source_key,d.value,d.modifier_key,d.effect,d.unit,d.scope,d.condition_text,
-    case d.source_kind when 'authority' then 1 when 'structure' then 2 when 'economy' then 3 when 'military' then 4 when 'race' then 5 else 6 end sort_order,
-    null::integer target_province_id,null::integer target_trade_zone_id,null::integer expires_year,null::integer expires_turn
-  from active d
-  union all
-  select 'admin',a.source,a.value,a.modifier_key,a.effect,a.unit,
-    case a.target_scope when 'state' then 'Государство' when 'province' then 'Провинция' when 'capital' then 'Область:Столица' when 'cities' then 'Область:Города' when 'regions' then 'Область:Регионы' when 'race' then 'Область:Раса:'||a.target_group_id when 'religion' then 'Область:Религия:'||a.target_group_id when 'marker' then 'Область:Порт:'||a.target_marker_id end,'',7,a.province_id,null::integer,a.expires_year,a.expires_turn
-  from fauxlore.admin_modifier_assignments a cross join fauxlore.game_calendar g
-  where a.state_id=target_state
-    and (a.province_id is null or exists(select 1 from fauxlore.province_values owner where owner.province_id=a.province_id and owner.layer='states' and owner.category_id=target_state))
-    and (a.expires_year is null or (g.year*10000+g.turn)<(a.expires_year*10000+a.expires_turn))
-  union all
-  select 'admin_global',gm.source,gm.value,gm.modifier_key,gm.effect,gm.unit,gm.scope,gm.condition_text,8,
-    null::integer,gm.trade_zone_id,gm.expires_year,gm.expires_turn
-  from fauxlore.admin_global_modifiers gm cross join fauxlore.game_calendar g
-  where (gm.target_kind='state_group' and target_state=any(gm.state_ids)
-      or gm.target_kind='trade_zone' and exists(
-        select 1 from fauxlore.province_values owner
-        join fauxlore.province_values zone on zone.province_id=owner.province_id and zone.layer='trade' and zone.category_id=gm.trade_zone_id
-        where owner.layer='states' and owner.category_id=target_state))
-    and (gm.expires_year is null or (g.year*10000+g.turn)<(gm.expires_year*10000+gm.expires_turn))
-  union all
-  select 'trait',td.name,(e->>'value')::numeric,e->>'key',coalesce(e->>'label',e->>'key'),coalesce(e->>'unit',''),'Государство','',9,
-    null::integer,null::integer,null::integer,null::integer
-  from fauxlore.state_characters ch
-  join fauxlore.character_traits ct on ct.character_id=ch.id
-  join fauxlore.trait_definitions td on td.key=ct.trait_key and td.active
-  cross join lateral jsonb_array_elements(td.effects) e
-  where ch.state_id=target_state and ch.is_current_ruler and ch.alive
-    and (e->>'key') not in ('death_chance','birth_chance')
-)
-select coalesce(jsonb_agg(jsonb_build_object(
-  'source_kind',source_kind,'source',source_key,'key',modifier_key,'effect',effect,'value',value,
-  'unit',unit,'scope',scope,'condition',condition_text,'status','Активен',
-  'duration',case when expires_year is null then 'Постоянный' else 'До хода '||expires_turn||' ('||expires_year||')' end,
-  'target_province_id',target_province_id,'target_trade_zone_id',target_trade_zone_id)
-  order by sort_order,source_key,modifier_key), '[]'::jsonb) || coalesce((
-    select jsonb_agg(jsonb_build_object('source_kind','admin','source',e.title,'key',f.modifier_key,
-      'effect',f.effect,'value',f.value,'unit',f.unit,
-      'scope',case f.scope when 'province' then 'Провинция' else 'Государство' end,
-      'condition','','status','Активен',
-      'duration',case when e.remaining_turns is null then 'Постоянный' else e.remaining_turns||' ход.' end,
-      'target_province_id',case when f.scope='province' then e.province_id else null end,
-      'target_trade_zone_id',null,'local_event_id',e.id) order by e.id,f.id)
-    from fauxlore.local_events e join fauxlore.local_event_effects f on f.event_id=e.id
-    join fauxlore.provinces ep on ep.id=e.province_id
-    left join fauxlore.province_values v on v.layer='states' and v.province_id=e.province_id
-    join fauxlore.map_categories target on target.layer='states' and target.id=target_state
-    where e.ended_at is null and (v.category_id=target_state or
-      (f.scope='province' and lower(ep.occupation)=lower(target.name)))), '[]'::jsonb) || coalesce((select jsonb_agg(jsonb_build_object('source_kind','admin_history','source',e.source,'key','instant_'||e.effect_key,'effect',case e.effect_key when 'population' then 'Разовое изменение населения' else 'Разовое изменение развития' end,'value',e.value,'unit',case e.effect_key when 'population' then 'чел.' else 'ур.' end,'scope',p.name,'condition','','status','Применён','duration','Разовое','target_province_id',e.province_id,'target_trade_zone_id',null) order by e.created_at desc,e.id desc) from fauxlore.instant_modifier_events e join fauxlore.provinces p on p.id=e.province_id where e.state_id=target_state),'[]'::jsonb) || coalesce((select jsonb_agg(jsonb_build_object('source_kind','admin_history','source',e.source,'key','instant_resource_'||e.resource,'effect',case e.resource when 'treasury' then 'Разовое изменение Казны · '||e.estate else 'Разовое изменение Престижа' end,'value',e.value,'unit',case e.resource when 'treasury' then 'G' else 'ОП' end,'scope','Государство','condition','','status','Применён','duration','Разовое','target_province_id',null,'target_trade_zone_id',null) order by e.created_at desc,e.id desc) from fauxlore.instant_resource_modifier_events e where e.state_id=target_state),'[]'::jsonb) from modifiers
-$;
+create or replace function fauxlore.state_permanent_modifiers_base(target_state integer)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path to ''
+as $function$
+declare
+  current_revision text;
+  cached jsonb;
+  computed jsonb;
+begin
+  if target_state is null then return '[]'::jsonb; end if;
 
+  select coalesce((select value_json#>>'{}' from fauxlore._settings where key='data_revision'),'')||':'||
+         coalesce((select value_json#>>'{}' from fauxlore._settings where key='live_revision'),'')
+    into current_revision;
+
+  select base_rows into cached
+  from fauxlore.state_permanent_modifier_cache
+  where state_id=target_state and revision=current_revision;
+  if cached is not null then return cached; end if;
+
+  with state_row as (
+    select sp.principles,sp.state_id from fauxlore.state_profiles sp where sp.state_id=target_state
+  ), present_groups as (
+    select distinct v.layer source_kind,c.name source_key
+    from fauxlore.province_values owner_value
+    join fauxlore.provinces p on p.id=owner_value.province_id and p.kind='land'
+    join fauxlore.province_values v on v.province_id=p.id and v.layer in ('races','religions')
+    join fauxlore.map_categories c on c.layer=v.layer and c.id=v.category_id
+    where owner_value.layer='states' and owner_value.category_id=target_state
+  ), active as (
+    select d.* from fauxlore.permanent_modifier_definitions d cross join state_row s
+    where (d.source_kind in ('authority','structure','economy','military') and
+      case d.source_kind when 'authority' then s.principles->>'authority' when 'structure' then s.principles->>'structure'
+        when 'economy' then s.principles->>'economy' when 'military' then s.principles->>'military' end=d.source_key)
+      or (d.source_kind='race' and exists(
+        select 1 from fauxlore.state_profiles sp3
+        join fauxlore.map_categories c3 on c3.layer='races' and c3.id=sp3.official_race_id
+        where sp3.state_id=s.state_id and c3.name=d.source_key))
+      or (d.source_kind='religion' and exists(
+        select 1 from fauxlore.state_profiles sp2
+        join fauxlore.map_categories c2 on c2.layer='religions' and c2.id=sp2.official_religion_id
+        where sp2.state_id=s.state_id and c2.name=d.source_key))
+  ), modifiers as (
+    select d.source_kind,d.source_key,d.value,d.modifier_key,d.effect,d.unit,d.scope,d.condition_text,
+      case d.source_kind when 'authority' then 1 when 'structure' then 2 when 'economy' then 3 when 'military' then 4 when 'race' then 5 else 6 end sort_order,
+      null::integer target_province_id,null::integer target_trade_zone_id,null::integer expires_year,null::integer expires_turn
+    from active d
+    union all
+    select 'admin',a.source,a.value,a.modifier_key,a.effect,a.unit,
+      case a.target_scope when 'state' then 'Государство' when 'province' then 'Провинция' when 'capital' then 'Область:Столица' when 'cities' then 'Область:Города' when 'regions' then 'Область:Регионы' when 'race' then 'Область:Раса:'||a.target_group_id when 'religion' then 'Область:Религия:'||a.target_group_id when 'marker' then 'Область:Порт:'||a.target_marker_id end,'',7,a.province_id,null::integer,a.expires_year,a.expires_turn
+    from fauxlore.admin_modifier_assignments a cross join fauxlore.game_calendar g
+    where a.state_id=target_state
+      and (a.province_id is null or exists(select 1 from fauxlore.province_values owner where owner.province_id=a.province_id and owner.layer='states' and owner.category_id=target_state))
+      and (a.expires_year is null or (g.year*10000+g.turn)<(a.expires_year*10000+a.expires_turn))
+    union all
+    select 'admin_global',gm.source,gm.value,gm.modifier_key,gm.effect,gm.unit,gm.scope,gm.condition_text,8,
+      null::integer,gm.trade_zone_id,gm.expires_year,gm.expires_turn
+    from fauxlore.admin_global_modifiers gm cross join fauxlore.game_calendar g
+    where (gm.target_kind='state_group' and target_state=any(gm.state_ids)
+        or gm.target_kind='trade_zone' and exists(
+          select 1 from fauxlore.province_values owner
+          join fauxlore.province_values zone on zone.province_id=owner.province_id and zone.layer='trade' and zone.category_id=gm.trade_zone_id
+          where owner.layer='states' and owner.category_id=target_state))
+      and (gm.expires_year is null or (g.year*10000+g.turn)<(gm.expires_year*10000+gm.expires_turn))
+    union all
+    select 'trait',td.name,(e->>'value')::numeric,e->>'key',coalesce(e->>'label',e->>'key'),coalesce(e->>'unit',''),'Государство','',9,
+      null::integer,null::integer,null::integer,null::integer
+    from fauxlore.state_characters ch
+    join fauxlore.character_traits ct on ct.character_id=ch.id
+    join fauxlore.trait_definitions td on td.key=ct.trait_key and td.active
+    cross join lateral jsonb_array_elements(td.effects) e
+    where ch.state_id=target_state and ch.is_current_ruler and ch.alive
+      and (e->>'key') not in ('death_chance','birth_chance')
+  )
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'source_kind',source_kind,'source',source_key,'key',modifier_key,'effect',effect,'value',value,
+    'unit',unit,'scope',scope,'condition',condition_text,'status','Активен',
+    'duration',case when expires_year is null then 'Постоянный' else 'До хода '||expires_turn||' ('||expires_year||')' end,
+    'target_province_id',target_province_id,'target_trade_zone_id',target_trade_zone_id)
+    order by sort_order,source_key,modifier_key), '[]'::jsonb) || coalesce((
+      select jsonb_agg(jsonb_build_object('source_kind','admin','source',e.title,'key',f.modifier_key,
+        'effect',f.effect,'value',f.value,'unit',f.unit,
+        'scope',case f.scope when 'province' then 'Провинция' else 'Государство' end,
+        'condition','','status','Активен',
+        'duration',case when e.remaining_turns is null then 'Постоянный' else e.remaining_turns||' ход.' end,
+        'target_province_id',case when f.scope='province' then e.province_id else null end,
+        'target_trade_zone_id',null,'local_event_id',e.id) order by e.id,f.id)
+      from fauxlore.local_events e join fauxlore.local_event_effects f on f.event_id=e.id
+      join fauxlore.provinces ep on ep.id=e.province_id
+      left join fauxlore.province_values v on v.layer='states' and v.province_id=e.province_id
+      join fauxlore.map_categories target on target.layer='states' and target.id=target_state
+      where e.ended_at is null and (v.category_id=target_state or
+        (f.scope='province' and lower(ep.occupation)=lower(target.name)))), '[]'::jsonb) || coalesce((select jsonb_agg(jsonb_build_object('source_kind','admin_history','source',e.source,'key','instant_'||e.effect_key,'effect',case e.effect_key when 'population' then 'Разовое изменение населения' else 'Разовое изменение развития' end,'value',e.value,'unit',case e.effect_key when 'population' then 'чел.' else 'ур.' end,'scope',p.name,'condition','','status','Применён','duration','Разовое','target_province_id',e.province_id,'target_trade_zone_id',null) order by e.created_at desc,e.id desc) from fauxlore.instant_modifier_events e join fauxlore.provinces p on p.id=e.province_id where e.state_id=target_state),'[]'::jsonb) || coalesce((select jsonb_agg(jsonb_build_object('source_kind','admin_history','source',e.source,'key','instant_resource_'||e.resource,'effect',case e.resource when 'treasury' then 'Разовое изменение Казны · '||e.estate else 'Разовое изменение Престижа' end,'value',e.value,'unit',case e.resource when 'treasury' then 'G' else 'ОП' end,'scope','Государство','condition','','status','Применён','duration','Разовое','target_province_id',null,'target_trade_zone_id',null) order by e.created_at desc,e.id desc) from fauxlore.instant_resource_modifier_events e where e.state_id=target_state),'[]'::jsonb)
+  into computed
+  from modifiers;
+
+  insert into fauxlore.state_permanent_modifier_cache(state_id,revision,base_rows,updated_at)
+  values(target_state,current_revision,computed,now())
+  on conflict(state_id) do update
+    set revision=excluded.revision,
+        base_rows=excluded.base_rows,
+        modifier_rows=case when fauxlore.state_permanent_modifier_cache.revision=excluded.revision
+          then fauxlore.state_permanent_modifier_cache.modifier_rows else null end,
+        updated_at=excluded.updated_at;
+  return computed;
+end
+$function$;
 
 --
 -- Name: state_permanent_modifiers_for_display(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
@@ -13712,11 +13770,15 @@ if action='snapshot' then
       'port',exists(select 1 from fauxlore.map_markers m join fauxlore.map_adjacency a on a.singleton join lateral jsonb_array_elements_text(a.neighbors->m.province_id::text) n(value) on true join fauxlore.province_values v on v.province_id=n.value::integer and v.layer='states' and v.category_id=sid where m.province_id=p.id and m.type='port' and m.state_id=sid),'controlled',coalesce((select c.id from fauxlore.map_categories c where c.layer='states' and lower(c.name)=lower(p.occupation)),pv.category_id)=sid and case when local_control_modifiers then fauxlore.effective_province_control(p.id,sid)=100 else greatest(0,least(100,coalesce(p.control,100)+100*control_modifier))=100 end,'neighbors',coalesce(adj.neighbors,'[]'::jsonb)) order by p.name),'[]'::jsonb)
       from fauxlore.provinces p left join fauxlore.province_values pv on pv.province_id=p.id and pv.layer='states'
       left join (select e.key::integer id,e.value neighbors from fauxlore.map_adjacency g cross join lateral jsonb_each(g.neighbors) e where g.singleton) adj on adj.id=p.id
-      where pv.category_id=sid or (p.kind='sea' and (
+      where pv.category_id=sid
+        or exists(select 1 from fauxlore.military_formations f where f.state_id=sid and f.active and f.province_id=p.id)
+        or (p.kind='land' and p.occupation is not null and lower(p.occupation)=lower((select c.name from fauxlore.map_categories c where c.layer='states' and c.id=sid)))
+        or (p.kind='sea' and (
       exists(select 1 from fauxlore.military_formations f where f.state_id=sid and f.active and f.province_id=p.id)
       or exists(select 1 from fauxlore.military_battles b where b.province_id=p.id and b.status='pending')
       or exists(select 1 from fauxlore.map_markers m join fauxlore.map_adjacency a on a.singleton join lateral jsonb_array_elements_text(a.neighbors->m.province_id::text) n(value) on true join fauxlore.province_values v on v.province_id=n.value::integer and v.layer='states' and v.category_id=sid where m.province_id=p.id and m.type='port' and m.state_id=sid)
-    )) or (is_admin and p.kind='land'))
+    ))
+        or exists(select 1 from fauxlore.mercenary_groups g where g.active and g.city_province_id=p.id))
   );
  elsif action='diplomacy_snapshot' then
   return jsonb_build_object('state_id',sid,'states',(select coalesce(jsonb_agg(jsonb_build_object('id',c.id,'name',c.name,'relation',
@@ -17701,6 +17763,19 @@ ALTER TABLE fauxlore.state_marriages ALTER COLUMN id ADD GENERATED ALWAYS AS IDE
 
 
 --
+-- Name: state_permanent_modifier_cache; Type: TABLE; Schema: fauxlore; Owner: -
+--
+
+CREATE TABLE fauxlore.state_permanent_modifier_cache (
+    state_id integer NOT NULL,
+    revision text NOT NULL,
+    base_rows jsonb,
+    modifier_rows jsonb,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
 -- Name: state_profiles; Type: TABLE; Schema: fauxlore; Owner: -
 --
 
@@ -19337,6 +19412,14 @@ ALTER TABLE ONLY fauxlore.state_marriage_proposals
 
 ALTER TABLE ONLY fauxlore.state_marriages
     ADD CONSTRAINT state_marriages_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: state_permanent_modifier_cache state_permanent_modifier_cache_pkey; Type: CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.state_permanent_modifier_cache
+    ADD CONSTRAINT state_permanent_modifier_cache_pkey PRIMARY KEY (state_id);
 
 
 --
@@ -21196,6 +21279,69 @@ CREATE TRIGGER zzzzzzzzzz_astroism_after_turn AFTER UPDATE ON fauxlore.game_cale
 --
 
 CREATE TRIGGER zzzzzzzzzzzz_state_turn_snapshots AFTER UPDATE ON fauxlore.game_calendar FOR EACH ROW EXECUTE FUNCTION fauxlore.capture_state_turn_snapshots();
+
+
+--
+-- Name: admin_global_modifiers fauxlore_live_revision; Type: TRIGGER; Schema: fauxlore; Owner: -
+--
+
+CREATE TRIGGER fauxlore_live_revision AFTER INSERT OR DELETE OR UPDATE ON fauxlore.admin_global_modifiers FOR EACH STATEMENT EXECUTE FUNCTION fauxlore.bump_live_revision();
+
+
+--
+-- Name: admin_modifier_assignments fauxlore_live_revision; Type: TRIGGER; Schema: fauxlore; Owner: -
+--
+
+CREATE TRIGGER fauxlore_live_revision AFTER INSERT OR DELETE OR UPDATE ON fauxlore.admin_modifier_assignments FOR EACH STATEMENT EXECUTE FUNCTION fauxlore.bump_live_revision();
+
+
+--
+-- Name: character_traits fauxlore_live_revision; Type: TRIGGER; Schema: fauxlore; Owner: -
+--
+
+CREATE TRIGGER fauxlore_live_revision AFTER INSERT OR DELETE OR UPDATE ON fauxlore.character_traits FOR EACH STATEMENT EXECUTE FUNCTION fauxlore.bump_live_revision();
+
+
+--
+-- Name: instant_modifier_events fauxlore_live_revision; Type: TRIGGER; Schema: fauxlore; Owner: -
+--
+
+CREATE TRIGGER fauxlore_live_revision AFTER INSERT OR DELETE OR UPDATE ON fauxlore.instant_modifier_events FOR EACH STATEMENT EXECUTE FUNCTION fauxlore.bump_live_revision();
+
+
+--
+-- Name: instant_resource_modifier_events fauxlore_live_revision; Type: TRIGGER; Schema: fauxlore; Owner: -
+--
+
+CREATE TRIGGER fauxlore_live_revision AFTER INSERT OR DELETE OR UPDATE ON fauxlore.instant_resource_modifier_events FOR EACH STATEMENT EXECUTE FUNCTION fauxlore.bump_live_revision();
+
+
+--
+-- Name: local_event_effects fauxlore_live_revision; Type: TRIGGER; Schema: fauxlore; Owner: -
+--
+
+CREATE TRIGGER fauxlore_live_revision AFTER INSERT OR DELETE OR UPDATE ON fauxlore.local_event_effects FOR EACH STATEMENT EXECUTE FUNCTION fauxlore.bump_live_revision();
+
+
+--
+-- Name: local_events fauxlore_live_revision; Type: TRIGGER; Schema: fauxlore; Owner: -
+--
+
+CREATE TRIGGER fauxlore_live_revision AFTER INSERT OR DELETE OR UPDATE ON fauxlore.local_events FOR EACH STATEMENT EXECUTE FUNCTION fauxlore.bump_live_revision();
+
+
+--
+-- Name: permanent_modifier_definitions fauxlore_live_revision; Type: TRIGGER; Schema: fauxlore; Owner: -
+--
+
+CREATE TRIGGER fauxlore_live_revision AFTER INSERT OR DELETE OR UPDATE ON fauxlore.permanent_modifier_definitions FOR EACH STATEMENT EXECUTE FUNCTION fauxlore.bump_live_revision();
+
+
+--
+-- Name: trait_definitions fauxlore_live_revision; Type: TRIGGER; Schema: fauxlore; Owner: -
+--
+
+CREATE TRIGGER fauxlore_live_revision AFTER INSERT OR DELETE OR UPDATE ON fauxlore.trait_definitions FOR EACH STATEMENT EXECUTE FUNCTION fauxlore.bump_live_revision();
 
 
 --
@@ -23317,6 +23463,12 @@ ALTER TABLE fauxlore.state_marriage_proposals ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE fauxlore.state_marriages ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: state_permanent_modifier_cache; Type: ROW SECURITY; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE fauxlore.state_permanent_modifier_cache ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: state_profiles; Type: ROW SECURITY; Schema: fauxlore; Owner: -

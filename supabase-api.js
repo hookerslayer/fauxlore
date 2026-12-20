@@ -27,7 +27,7 @@ async function client() {
   if (!clientPromise) clientPromise = (async () => {
     const config = window.FAUXLORE_CONFIG;
     if (config?.backend === 'vps-postgrest') {
-      const {createPostgrestClient} = await import('./vps-postgrest-client.js?v=population-losses-modular-20261220');
+      const {createPostgrestClient} = await import('./vps-postgrest-client.js?v=exhaustion-20261221');
       return createPostgrestClient();
     }
     if (config?.backend === 'vps-preview') {
@@ -205,6 +205,13 @@ export async function militaryOrderApi(action, formationId = null, payload = {})
   const db = await client();
   const {data,error} = await db.rpc('military_order_api',{action,formation_key:formationId,payload});
   if(error) throw new Error(error.message || 'Не удалось обработать военный приказ');
+  return data;
+}
+
+export async function militaryExhaustionApi(action, formationId, payload={}) {
+  const db=await client();
+  const {data,error}=await db.rpc('military_exhaustion_api',{action,formation_key:formationId,payload});
+  if(error) throw new Error(error.message||'Не удалось получить расчёт Истощения');
   return data;
 }
 

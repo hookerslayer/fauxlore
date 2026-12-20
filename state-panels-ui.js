@@ -5,8 +5,8 @@ import {
   stateRankingsApi,
   turnLimitsApi,
   turnReportApi,
-} from './supabase-api.js?v=population-losses-modular-20261220';
-import {api, escape, readImageData, showStatus, ui} from './ui-core.js?v=population-losses-modular-20261220';
+} from './supabase-api.js?v=exhaustion-20261221';
+import {api, escape, readImageData, showStatus, ui} from './ui-core.js?v=exhaustion-20261221';
 
 export async function renderTurnLimits(host, stateId) {
   if (!host) return;

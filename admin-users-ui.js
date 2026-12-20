@@ -1,6 +1,6 @@
 // Мастерская: игроки, судьи, назначения, анкеты и настройки регистрации.
-import {judgeAssignmentsApi, judgeStateStatisticsApi} from './supabase-api.js?v=population-losses-modular-20261220';
-import {api, emit, escape, showStatus, ui} from './ui-core.js?v=population-losses-modular-20261220';
+import {judgeAssignmentsApi, judgeStateStatisticsApi} from './supabase-api.js?v=exhaustion-20261221';
+import {api, emit, escape, showStatus, ui} from './ui-core.js?v=exhaustion-20261221';
 
 export async function renderJudgeStatistics(panel) {
   const number = value => Number(value || 0).toLocaleString('ru-RU', {maximumFractionDigits: 2});

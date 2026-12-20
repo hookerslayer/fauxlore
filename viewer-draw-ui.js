@@ -1,9 +1,9 @@
 // Оркестратор кадра: один requestAnimationFrame-проход.
-import {canvas, gl, view, viewerState} from './viewer-core.js?v=population-losses-modular-20261220';
-import {ensureVisibleTiles, uniforms, updateTileCapacity} from './viewer-gl-ui.js?v=population-losses-modular-20261220';
-import {updateScale} from './viewer-input-ui.js?v=population-losses-modular-20261220';
-import {drawLabels} from './viewer-labels-ui.js?v=population-losses-modular-20261220';
-import {drawMeasurements} from './viewer-overlays-ui.js?v=population-losses-modular-20261220';
+import {canvas, gl, view, viewerState} from './viewer-core.js?v=exhaustion-20261221';
+import {ensureVisibleTiles, uniforms, updateTileCapacity} from './viewer-gl-ui.js?v=exhaustion-20261221';
+import {updateScale} from './viewer-input-ui.js?v=exhaustion-20261221';
+import {drawLabels} from './viewer-labels-ui.js?v=exhaustion-20261221';
+import {drawMeasurements} from './viewer-overlays-ui.js?v=exhaustion-20261221';
 
 export function draw() {
   viewerState.frame = 0;

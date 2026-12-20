@@ -6,7 +6,7 @@ import {
   provinceProjectionApi as requestProvinceProjection,
   stateProvinceProjectionApi as requestStateProjection,
   supabaseApi,
-} from './supabase-api.js?v=population-losses-modular-20261220';
+} from './supabase-api.js?v=exhaustion-20261221';
 
 export const uiActions = Object.create(null);
 

@@ -316,3 +316,24 @@ body.retro-ui .telegram-widget-toggle:hover:not(:disabled){background:#26A5E4;bo
 @media(max-width:760px){
   body[data-view="map"]:has(#selection:not([hidden])) .telegram-widget{bottom:calc(12px + 38dvh)}
 }
+
+/* История небоевых потерь от Истощения */
+.exhaustion-history-dialog{width:min(920px,calc(100vw - 16px));max-height:calc(100dvh - 16px);padding:3px}
+.exhaustion-history-dialog .modal-shell{max-height:calc(100dvh - 24px);display:flex;flex-direction:column}
+.exhaustion-history-dialog header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:12px 14px;border-bottom:1px solid #504945}
+.exhaustion-history-dialog header h3{margin:3px 0 0;color:#fabd2f}
+.exhaustion-history-content{padding:12px 14px;overflow:auto;min-height:90px}
+.exhaustion-history-table{width:100%;border-collapse:collapse}
+.exhaustion-history-table th,.exhaustion-history-table td{padding:8px 10px;text-align:left;vertical-align:top;border-bottom:1px solid #504945}
+.exhaustion-history-table th{color:#fabd2f;font-size:12px;text-transform:uppercase;letter-spacing:.03em}
+.exhaustion-history-table td:first-child{white-space:nowrap}
+.exhaustion-history-table td:nth-child(2){min-width:150px}
+.exhaustion-history-note{margin:12px 0 0}
+body.retro-ui .military-exhaustion-history{white-space:nowrap}
+@media(max-width:620px){
+  .exhaustion-history-table thead{display:none}
+  .exhaustion-history-table,.exhaustion-history-table tbody,.exhaustion-history-table tr,.exhaustion-history-table td{display:block;width:100%}
+  .exhaustion-history-table tr{padding:8px 0;border-bottom:1px solid #504945}
+  .exhaustion-history-table td{padding:4px 2px!important;border:0}
+  .exhaustion-history-table td:first-child{white-space:normal}
+}

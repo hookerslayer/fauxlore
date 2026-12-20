@@ -4,7 +4,7 @@ import {
   renderAdminColonizationModifiers,
   renderAdminGlobalModifiers,
   renderAdminModifierEditor,
-} from './admin-modifiers-ui.js?v=population-losses-modular-20261220';
+} from './admin-modifiers-ui.js?v=exhaustion-20261221';
 import {
   renderAdminApplications,
   renderAdminUsers,
@@ -12,12 +12,12 @@ import {
   renderJudgeStatistics,
   renderRegistrationSettings,
   renderUnownedStates,
-} from './admin-users-ui.js?v=population-losses-modular-20261220';
-import {renderAdminRollback} from './admin-rollback-ui.js?v=population-losses-modular-20261220';
-import {renderLocalEventAdmin} from './local-events.js?v=population-losses-modular-20261220';
-import {togglePanel} from './map-ui.js?v=population-losses-modular-20261220';
-import {renderMilitaryAdminQueue} from './military-ui.js?v=population-losses-modular-20261220';
-import {renderNeutralForces} from './neutral-forces-ui.js?v=population-losses-modular-20261220';
+} from './admin-users-ui.js?v=exhaustion-20261221';
+import {renderAdminRollback} from './admin-rollback-ui.js?v=exhaustion-20261221';
+import {renderLocalEventAdmin} from './local-events.js?v=exhaustion-20261221';
+import {togglePanel} from './map-ui.js?v=exhaustion-20261221';
+import {renderMilitaryAdminQueue} from './military-ui.js?v=exhaustion-20261221';
+import {renderNeutralForces} from './neutral-forces-ui.js?v=exhaustion-20261221';
 import {
   adminMercenariesApi,
   adminModifiersApi,
@@ -25,8 +25,8 @@ import {
   judgeAssignmentsApi,
   militaryOrderApi,
   populationLossApi,
-} from './supabase-api.js?v=population-losses-modular-20261220';
-import {$, api, emit, escape, showStatus, ui, uiActions} from './ui-core.js?v=population-losses-modular-20261220';
+} from './supabase-api.js?v=exhaustion-20261221';
+import {$, api, emit, escape, showStatus, ui, uiActions} from './ui-core.js?v=exhaustion-20261221';
 
 export const MASTER_TABS_ADMIN = [
   ['applications', 'Анкеты'],
@@ -881,7 +881,7 @@ export {
   renderAdminColonizationModifiers,
   renderAdminGlobalModifiers,
   renderAdminModifierEditor,
-} from './admin-modifiers-ui.js?v=population-losses-modular-20261220';
+} from './admin-modifiers-ui.js?v=exhaustion-20261221';
 
 export {
   deleteStateFromMaster,
@@ -892,4 +892,4 @@ export {
   renderJudgeStatistics,
   renderRegistrationSettings,
   renderUnownedStates,
-} from './admin-users-ui.js?v=population-losses-modular-20261220';
+} from './admin-users-ui.js?v=exhaustion-20261221';

@@ -1,6 +1,6 @@
 // Форма торгового предложения, выбор товаров и выбор маршрута на карте.
-import {hasAuthenticatedSession} from './supabase-api.js?v=population-losses-modular-20261220';
-import {api, escape, showStatus, ui, uiActions} from './ui-core.js?v=population-losses-modular-20261220';
+import {hasAuthenticatedSession} from './supabase-api.js?v=exhaustion-20261221';
+import {api, escape, showStatus, ui, uiActions} from './ui-core.js?v=exhaustion-20261221';
 
 export function tradeTermsText(goods, gold) {
   const parts = (goods || []).map(item => `${escape(item.name)} — ${Number(item.quantity).toLocaleString('ru-RU')}`);

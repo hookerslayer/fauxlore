@@ -4,9 +4,9 @@ import {
   schedule,
   tintedMilitaryIconCache,
   viewerState,
-} from './viewer-core.js?v=population-losses-modular-20261220';
-import {updateFogVisibility} from './viewer-gl-ui.js?v=population-losses-modular-20261220';
-import {militaryMapApi, militaryOrderApi} from './supabase-api.js?v=population-losses-modular-20261220';
+} from './viewer-core.js?v=exhaustion-20261221';
+import {updateFogVisibility} from './viewer-gl-ui.js?v=exhaustion-20261221';
+import {militaryMapApi, militaryOrderApi, militaryExhaustionApi} from './supabase-api.js?v=exhaustion-20261221';
 
 export function tintedMilitaryIcon(type, color) {
   const source = militaryTokenIcons[type];
@@ -83,15 +83,27 @@ export async function requestMovementPreview() {
   window.dispatchEvent(
     new CustomEvent('map:movement-progress', {detail: {route, formation: draft.formation, forecast: null}}),
   );
-  if (route.length < 2) return;
+  const stationaryPreview = militaryExhaustionApi('formation_preview', Number(draft.formation.id))
+    .then(data => {
+      if (revision !== viewerState.militaryPreviewRevision || viewerState.militaryMoveDraft !== draft) return;
+      draft.exhaustionMap = data;
+      schedule();
+    })
+    .catch(() => {});
+  if (route.length < 2) {
+    await stationaryPreview;
+    return;
+  }
   try {
     const last = route.at(-1),
-      forecast = await militaryOrderApi('preview', Number(draft.formation.id), {
-        route: route.map(point => point.province_id),
-        x: last.x,
-        y: last.y,
-      });
+      routeIds = route.map(point => point.province_id),
+      [forecast, exhaustion] = await Promise.all([
+        militaryOrderApi('preview', Number(draft.formation.id), {route: routeIds, x: last.x, y: last.y}),
+        militaryExhaustionApi('route_preview', Number(draft.formation.id), {route: routeIds}).catch(() => null),
+        stationaryPreview,
+      ]);
     if (revision !== viewerState.militaryPreviewRevision || viewerState.militaryMoveDraft !== draft) return;
+    if (exhaustion) forecast.exhaustion = exhaustion;
     window.dispatchEvent(
       new CustomEvent('map:movement-progress', {detail: {route, formation: draft.formation, forecast}}),
     );

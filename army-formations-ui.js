@@ -1,6 +1,7 @@
 // Армия на карте: выбор формирования, сведения о нём и построение маршрута движения.
-import {militaryApi, militaryOrderApi, militarySplitApi} from './supabase-api.js?v=population-losses-modular-20261220';
-import {emit, escape, showStatus, ui} from './ui-core.js?v=population-losses-modular-20261220';
+import {militaryApi, militaryOrderApi, militarySplitApi} from './supabase-api.js?v=exhaustion-20261221';
+import {emit, escape, showStatus, ui} from './ui-core.js?v=exhaustion-20261221';
+import {openExhaustionHistory} from './army-exhaustion-ui.js?v=exhaustion-20261221';
 
 export function closeMilitaryMapPopover() {
   ui.militaryMapPopover?.remove();
@@ -144,6 +145,11 @@ window.addEventListener('map:military-selected', event => {
     ) {
       const actions = document.createElement('div');
       actions.className = 'military-map-actions';
+      const history = document.createElement('button');
+      history.type = 'button';
+      history.textContent = 'История потерь';
+      history.onclick = () => { void openExhaustionHistory(Number(item.id), item.name || ''); };
+      actions.append(history);
       const move = document.createElement('button');
       move.type = 'button';
       move.textContent = fleet ? 'Задать морской маршрут' : 'Задать движение';
@@ -374,6 +380,13 @@ window.addEventListener('map:movement-progress', event => {
     forecastLines.push(`Маршрут недоступен: ${forecast.error}`);
   } else if (forecast) {
     forecastLines.push(`Стоимость маршрута: ${Number(forecast.cost)} / ${Number(forecast.limit)} провинций за ход.`);
+    if (forecast.exhaustion) {
+      const loss = Number(forecast.exhaustion.loss_percent || 0)
+        .toLocaleString('ru-RU', {maximumFractionDigits: 2});
+      forecastLines.push(
+        `Потери при марше: ${loss}% состава.`,
+      );
+    }
     if (naval) forecastLines.push('Конечная точка маршрута — доступный порт.');
     forecastLines.push(
       naval

@@ -32,7 +32,7 @@ if(!index.includes(`viewer.js?v=${tag}`)) fail(`index.html: не обновле�
 if(!index.includes(`viewer.css?v=${tag}`)) fail(`index.html: не обновлена версия viewer.css (${tag})`);
 const viewer=fs.readFileSync(path.join(root,'viewer.js'),'utf8');
 if(!viewer.includes(`from './ui.js?v=${tag}'`)) fail(`viewer.js: не обновлена версия ui.js (${tag})`);
-const uiModuleFiles=['ui.js','ui-core.js','account-ui.js','economy-ui.js','economy-config-ui.js','trade-ui.js','trade-proposal-ui.js','diplomacy-ui.js','army-ui.js','army-formations-ui.js','army-siege-ui.js','army-marker-ui.js','admin-ui.js','admin-modifiers-ui.js','admin-users-ui.js','admin-map-ui.js','state-ui.js','state-dynasty-ui.js','state-panels-ui.js','state-modifiers-ui.js','state-list-ui.js','state-province-names-ui.js','map-ui.js','map-actions-ui.js'];
+const uiModuleFiles=['ui.js','ui-core.js','account-ui.js','economy-ui.js','economy-config-ui.js','trade-ui.js','trade-proposal-ui.js','diplomacy-ui.js','army-ui.js','army-formations-ui.js','army-exhaustion-ui.js','army-siege-ui.js','army-marker-ui.js','admin-ui.js','admin-modifiers-ui.js','admin-users-ui.js','admin-map-ui.js','state-ui.js','state-dynasty-ui.js','state-panels-ui.js','state-modifiers-ui.js','state-list-ui.js','state-province-names-ui.js','map-ui.js','map-actions-ui.js'];
 for(const file of uiModuleFiles) if(!files.has(file)) fail(`отсутствует модуль интерфейса ${file}`);
 const ui=uiModuleFiles.map(file=>fs.readFileSync(path.join(root,file),'utf8')).join('\n');
 const viewerModuleFiles=['viewer.js','viewer-core.js','viewer-gl-ui.js','viewer-labels-ui.js','viewer-overlays-ui.js','viewer-draw-ui.js','viewer-military-ui.js','viewer-input-ui.js','viewer-data-ui.js'];

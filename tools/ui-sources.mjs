@@ -11,6 +11,7 @@ export const UI_MODULE_FILES = [
   'diplomacy-ui.js',
   'army-ui.js',
   'army-formations-ui.js',
+  'army-exhaustion-ui.js',
   'army-siege-ui.js',
   'army-marker-ui.js',
   'admin-map-ui.js',

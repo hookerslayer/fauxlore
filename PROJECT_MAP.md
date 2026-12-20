@@ -82,6 +82,7 @@
 | `diplomacy-ui.js` | «Дипломатия»: династические предложения, договоры, эмблемы государств. |
 | `army-ui.js` | Содержание армии, гарнизоны и крепости, набеги, общие хелперы военных карточек и маркеров. |
 | `army-formations-ui.js` | Формирования на карте: выбор, сведения и построение маршрута движения. |
+| `army-exhaustion-ui.js` | Общий диалог «История потерь» для таблицы армий и карточки формирования на карте. |
 | `army-siege-ui.js` | Панель осады и запуск новой осады из карточки маркера. |
 | `army-marker-ui.js` | Карточка маркера: сведения, переименование и предпросмотр перемещения. |
 | `admin-ui.js` | «Мастерская»: оболочка вкладок, трейты, осады, наёмники, экономические редакторы, вкладка «Потери» (`renderAdminPopulationLosses`) и очередь приказов. |
@@ -308,7 +309,7 @@
 | Карта: оверлеи, военные данные и загрузка | `viewer-overlays-ui.js`, `viewer-draw-ui.js`, `viewer-military-ui.js`, `viewer-data-ui.js` |
 | Панель государства, таблицы | `state-ui.js`, `state-list-ui.js`, `state-dynasty-ui.js`, `state-panels-ui.js`, `state-modifiers-ui.js`, `economy-ui.js`, `trade-ui.js`, `diplomacy-ui.js`, `table-tools.js` |
 | Профиль, вход, анкета, уведомления | `account-ui.js`, `ui.js`, `state-list-ui.js` |
-| Армия, флот, найм | `army-ui.js`, `army-formations-ui.js`, `military-ui.js`, `garrison-ui.js` → `military_api`, `garrison_api`, `military_city_mercenaries_api` |
+| Армия, флот, найм | `army-ui.js`, `army-formations-ui.js`, `military-ui.js`, `garrison-ui.js` → `military_api`, `garrison_api`, `military_city_mercenaries_api`; история и прогноз Истощения — `military_exhaustion_api` |
 | Городские наёмники Горожан | `military-ui.js` → `military_city_mercenaries_api`; SQL `city_mercenary_*` (`city_mercenary_capacity_from_parts`, `city_mercenary_composition_price`, `city_mercenary_state_summary`, `city_mercenary_finish_turn_before`) → `military_upkeep_summary`, `state_finance_forecast_prepared`; тесты `tools/test_city_mercenaries.sql`, `tools/test_city_mercenaries_ui.mjs` |
 | Колонизация | `map-actions-ui.js` (`openColonizationDialog`), `colonization_api` |
 | Осады | `army-siege-ui.js` (`mountSiegePanel`, пути `my/sieges`) → `fauxlore_api`, `military_api`, `garrison_api` |

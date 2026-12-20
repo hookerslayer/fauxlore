@@ -1,25 +1,25 @@
 // Страницы государства: обзор, провинции, династия, модификаторы, журнал,
 // рейтинг и производство. Вкладки экономики, торговли и дипломатии — в своих модулях.
-import {renderStateModifierTab} from './state-modifiers-ui.js?v=population-losses-modular-20261220';
+import {renderStateModifierTab} from './state-modifiers-ui.js?v=exhaustion-20261221';
 import {
   bindStateEmblem,
   renderColonizationMissions,
   renderStateJournal,
   renderStateRatings,
   renderTurnLimits,
-} from './state-panels-ui.js?v=population-losses-modular-20261220';
-import {renderDynasticDiplomacy} from './diplomacy-ui.js?v=population-losses-modular-20261220';
+} from './state-panels-ui.js?v=exhaustion-20261221';
+import {renderDynasticDiplomacy} from './diplomacy-ui.js?v=exhaustion-20261221';
 import {
   loadStateFinances,
   loadTaxEditor,
   productionTableHtml,
   renderStateEconomy,
-} from './economy-ui.js?v=population-losses-modular-20261220';
-import {renderMilitaryPanel} from './military-ui.js?v=population-losses-modular-20261220';
-import {renderStateDynastyTab} from './state-dynasty-ui.js?v=population-losses-modular-20261220';
-import {bindProvinceNameEditor} from './state-province-names-ui.js?v=population-losses-modular-20261220';
-import {stateDevelopmentGrowthApi} from './supabase-api.js?v=population-losses-modular-20261220';
-import {renderTradeDashboard} from './trade-ui.js?v=population-losses-modular-20261220';
+} from './economy-ui.js?v=exhaustion-20261221';
+import {renderMilitaryPanel} from './military-ui.js?v=exhaustion-20261221';
+import {renderStateDynastyTab} from './state-dynasty-ui.js?v=exhaustion-20261221';
+import {bindProvinceNameEditor} from './state-province-names-ui.js?v=exhaustion-20261221';
+import {stateDevelopmentGrowthApi} from './supabase-api.js?v=exhaustion-20261221';
+import {renderTradeDashboard} from './trade-ui.js?v=exhaustion-20261221';
 import {
   $,
   STATE_SECTIONS,
@@ -32,7 +32,7 @@ import {
   stateProvinceProjectionApi,
   ui,
   uiActions,
-} from './ui-core.js?v=population-losses-modular-20261220';
+} from './ui-core.js?v=exhaustion-20261221';
 import {refreshStateView} from './view-state.js?v=quiet-refresh-20261031';
 
 export function renderStateDetails(host, state, tab, provinces, isAdmin, cachedIndicators = null) {
@@ -963,7 +963,7 @@ export function renderStateDetails(host, state, tab, provinces, isAdmin, cachedI
   }
 }
 
-export {renderStateModifierTab} from './state-modifiers-ui.js?v=population-losses-modular-20261220';
+export {renderStateModifierTab} from './state-modifiers-ui.js?v=exhaustion-20261221';
 
 export {
   bindStateEmblem,
@@ -971,4 +971,4 @@ export {
   renderStateJournal,
   renderStateRatings,
   renderTurnLimits,
-} from './state-panels-ui.js?v=population-losses-modular-20261220';
+} from './state-panels-ui.js?v=exhaustion-20261221';

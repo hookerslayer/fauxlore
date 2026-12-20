@@ -11,7 +11,7 @@ import {
   TERRAIN_FIELD_CONFIG,
   $,
   ui,
-} from './ui-core.js?v=population-losses-modular-20261220';
+} from './ui-core.js?v=exhaustion-20261221';
 
 export const TRADE_STATUS_VALUES = [
   'Отсутствует',

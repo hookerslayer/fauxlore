@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict EGL7B0ZIa2hCKbansicUPWlTi5jRTEnTMXucgf5ZYMUWTNLqSuFZbxq2NB338ho
+\restrict rJMvYutnbOtNXgpN2kN0gUbp87ylYJIJLcJEqzEQHTx0qFLv14kL7QAyeyw4fkG
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -1534,6 +1534,72 @@ end $$;
 
 
 --
+-- Name: apply_military_march_exhaustion(bigint); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.apply_military_march_exhaustion(p_order_id bigint) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  o fauxlore.military_orders;
+  f fauxlore.military_formations;
+  cal fauxlore.game_calendar;
+  preview jsonb;
+  v_pct numeric;
+  v_before integer;
+  v_lost integer;
+  losses jsonb;
+  st record;
+  v_pop bigint;
+  v_any integer:=0;
+  v_cause text;
+  v_result integer;
+begin
+  select * into o from fauxlore.military_orders where id=p_order_id and status='approved';
+  if not found then return 0; end if;
+  select * into f from fauxlore.military_formations where id=o.formation_id and active for update;
+  if not found then return 0; end if;
+  select * into cal from fauxlore.game_calendar where singleton;
+  preview:=fauxlore.military_march_exhaustion_for_route(f.state_id,f.domain,o.route,cal.turn);
+  v_pct:=coalesce((preview->>'loss_percent')::numeric,0);
+  if v_pct<=0 then return 0; end if;
+  perform set_config('fauxlore.exhaustion_internal','1',true);
+  v_cause:='Марш по приказу №'||o.id||': '||(array_length(o.route,1)-1)||' переход(ов)';
+  if f.domain='land' then
+    v_before:=fauxlore.military_exhaustion_eligible_count(f.id);
+    if v_before>0 then
+      select x.o_losses,x.o_lost into losses,v_lost
+        from fauxlore.military_apply_ground_exhaustion_losses(f.id,v_pct) x;
+      if coalesce(v_lost,0)>0 then
+        perform fauxlore.military_exhaustion_note(
+          'march:'||cal.year||':'||cal.turn||':army:'||f.id||':'||o.id,
+          f.state_id,f,cal.year,cal.turn,'march',v_cause,null,o.route,o.id,
+          null,null,(preview->>'season_factor')::numeric,null,v_pct,v_before,v_lost,0,0,0,losses,'[]'::jsonb);
+        v_any:=1;
+      end if;
+    end if;
+  elsif f.domain='naval' then
+    v_result:=fauxlore.military_apply_naval_exhaustion_step(f,v_pct,'march',v_cause,cal.year,cal.turn,o.id);
+    v_any:=case when v_result>0 then 1 else 0 end;
+  end if;
+  for st in
+    select distinct state_id from fauxlore.military_exhaustion_events
+    where order_id=o.id and kind='march' and year=cal.year and turn=cal.turn
+  loop
+    select coalesce(sum(total_loss),0)::bigint into v_pop from fauxlore.military_exhaustion_events
+      where order_id=o.id and kind='march' and year=cal.year and turn=cal.turn and state_id=st.state_id;
+    if v_pop>0 and exists(select 1 from fauxlore.state_profiles where state_id=st.state_id) then
+      perform fauxlore.apply_state_population_loss(st.state_id,v_pop,'Истощение',null);
+    end if;
+  end loop;
+  perform set_config('fauxlore.exhaustion_internal','0',true);
+  return v_any;
+end
+$$;
+
+
+--
 -- Name: apply_permanent_development_on_turn(); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
@@ -1711,6 +1777,68 @@ begin
     end if;
   end loop;
   return applied;
+end
+$$;
+
+
+--
+-- Name: apply_state_population_loss(integer, bigint, text, bigint); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.apply_state_population_loss(target_state integer, amount bigint, p_source text DEFAULT 'Потери'::text, p_actor bigint DEFAULT NULL::bigint) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  state_name text;
+  total_population bigint;
+  affected_provinces integer;
+  v_actor bigint;
+  r record;
+begin
+  if amount is null or amount<=0 then raise sqlstate '22023' using message='Размер потерь должен быть положительным целым числом'; end if;
+  select c.name into state_name from fauxlore.map_categories c join fauxlore.state_profiles sp on sp.state_id=c.id
+    where c.layer='states' and c.id=target_state;
+  if not found then raise sqlstate 'P0002' using message='Государство не найдено'; end if;
+  perform 1 from fauxlore.state_profiles sp where sp.state_id=target_state for update;
+  perform 1 from fauxlore.provinces p
+    join fauxlore.province_values v on v.province_id=p.id and v.layer='states' and v.category_id=target_state
+    where p.kind='land' order by p.id for update of p;
+  select coalesce((fauxlore.state_land_totals(target_state)->>'population')::bigint,0) into total_population;
+  if total_population<=0 then raise sqlstate '22023' using message='В государстве нет населения'; end if;
+  if amount>total_population then raise sqlstate '22023' using message='Потери не могут превышать население государства'; end if;
+  v_actor:=coalesce(p_actor,
+    (select a.id from fauxlore.accounts a where a.role='admin' order by a.id limit 1),
+    (select a.id from fauxlore.accounts a order by a.id limit 1));
+  affected_provinces:=0;
+  for r in
+    with owned as (
+      select p.id,p.population::bigint population from fauxlore.provinces p
+        join fauxlore.province_values v on v.province_id=p.id and v.layer='states' and v.category_id=target_state
+        where p.kind='land'
+    ), prepared as (
+      -- floor обязателен: приведение numeric к bigint в PostgreSQL округляет,
+      -- из-за чего сумма долей могла превысить amount на маленьких провинциях.
+      select id,floor(amount::numeric*population::numeric/total_population)::bigint base_loss,
+        mod(amount::numeric*population::numeric,total_population::numeric)::bigint remainder from owned
+    ), ranked as (
+      select id,base_loss,row_number() over(order by remainder desc,id) rank_order,
+        amount-sum(base_loss) over() leftover from prepared
+    )
+    select id,(base_loss+case when rank_order<=leftover then 1 else 0 end)::bigint loss_amount from ranked
+    order by id
+  loop
+    if r.loss_amount>0 then
+      update fauxlore.provinces set population=population-r.loss_amount where id=r.id;
+      insert into fauxlore.instant_modifier_events(state_id,province_id,effect_key,value,source,created_by)
+        values(target_state,r.id,'population',-r.loss_amount,coalesce(nullif(btrim(p_source),''),'Потери'),v_actor);
+      affected_provinces:=affected_provinces+1;
+    end if;
+  end loop;
+  update fauxlore._settings set value_json=to_jsonb((value_json#>>'{}')::bigint+1) where key='data_revision';
+  return jsonb_build_object('id',target_state,'name',state_name,'loss',amount,
+    'population_before',total_population,'population_after',total_population-amount,
+    'provinces_affected',affected_provinces);
 end
 $$;
 
@@ -7099,6 +7227,219 @@ end $$;
 
 
 --
+-- Name: military_apply_ground_exhaustion_losses(bigint, numeric); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.military_apply_ground_exhaustion_losses(p_formation_id bigint, p_rate_percent numeric, OUT o_losses jsonb, OUT o_lost integer) RETURNS record
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  v_ids bigint[];
+  v_names text[];
+  v_original integer[];
+  v_left integer[];
+  v_total integer:=0;
+  v_expected numeric;
+  v_draws integer:=0;
+  v_roll numeric;
+  v_acc numeric;
+  v_i integer;
+  v_original_total integer;
+begin
+  o_losses:='[]'::jsonb; o_lost:=0;
+  if p_rate_percent is null or p_rate_percent<=0 then return; end if;
+  select array_agg(fu.unit_id order by fu.unit_id),array_agg(u.name order by fu.unit_id),
+         array_agg(fu.quantity order by fu.unit_id),sum(fu.quantity)::integer
+    into v_ids,v_names,v_original,v_total
+  from fauxlore.military_formation_units fu
+  join fauxlore.military_unit_catalog u on u.id=fu.unit_id
+  where fu.formation_id=p_formation_id and fu.quantity>0 and u.category in ('Пехота','Кавалерия');
+  if coalesce(v_total,0)<=0 then return; end if;
+  v_left:=v_original;
+  v_original_total:=v_total;
+  v_expected:=v_total*p_rate_percent/100;
+  v_draws:=least(v_total,greatest(0,floor(v_expected+random())::integer));
+  for i in 1..v_draws loop
+    v_roll:=random()*v_total;
+    v_acc:=0;
+    for j in 1..array_length(v_left,1) loop
+      v_acc:=v_acc+v_left[j];
+      if v_roll<v_acc and v_left[j]>0 then
+        v_left[j]:=v_left[j]-1;
+        exit;
+      end if;
+    end loop;
+    v_total:=v_total-1;
+  end loop;
+  for j in 1..array_length(v_ids,1) loop
+    if v_original[j]>v_left[j] then
+      o_lost:=o_lost+(v_original[j]-v_left[j]);
+      o_losses:=o_losses||jsonb_build_array(jsonb_build_object(
+        'unit_id',v_ids[j],'name',v_names[j],'quantity',v_original[j]-v_left[j]));
+      if v_left[j]=0 then
+        delete from fauxlore.military_formation_units where formation_id=p_formation_id and unit_id=v_ids[j];
+      else
+        update fauxlore.military_formation_units set quantity=v_left[j]
+          where formation_id=p_formation_id and unit_id=v_ids[j];
+      end if;
+    end if;
+  end loop;
+  if not exists(select 1 from fauxlore.military_formation_units where formation_id=p_formation_id and quantity>0) then
+    update fauxlore.military_formations
+      set active=false,transported_by=null,crew_current=case when domain='naval' then 0 else crew_current end
+      where id=p_formation_id;
+  end if;
+end
+$$;
+
+
+--
+-- Name: military_formations; Type: TABLE; Schema: fauxlore; Owner: -
+--
+
+CREATE TABLE fauxlore.military_formations (
+    id bigint NOT NULL,
+    state_id integer,
+    name text NOT NULL,
+    domain text NOT NULL,
+    kind text DEFAULT 'regular'::text NOT NULL,
+    province_id integer NOT NULL,
+    leader_id bigint,
+    mercenary_group_id bigint,
+    active boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    free_upkeep_quantity integer DEFAULT 0 NOT NULL,
+    position_x double precision NOT NULL,
+    position_y double precision NOT NULL,
+    transported_by bigint,
+    naval_state jsonb DEFAULT '[]'::jsonb NOT NULL,
+    raid_success_turn integer,
+    raid_success_count smallint DEFAULT 0 NOT NULL,
+    raid_blocked_turn integer,
+    crew_current integer,
+    CONSTRAINT military_formations_crew_current_check CHECK (((crew_current IS NULL) OR (crew_current >= 0))),
+    CONSTRAINT military_formations_domain_check CHECK ((domain = ANY (ARRAY['land'::text, 'naval'::text]))),
+    CONSTRAINT military_formations_free_upkeep_quantity_check CHECK ((free_upkeep_quantity >= 0)),
+    CONSTRAINT military_formations_kind_check CHECK ((kind = ANY (ARRAY['regular'::text, 'mercenary'::text, 'militia'::text]))),
+    CONSTRAINT military_formations_name_check CHECK (((length(btrim(name)) >= 2) AND (length(btrim(name)) <= 100))),
+    CONSTRAINT military_formations_naval_state_check CHECK ((jsonb_typeof(naval_state) = 'array'::text))
+);
+
+
+--
+-- Name: COLUMN military_formations.crew_current; Type: COMMENT; Schema: fauxlore; Owner: -
+--
+
+COMMENT ON COLUMN fauxlore.military_formations.crew_current IS 'Текущая численность матросов флота. Полная численность выводится из состава кораблей; для сухопутных формирований NULL.';
+
+
+--
+-- Name: military_apply_naval_exhaustion_step(fauxlore.military_formations, numeric, text, text, integer, integer, bigint); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.military_apply_naval_exhaustion_step(fleet_row fauxlore.military_formations, p_rate_percent numeric, p_kind text, p_cause text, p_year integer, p_turn integer, p_order bigint DEFAULT NULL::bigint) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  v_crew integer;
+  v_initial integer;
+  v_sailor_loss integer:=0;
+  v_sailor_before integer:=0;
+  v_threshold boolean:=false;
+  v_after integer;
+  v_hulls integer:=0;
+  v_hull_losses jsonb:='[]'::jsonb;
+  army fauxlore.military_formations;
+  losses jsonb;
+  lost integer;
+  v_roads integer[]:=null;
+  v_seq integer:=0;
+  v_any boolean:=false;
+begin
+  perform set_config('fauxlore.exhaustion_internal','1',true);
+  if fleet_row.domain<>'naval' or not fleet_row.active or p_rate_percent<=0 then return 0; end if;
+  v_crew:=coalesce(fleet_row.crew_current,fauxlore.military_fleet_initial_crew(fleet_row.id));
+  v_initial:=fauxlore.military_fleet_initial_crew(fleet_row.id);
+  v_sailor_before:=v_crew;
+  if v_crew>0 and v_initial>0 then
+    v_sailor_loss:=least(v_crew,greatest(0,floor(v_crew*p_rate_percent/100+random())::integer));
+    update fauxlore.military_formations set crew_current=greatest(0,coalesce(crew_current,v_crew)-v_sailor_loss)
+      where id=fleet_row.id;
+    v_crew:=v_crew-v_sailor_loss;
+  end if;
+  -- Десант получает тот же процент одновременно с матросами.
+  for army in
+    select * from fauxlore.military_formations
+    where active and domain='land' and transported_by=fleet_row.id
+    order by id for update
+  loop
+    if fauxlore.military_exhaustion_eligible_count(army.id)>0 then
+      select x.o_losses,x.o_lost into losses,lost
+        from fauxlore.military_apply_ground_exhaustion_losses(army.id,p_rate_percent) x;
+      if coalesce(lost,0)>0 then
+        v_seq:=v_seq+1;
+        perform fauxlore.military_exhaustion_note(
+          p_kind||':'||p_year||':'||p_turn||':army:'||army.id||':'||coalesce(p_order,0)||':'||v_seq,
+          army.state_id,army,p_year,p_turn,p_kind,'Истощение на борту флота',fleet_row.province_id,
+          null,p_order,null,null,null,null,p_rate_percent,fauxlore.military_exhaustion_eligible_count(army.id)+lost,
+          lost,0,0,0,losses,'[]'::jsonb);
+        v_any:=true;
+      end if;
+    end if;
+  end loop;
+  v_threshold:=v_initial>0 and v_crew::numeric<=v_initial::numeric*0.30;
+  if v_threshold then
+    select coalesce(sum(fu.quantity),0)::integer,
+           coalesce(jsonb_agg(jsonb_build_object('unit_id',fu.unit_id,'name',u.name,'quantity',fu.quantity)),'[]'::jsonb)
+      into v_hulls,v_hull_losses
+    from fauxlore.military_formation_units fu join fauxlore.military_unit_catalog u on u.id=fu.unit_id
+    where fu.formation_id=fleet_row.id and fu.quantity>0 and u.domain='naval';
+    v_sailor_loss:=v_sailor_loss+v_crew;
+    update fauxlore.military_formations set crew_current=0,active=false where id=fleet_row.id;
+    delete from fauxlore.military_formation_units where formation_id=fleet_row.id;
+    -- Гибель корабля забирает весь оставшийся десант.
+    for army in
+      select * from fauxlore.military_formations
+      where active and domain='land' and transported_by=fleet_row.id order by id for update
+    loop
+      select coalesce(sum(fu.quantity),0)::integer,
+             coalesce(jsonb_agg(jsonb_build_object('unit_id',fu.unit_id,'name',u.name,'quantity',fu.quantity)),'[]'::jsonb)
+        into lost,losses
+      from fauxlore.military_formation_units fu join fauxlore.military_unit_catalog u on u.id=fu.unit_id
+      where fu.formation_id=army.id and fu.quantity>0;
+      if coalesce(lost,0)>0 then
+        delete from fauxlore.military_formation_units where formation_id=army.id;
+        update fauxlore.military_formations set active=false,transported_by=null,leader_id=null where id=army.id;
+        v_seq:=v_seq+1;
+        perform fauxlore.military_exhaustion_note(
+          p_kind||':'||p_year||':'||p_turn||':wreck-army:'||army.id||':'||coalesce(p_order,0)||':'||v_seq,
+          army.state_id,army,p_year,p_turn,p_kind,'Корабль затонул из-за потерь экипажа',fleet_row.province_id,
+          null::integer[],p_order,null::numeric,null::numeric,null::numeric,100::numeric,100::numeric,lost,lost,0,0,0,losses,'[]'::jsonb);
+        v_any:=true;
+      else
+        update fauxlore.military_formations set active=false,transported_by=null,leader_id=null where id=army.id;
+      end if;
+    end loop;
+  end if;
+  if v_sailor_loss>0 or v_hulls>0 then
+    perform fauxlore.military_exhaustion_note(
+      p_kind||':'||p_year||':'||p_turn||':navy:'||fleet_row.id||':'||coalesce(p_order,0),
+      fleet_row.state_id,fleet_row,p_year,p_turn,p_kind,
+      case when v_threshold then p_cause||'; потеряны все корабли' else p_cause end,
+      fleet_row.province_id,null::integer[],p_order,null::numeric,null::numeric,null::numeric,case when v_threshold then 100 else p_rate_percent end,
+      case when v_threshold then 100 else p_rate_percent end,
+      0,0,v_sailor_before,v_sailor_loss,v_hulls,'[]'::jsonb,v_hull_losses);
+    v_any:=true;
+  end if;
+  perform set_config('fauxlore.exhaustion_internal','0',true);
+  return case when v_any then 1 else 0 end;
+end
+$$;
+
+
+--
 -- Name: military_capital_created(); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
@@ -7167,6 +7508,189 @@ $$;
 
 
 --
+-- Name: military_exhaustion_eligible_count(bigint); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.military_exhaustion_eligible_count(p_formation_id bigint) RETURNS integer
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select coalesce(sum(fu.quantity),0)::integer
+  from fauxlore.military_formation_units fu
+  join fauxlore.military_unit_catalog u on u.id=fu.unit_id
+  where fu.formation_id=p_formation_id and fu.quantity>0
+    and u.category in ('Пехота','Кавалерия');
+$$;
+
+
+--
+-- Name: military_exhaustion_geography(integer, integer, text); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.military_exhaustion_geography(target_state integer, p_province_id integer, p_domain text) RETURNS TABLE(exhausted boolean, geography numeric)
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  p fauxlore.provinces;
+  owner_id integer;
+  climate_name text;
+  lf numeric:=0;
+  rf numeric:=0;
+  cf numeric:=0;
+  base numeric:=0;
+  safe_port boolean:=false;
+  any_port boolean:=false;
+  port_state integer;
+begin
+  select * into p from fauxlore.provinces where id=p_province_id;
+  if not found then return query select false,0::numeric; return; end if;
+  if p_domain='land' then
+    if p.kind<>'land' then return query select false,0::numeric; return; end if;
+    select pv.category_id into owner_id
+      from fauxlore.province_values pv
+      where pv.province_id=p.id and pv.layer='states' limit 1;
+    if owner_id is not null then
+      if owner_id=target_state or not fauxlore.military_states_at_war(target_state,owner_id) then
+        return query select false,0::numeric; return;
+      end if;
+      base:=10;
+    end if;
+    select c.name into climate_name
+      from fauxlore.province_values pv
+      join fauxlore.map_categories c on c.layer='climate' and c.id=pv.category_id
+      where pv.province_id=p.id and pv.layer='climate' limit 1;
+    cf:=case climate_name when 'Тропический' then 20 when 'Холодный' then 20 else 0 end;
+    lf:=case p.landform when 'forest' then 5 when 'marsh' then 30 when 'ephemeral_wastes' then 100 else 0 end;
+    rf:=case p.relief when 'hills' then 15 when 'mountains' then 30 when 'high_mountains' then 60 else 0 end;
+    return query select true,(base+cf+lf+rf)::numeric;
+    return;
+  end if;
+  if p_domain='naval' then
+    if p.kind<>'sea' then return query select false,0::numeric; return; end if;
+    for port_state in
+      select m.state_id from fauxlore.map_markers m
+      where m.province_id=p.id and m.type='port'
+    loop
+      any_port:=true;
+      if port_state is null or port_state=target_state
+         or not fauxlore.military_states_at_war(target_state,port_state) then
+        safe_port:=true;
+      end if;
+    end loop;
+    if safe_port then return query select false,0::numeric; return; end if;
+    if any_port then return query select true,0::numeric; return; end if;
+    if exists(
+      select 1 from fauxlore.map_adjacency a
+      cross join lateral jsonb_array_elements_text(coalesce(a.neighbors->p.id::text,'[]'::jsonb)) n(value)
+      join fauxlore.provinces nl on nl.id=n.value::integer and nl.kind='land'
+      where a.singleton
+    ) then
+      return query select true,10::numeric;
+    else
+      return query select true,30::numeric;
+    end if;
+    return;
+  end if;
+  return query select false,0::numeric;
+end
+$$;
+
+
+--
+-- Name: military_exhaustion_note(text, integer, fauxlore.military_formations, integer, integer, text, text, integer, integer[], bigint, numeric, numeric, numeric, numeric, numeric, integer, integer, integer, integer, integer, jsonb, jsonb); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.military_exhaustion_note(p_event_key text, p_state integer, p_formation fauxlore.military_formations, p_year integer, p_turn integer, p_kind text, p_cause text, p_province integer, p_route integer[], p_order bigint, p_geo numeric, p_supply numeric, p_season numeric, p_level numeric, p_percent numeric, p_eligible_before integer, p_eligible_lost integer, p_sailors_before integer, p_sailors_lost integer, p_ships_lost integer, p_unit_losses jsonb, p_hull_losses jsonb) RETURNS void
+    LANGUAGE sql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  insert into fauxlore.military_exhaustion_events(
+    event_key,state_id,formation_id,formation_name,domain,year,turn,kind,cause,province_id,route,order_id,
+    geography_exhaustion,supply_exhaustion,season_factor,exhaustion_level,loss_percent,
+    eligible_before,eligible_lost,sailors_before,sailors_lost,ships_lost,total_loss,unit_losses,hull_losses
+  ) values (
+    p_event_key,p_state,p_formation.id,p_formation.name,p_formation.domain,p_year,p_turn,p_kind,p_cause,
+    p_province,p_route,p_order,p_geo,p_supply,p_season,coalesce(p_level,0),p_percent,
+    p_eligible_before,p_eligible_lost,p_sailors_before,p_sailors_lost,p_ships_lost,
+    p_eligible_lost+p_sailors_lost,p_unit_losses,p_hull_losses
+  );
+$$;
+
+
+--
+-- Name: military_exhaustion_preview_land(bigint); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.military_exhaustion_preview_land(p_formation_id bigint) RETURNS TABLE(province_id integer, loss_percent numeric)
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  f fauxlore.military_formations;
+  v_base numeric;
+  v_season numeric;
+begin
+  select * into f from fauxlore.military_formations where id=p_formation_id;
+  if not found then return; end if;
+  v_base:=fauxlore.military_land_supply_base(f.id);
+  v_season:=fauxlore.military_exhaustion_season((select turn from fauxlore.game_calendar where singleton));
+  return query
+    select p.id,
+      case when ge.exhausted then
+        trunc(least(100,greatest(0,
+          (ge.geography+greatest(v_base-5*coalesce(p.development,0),0))*v_season))/10)::numeric
+      else 0::numeric end
+    from fauxlore.provinces p
+    cross join lateral fauxlore.military_exhaustion_geography(f.state_id,p.id,'land') ge
+    where p.kind='land';
+end
+$$;
+
+
+--
+-- Name: military_exhaustion_preview_naval(bigint); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.military_exhaustion_preview_naval(p_formation_id bigint) RETURNS TABLE(province_id integer, loss_percent numeric)
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  f fauxlore.military_formations;
+  v_base numeric;
+  v_season numeric;
+begin
+  select * into f from fauxlore.military_formations where id=p_formation_id;
+  if not found then return; end if;
+  v_base:=fauxlore.military_fleet_supply_base(f.id);
+  v_season:=fauxlore.military_exhaustion_season((select turn from fauxlore.game_calendar where singleton));
+  return query
+    select p.id,
+      case when ge.exhausted then
+        trunc(least(100,greatest(0,
+          (ge.geography+greatest(v_base-5*coalesce(p.development,0),0))*v_season))/10)::numeric
+      else 0::numeric end
+    from fauxlore.provinces p
+    cross join lateral fauxlore.military_exhaustion_geography(f.state_id,p.id,'naval') ge
+    where p.kind='sea';
+end
+$$;
+
+
+--
+-- Name: military_exhaustion_season(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.military_exhaustion_season(p_turn integer) RETURNS numeric
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO ''
+    AS $$
+  select case when p_turn % 2 = 1 then 1::numeric else 1.5::numeric end;
+$$;
+
+
+--
 -- Name: military_finish_turn(); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
@@ -7209,6 +7733,64 @@ $$;
 
 
 --
+-- Name: military_fleet_initial_crew(bigint); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.military_fleet_initial_crew(p_formation_id bigint) RETURNS integer
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select coalesce(sum(fu.quantity*u.recruit_cost),0)::integer
+  from fauxlore.military_formation_units fu
+  join fauxlore.military_unit_catalog u on u.id=fu.unit_id
+  where fu.formation_id=p_formation_id and u.domain='naval' and fu.quantity>0;
+$$;
+
+
+--
+-- Name: military_fleet_supply_base(bigint); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.military_fleet_supply_base(p_formation_id bigint) RETURNS numeric
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  v numeric:=0;
+  v_crew integer;
+  v_ship numeric:=0;
+  a record;
+begin
+  select coalesce(sum(case when u.domain='naval' then fu.quantity*u.recruit_cost
+                           when u.category in ('Осада','Артиллерия') or u.domain='siege'
+                             then fu.quantity*u.recruit_cost else fu.quantity end),0),
+         coalesce(sum(case when u.name='Маркитант' then fu.quantity else 0 end),0),
+         coalesce(sum(case u.name when 'Когг' then -100*fu.quantity when 'Галеас' then -500*fu.quantity
+                                  when 'Неф' then -700*fu.quantity else 0 end),0)
+    into v,v_crew,v_ship
+  from fauxlore.military_formation_units fu
+  join fauxlore.military_unit_catalog u on u.id=fu.unit_id
+  where fu.formation_id=p_formation_id and fu.quantity>0;
+  select coalesce(f.crew_current,fauxlore.military_fleet_initial_crew(f.id)) into v_crew
+    from fauxlore.military_formations f where f.id=p_formation_id;
+  -- В v уже входят полные экипажи кораблей; заменяем их на текущих матросов.
+  select v - coalesce(sum(fu.quantity*u.recruit_cost),0) + coalesce(v_crew,0)
+    into v
+  from fauxlore.military_formation_units fu
+  join fauxlore.military_unit_catalog u on u.id=fu.unit_id
+  where fu.formation_id=p_formation_id and fu.quantity>0 and u.domain='naval';
+  for a in
+    select ar.id from fauxlore.military_formations ar
+    where ar.active and ar.domain='land' and ar.transported_by=p_formation_id
+  loop
+    v:=v+fauxlore.military_land_supply_base(a.id);
+  end loop;
+  return v+coalesce(v_ship,0);
+end
+$$;
+
+
+--
 -- Name: military_initialize_state(); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
@@ -7228,6 +7810,61 @@ begin
  end if;
  return new;
 end $$;
+
+
+--
+-- Name: military_land_supply_base(bigint); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.military_land_supply_base(p_formation_id bigint) RETURNS numeric
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  with c as (
+    select
+      coalesce(sum(case when u.category in ('Осада','Артиллерия') or u.domain='siege'
+                        then fu.quantity*u.recruit_cost else fu.quantity end),0) as units,
+      coalesce(sum(case when u.name='Маркитант' then fu.quantity else 0 end),0) as sutlers
+    from fauxlore.military_formation_units fu
+    join fauxlore.military_unit_catalog u on u.id=fu.unit_id
+    where fu.formation_id=p_formation_id and fu.quantity>0
+  )
+  select (units-10*sutlers)::numeric from c;
+$$;
+
+
+--
+-- Name: military_march_exhaustion_for_route(integer, text, integer[], integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.military_march_exhaustion_for_route(p_state integer, p_domain text, p_route integer[], p_turn integer) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  i integer;
+  g record;
+  v_season numeric:=fauxlore.military_exhaustion_season(p_turn);
+  v_survive numeric:=1;
+  v_stat numeric;
+  v_march numeric;
+  v_pct numeric;
+begin
+  if p_route is null or array_length(p_route,1)<2 then
+    return jsonb_build_object('loss_percent',0,'season_factor',v_season);
+  end if;
+  for i in 2..array_length(p_route,1) loop
+    select * into g from fauxlore.military_exhaustion_geography(p_state,p_route[i],p_domain);
+    if coalesce(g.exhausted,false) and coalesce(g.geography,0)>0 then
+      v_stat:=trunc(least(100,greatest(0,g.geography*v_season))/10);
+      v_march:=v_stat/3.0;
+      v_survive:=v_survive*(1-v_march/100);
+    end if;
+  end loop;
+  v_pct:=round((1-v_survive)*100,4);
+  return jsonb_build_object('loss_percent',v_pct,'season_factor',v_season);
+end
+$$;
 
 
 --
@@ -7664,6 +8301,23 @@ $$;
 
 
 --
+-- Name: military_order_exhaustion_trigger(); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.military_order_exhaustion_trigger() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+begin
+  if NEW.status='approved' and OLD.status is distinct from 'approved' then
+    perform fauxlore.apply_military_march_exhaustion(NEW.id);
+  end if;
+  return NEW;
+end
+$$;
+
+
+--
 -- Name: military_order_set_turn(); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
@@ -7789,6 +8443,22 @@ begin
    from fauxlore.account_states a where a.state_id=sid;
   return jsonb_build_object('project_id',project_key,'cost',cost_value,'turns',1);
 end
+$$;
+
+
+--
+-- Name: military_states_at_war(integer, integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.military_states_at_war(a integer, b integer) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select a is not null and b is not null and a<>b and exists(
+    select 1 from fauxlore.military_wars w
+    where w.active
+      and ((w.attacker_id=a and w.defender_id=b) or (w.attacker_id=b and w.defender_id=a))
+  );
 $$;
 
 
@@ -10306,7 +10976,165 @@ end $$;
 CREATE FUNCTION fauxlore.resolve_military_attrition(year_value integer, turn_value integer) RETURNS integer
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO ''
-    AS $$ begin return 0; end $$;
+    AS $$
+declare
+  f fauxlore.military_formations;
+  g record;
+  p fauxlore.provinces;
+  v_season numeric:=fauxlore.military_exhaustion_season(turn_value);
+  v_supply numeric;
+  v_total numeric;
+  v_rate numeric;
+  v_before integer;
+  v_affected integer:=0;
+  v_crew integer;
+  v_initial integer;
+  v_sailor_loss integer;
+  v_sea_supply numeric;
+  losses jsonb;
+  lost integer;
+  st record;
+  v_pop bigint;
+begin
+  perform set_config('fauxlore.exhaustion_internal','1',true);
+  -- Сухопутные армии, не находящиеся на борту.
+  for f in
+    select * from fauxlore.military_formations
+    where active and domain='land' and transported_by is null order by id for update
+  loop
+    select * into g from fauxlore.military_exhaustion_geography(f.state_id,f.province_id,'land');
+    if coalesce(g.exhausted,false) then
+      select * into p from fauxlore.provinces where id=f.province_id;
+      v_supply:=fauxlore.military_land_supply_base(f.id)-5*coalesce(p.development,0);
+      v_total:=g.geography+greatest(v_supply,0);
+      v_rate:=trunc(least(100,greatest(0,v_total*v_season))/10);
+      if v_rate>0 then
+        v_before:=fauxlore.military_exhaustion_eligible_count(f.id);
+        if v_before>0 then
+          select x.o_losses,x.o_lost into losses,lost
+            from fauxlore.military_apply_ground_exhaustion_losses(f.id,v_rate) x;
+          if coalesce(lost,0)>0 then
+            perform fauxlore.military_exhaustion_note(
+              'turn:'||year_value||':'||turn_value||':army:'||f.id,f.state_id,f,year_value,turn_value,'stationary',
+              'Стоянка: '||case when v_supply>0 then 'географическое истощение и истощение снабжения' else 'географическое истощение' end,
+              f.province_id,null,null,g.geography,v_supply,v_season,
+              least(100,greatest(0,v_total*v_season)),v_rate,v_before,lost,0,0,0,losses,'[]'::jsonb);
+            v_affected:=v_affected+1;
+          end if;
+        end if;
+      end if;
+    end if;
+  end loop;
+
+  -- Флоты в море; экипаж и десант получают один процент одновременно.
+  for f in
+    select * from fauxlore.military_formations
+    where active and domain='naval' order by id for update
+  loop
+    select * into g from fauxlore.military_exhaustion_geography(f.state_id,f.province_id,'naval');
+    if coalesce(g.exhausted,false) then
+      select * into p from fauxlore.provinces where id=f.province_id;
+      v_sea_supply:=fauxlore.military_fleet_supply_base(f.id)-5*coalesce(p.development,0);
+      v_total:=g.geography+greatest(v_sea_supply,0);
+      v_rate:=trunc(least(100,greatest(0,v_total*v_season))/10);
+      if v_rate>0 then
+        v_crew:=coalesce(f.crew_current,fauxlore.military_fleet_initial_crew(f.id));
+        v_initial:=fauxlore.military_fleet_initial_crew(f.id);
+        v_sailor_loss:=case when v_crew>0 and v_initial>0 then least(v_crew,greatest(0,floor(v_crew*v_rate/100+random())::integer)) else 0 end;
+        -- Сначала обычные потери экипажа и десанта; порог проверяется после них.
+        update fauxlore.military_formations set crew_current=greatest(0,v_crew-v_sailor_loss) where id=f.id;
+        -- Временное состояние с новым экипажем нужно для общей функции шага.
+        perform 1;
+        -- Применяем десант и возможную гибель кораблей тем же серверным путём.
+        -- military_apply_naval_exhaustion_step не должен повторно списать матросов,
+        -- поэтому передаём ему уже рассчитанный остаток как отдельную операцию ниже.
+        declare
+          v_after integer:=greatest(0,v_crew-v_sailor_loss);
+          v_threshold boolean:=v_initial>0 and v_after::numeric<=v_initial::numeric*0.30;
+          v_hulls integer:=0;
+          v_hull_losses jsonb:='[]'::jsonb;
+          army fauxlore.military_formations;
+          v_seq integer:=0;
+        begin
+          for army in
+            select * from fauxlore.military_formations a
+            where a.active and a.domain='land' and a.transported_by=f.id order by a.id for update
+          loop
+            if fauxlore.military_exhaustion_eligible_count(army.id)>0 then
+              select x.o_losses,x.o_lost into losses,lost
+                from fauxlore.military_apply_ground_exhaustion_losses(army.id,v_rate) x;
+              if coalesce(lost,0)>0 then
+                v_seq:=v_seq+1;
+                perform fauxlore.military_exhaustion_note(
+                  'turn:'||year_value||':'||turn_value||':army:'||army.id||':cargo:'||v_seq,
+                  army.state_id,army,year_value,turn_value,'stationary','Истощение на борту флота',f.province_id,
+                  null,null,g.geography,v_sea_supply,v_season,least(100,greatest(0,v_total*v_season)),v_rate,
+                  fauxlore.military_exhaustion_eligible_count(army.id)+lost,lost,0,0,0,losses,'[]'::jsonb);
+                v_affected:=v_affected+1;
+              end if;
+            end if;
+          end loop;
+          if v_threshold then
+            select coalesce(sum(fu.quantity),0)::integer,
+                   coalesce(jsonb_agg(jsonb_build_object('unit_id',fu.unit_id,'name',u.name,'quantity',fu.quantity)),'[]'::jsonb)
+              into v_hulls,v_hull_losses
+            from fauxlore.military_formation_units fu join fauxlore.military_unit_catalog u on u.id=fu.unit_id
+            where fu.formation_id=f.id and fu.quantity>0 and u.domain='naval';
+            update fauxlore.military_formations set crew_current=0,active=false where id=f.id;
+            delete from fauxlore.military_formation_units where formation_id=f.id;
+            for army in
+              select * from fauxlore.military_formations a
+              where a.active and a.domain='land' and a.transported_by=f.id order by a.id for update
+            loop
+              select coalesce(sum(fu.quantity),0)::integer,
+                     coalesce(jsonb_agg(jsonb_build_object('unit_id',fu.unit_id,'name',u.name,'quantity',fu.quantity)),'[]'::jsonb)
+                into lost,losses
+              from fauxlore.military_formation_units fu join fauxlore.military_unit_catalog u on u.id=fu.unit_id
+              where fu.formation_id=army.id and fu.quantity>0;
+              if coalesce(lost,0)>0 then
+                delete from fauxlore.military_formation_units where formation_id=army.id;
+                update fauxlore.military_formations set active=false,transported_by=null,leader_id=null where id=army.id;
+                v_seq:=v_seq+1;
+                perform fauxlore.military_exhaustion_note(
+                  'turn:'||year_value||':'||turn_value||':army:'||army.id||':wreck:'||v_seq,
+                  army.state_id,army,year_value,turn_value,'stationary','Корабль затонул из-за потерь экипажа',f.province_id,
+                  null::integer[],null::bigint,null::numeric,null::numeric,null::numeric,100::numeric,100::numeric,lost,lost,0,0,0,losses,'[]'::jsonb);
+                v_affected:=v_affected+1;
+              else
+                update fauxlore.military_formations set active=false,transported_by=null,leader_id=null where id=army.id;
+              end if;
+            end loop;
+          end if;
+          if v_sailor_loss>0 or v_hulls>0 then
+            perform fauxlore.military_exhaustion_note(
+              'turn:'||year_value||':'||turn_value||':navy:'||f.id,f.state_id,f,year_value,turn_value,'stationary',
+              case when v_threshold then 'Стоянка в море; потеряны все корабли' else
+                'Стоянка в море: '||case when v_sea_supply>0 then 'географическое истощение и истощение снабжения' else 'географическое истощение' end end,
+              f.province_id,null::integer[],null::bigint,g.geography,v_sea_supply,v_season,
+              least(100,greatest(0,v_total*v_season)),case when v_threshold then 100 else v_rate end,
+              0,0,v_crew,v_sailor_loss+case when v_threshold then v_after else 0 end,v_hulls,'[]'::jsonb,v_hull_losses);
+            v_affected:=v_affected+1;
+          end if;
+        end;
+      end if;
+    end if;
+  end loop;
+
+  -- Списание населения: одна агрегированная величина на государство за ход.
+  for st in
+    select distinct state_id from fauxlore.military_exhaustion_events
+    where year=year_value and turn=turn_value and kind='stationary'
+  loop
+    select coalesce(sum(total_loss),0)::bigint into v_pop from fauxlore.military_exhaustion_events
+      where year=year_value and turn=turn_value and kind='stationary' and state_id=st.state_id;
+    if v_pop>0 and exists(select 1 from fauxlore.state_profiles where state_id=st.state_id) then
+      perform fauxlore.apply_state_population_loss(st.state_id,v_pop,'Истощение',null);
+    end if;
+  end loop;
+  perform set_config('fauxlore.exhaustion_internal','0',true);
+  return v_affected;
+end
+$$;
 
 
 --
@@ -13482,109 +14310,25 @@ CREATE FUNCTION fauxlore.state_population_loss_api(action text DEFAULT NULL::tex
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO ''
     AS $$
-declare
-  actor fauxlore.accounts;
-  state_name text;
-  total_population bigint;
-  affected_provinces integer;
+declare actor fauxlore.accounts; state_name text;
 begin
   actor:=fauxlore.current_account();
   if actor.id is null then raise sqlstate '42501' using message='Войдите в аккаунт'; end if;
-
   if action='snapshot' then
     if actor.role<>'admin' and not exists(select 1 from fauxlore.judge_assignments where judge_id=actor.id) then
-      return '[]'::jsonb;
-    end if;
-    return coalesce((
-      select jsonb_agg(jsonb_build_object(
-        'id',c.id,
-        'name',c.name,
-        'population',coalesce((fauxlore.state_land_totals(c.id)->>'population')::bigint,0)
-      ) order by c.name)
-      from fauxlore.map_categories c
-      join fauxlore.state_profiles sp on sp.state_id=c.id
-      where c.layer='states'
-        and (actor.role='admin' or fauxlore.judge_can_review(actor.id,c.id))
-    ),'[]'::jsonb);
+      return '[]'::jsonb; end if;
+    return coalesce((select jsonb_agg(jsonb_build_object('id',c.id,'name',c.name,
+      'population',coalesce((fauxlore.state_land_totals(c.id)->>'population')::bigint,0)) order by c.name)
+      from fauxlore.map_categories c join fauxlore.state_profiles sp on sp.state_id=c.id
+      where c.layer='states' and (actor.role='admin' or fauxlore.judge_can_review(actor.id,c.id))),'[]'::jsonb);
   end if;
-
-  if action is distinct from 'loss' or target_state is null then
-    raise sqlstate '22023' using message='Некорректные параметры потерь';
-  end if;
-  select c.name into state_name
-  from fauxlore.map_categories c
-  join fauxlore.state_profiles sp on sp.state_id=c.id
-  where c.layer='states' and c.id=target_state;
+  if action is distinct from 'loss' or target_state is null then raise sqlstate '22023' using message='Некорректные параметры потерь'; end if;
+  select c.name into state_name from fauxlore.map_categories c join fauxlore.state_profiles sp on sp.state_id=c.id
+    where c.layer='states' and c.id=target_state;
   if not found then raise sqlstate 'P0002' using message='Государство не найдено'; end if;
   if actor.role<>'admin' and not fauxlore.judge_can_review(actor.id,target_state) then
-    raise sqlstate '42501' using message='Нет доступа к государству';
-  end if;
-  if amount is null or amount<=0 then
-    raise sqlstate '22023' using message='Размер потерь должен быть положительным целым числом';
-  end if;
-
-  -- Сначала блокируем государство, затем все его сухопутные провинции в
-  -- одинаковом порядке. Пока идёт расчёт, состав и население не меняются.
-  perform 1 from fauxlore.state_profiles sp where sp.state_id=target_state for update;
-  perform 1
-  from fauxlore.provinces p
-  join fauxlore.province_values v on v.province_id=p.id and v.layer='states' and v.category_id=target_state
-  where p.kind='land'
-  order by p.id
-  for update of p;
-
-  select coalesce((fauxlore.state_land_totals(target_state)->>'population')::bigint,0)
-    into total_population;
-  if total_population<=0 then raise sqlstate '22023' using message='В государстве нет населения'; end if;
-  if amount>total_population then
-    raise sqlstate '22023' using message='Потери не могут превышать население государства';
-  end if;
-
-  with owned as (
-    select p.id,p.population::bigint population
-    from fauxlore.provinces p
-    join fauxlore.province_values v on v.province_id=p.id and v.layer='states' and v.category_id=target_state
-    where p.kind='land'
-  ), prepared as (
-    select id,
-      (amount::numeric*population::numeric/total_population)::bigint base_loss,
-      mod(amount::numeric*population::numeric,total_population::numeric)::bigint remainder
-    from owned
-  ), ranked as (
-    select id,base_loss,
-      row_number() over(order by remainder desc,id) rank_order,
-      amount-sum(base_loss) over() leftover
-    from prepared
-  ), distribution as (
-    select id,
-      base_loss+case when rank_order<=leftover then 1 else 0 end loss_amount
-    from ranked
-  ), updated as (
-    update fauxlore.provinces p
-      set population=p.population-d.loss_amount
-      from distribution d
-      where p.id=d.id and d.loss_amount>0
-      returning p.id,d.loss_amount
-  ), logged as (
-    insert into fauxlore.instant_modifier_events(state_id,province_id,effect_key,value,source,created_by)
-    select target_state,id,'population',-loss_amount,'Потери',actor.id
-    from updated
-    returning 1
-  )
-  select count(*) into affected_provinces from updated;
-
-  update fauxlore._settings
-    set value_json=to_jsonb((value_json#>>'{}')::bigint+1)
-    where key='data_revision';
-
-  return jsonb_build_object(
-    'id',target_state,
-    'name',state_name,
-    'loss',amount,
-    'population_before',total_population,
-    'population_after',total_population-amount,
-    'provinces_affected',affected_provinces
-  );
+    raise sqlstate '42501' using message='Нет доступа к государству'; end if;
+  return fauxlore.apply_state_population_loss(target_state,amount,'Потери',actor.id);
 end
 $$;
 
@@ -14677,6 +15421,59 @@ begin
   end if;
  end loop;
 end $$;
+
+
+--
+-- Name: sync_naval_crew(); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.sync_naval_crew() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  fid bigint;
+  v_domain text;
+  v_crew integer;
+  v_rc integer;
+  v_old_full numeric;
+  v_all_full numeric;
+  v_lost integer;
+begin
+  if current_setting('fauxlore.exhaustion_internal',true)='1' then return null; end if;
+  if TG_OP='DELETE' then fid:=OLD.formation_id; else fid:=NEW.formation_id; end if;
+  select domain,coalesce(crew_current,0) into v_domain,v_crew
+    from fauxlore.military_formations where id=fid for update;
+  if v_domain is distinct from 'naval' then return null; end if;
+  if TG_OP='DELETE' then
+    select coalesce(u.recruit_cost,1) into v_rc from fauxlore.military_unit_catalog u where u.id=OLD.unit_id;
+    v_old_full:=OLD.quantity*v_rc;
+    select v_old_full+coalesce(sum(fu.quantity*u.recruit_cost),0) into v_all_full
+      from fauxlore.military_formation_units fu join fauxlore.military_unit_catalog u on u.id=fu.unit_id
+      where fu.formation_id=fid and u.domain='naval' and fu.unit_id<>OLD.unit_id;
+    v_lost:=round(v_crew*v_old_full/nullif(v_all_full,0))::integer;
+    update fauxlore.military_formations set crew_current=greatest(0,v_crew-coalesce(v_lost,0)) where id=fid;
+  elsif TG_OP='INSERT' then
+    select coalesce(u.recruit_cost,1) into v_rc from fauxlore.military_unit_catalog u where u.id=NEW.unit_id;
+    update fauxlore.military_formations
+      set crew_current=greatest(0,v_crew+NEW.quantity*v_rc) where id=fid;
+  elsif TG_OP='UPDATE' and NEW.quantity<>OLD.quantity then
+    select coalesce(u.recruit_cost,1) into v_rc from fauxlore.military_unit_catalog u where u.id=NEW.unit_id;
+    if NEW.quantity>OLD.quantity then
+      update fauxlore.military_formations
+        set crew_current=greatest(0,v_crew+(NEW.quantity-OLD.quantity)*v_rc) where id=fid;
+    else
+      v_old_full:=OLD.quantity*v_rc;
+      select v_old_full+coalesce(sum(fu.quantity*u.recruit_cost),0) into v_all_full
+        from fauxlore.military_formation_units fu join fauxlore.military_unit_catalog u on u.id=fu.unit_id
+        where fu.formation_id=fid and u.domain='naval' and fu.unit_id<>OLD.unit_id;
+      v_lost:=round(v_crew*(OLD.quantity-NEW.quantity)*v_rc/nullif(v_all_full,0))::integer;
+      update fauxlore.military_formations set crew_current=greatest(0,v_crew-coalesce(v_lost,0)) where id=fid;
+    end if;
+  end if;
+  return null;
+end
+$$;
 
 
 --
@@ -17295,6 +18092,61 @@ $$;
 
 
 --
+-- Name: military_exhaustion_api(text, bigint, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.military_exhaustion_api(action text, formation_key bigint DEFAULT NULL::bigint, payload jsonb DEFAULT '{}'::jsonb) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  actor fauxlore.accounts;
+  f fauxlore.military_formations;
+  cal fauxlore.game_calendar;
+  v_route integer[];
+  v_preview jsonb;
+  v_rows jsonb;
+begin
+  actor:=fauxlore.current_account();
+  if actor.id is null then raise sqlstate '42501' using message='Требуется вход'; end if;
+  select * into f from fauxlore.military_formations where id=formation_key;
+  if not found then raise sqlstate '22023' using message='Формирование не найдено'; end if;
+  if actor.role<>'admin' and not exists(select 1 from fauxlore.account_states s where s.account_id=actor.id and s.state_id=f.state_id) then
+    raise sqlstate '42501' using message='Нет доступа к формированию';
+  end if;
+  select * into cal from fauxlore.game_calendar where singleton;
+  if action='history' then
+    select coalesce(jsonb_agg(to_jsonb(e) order by e.year desc,e.turn desc,e.id desc),'[]'::jsonb) into v_rows
+    from (
+      select * from fauxlore.military_exhaustion_events
+      where formation_id=f.id order by year desc,turn desc,id desc limit 300
+    ) e;
+    return jsonb_build_object('formation_id',f.id,'formation_name',f.name,'domain',f.domain,
+      'year',cal.year,'turn',cal.turn,'rows',v_rows);
+  elsif action='formation_preview' then
+    if f.domain='naval' then
+      select coalesce(jsonb_agg(jsonb_build_object('province_id',province_id,'loss_percent',loss_percent) order by province_id),'[]'::jsonb)
+        into v_rows from fauxlore.military_exhaustion_preview_naval(f.id);
+    else
+      select coalesce(jsonb_agg(jsonb_build_object('province_id',province_id,'loss_percent',loss_percent) order by province_id),'[]'::jsonb)
+        into v_rows from fauxlore.military_exhaustion_preview_land(f.id);
+    end if;
+    return jsonb_build_object('formation_id',f.id,'domain',f.domain,'year',cal.year,'turn',cal.turn,
+      'season_factor',fauxlore.military_exhaustion_season(cal.turn),
+      'losses',v_rows);
+  elsif action='route_preview' then
+    if jsonb_typeof(payload->'route') is distinct from 'array' then raise sqlstate '22023' using message='Укажите маршрут по провинциям'; end if;
+    select array_agg(value::integer order by ordinality) into v_route
+      from jsonb_array_elements_text(payload->'route') with ordinality;
+    v_preview:=fauxlore.military_march_exhaustion_for_route(f.state_id,f.domain,v_route,cal.turn);
+    return v_preview||jsonb_build_object('formation_id',f.id,'domain',f.domain,'year',cal.year,'turn',cal.turn);
+  end if;
+  raise sqlstate '22023' using message='Неизвестное действие Истощения';
+end
+$$;
+
+
+--
 -- Name: military_map_api(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -19796,6 +20648,64 @@ ALTER TABLE fauxlore.military_diplomacy ALTER COLUMN id ADD GENERATED ALWAYS AS 
 
 
 --
+-- Name: military_exhaustion_events; Type: TABLE; Schema: fauxlore; Owner: -
+--
+
+CREATE TABLE fauxlore.military_exhaustion_events (
+    id bigint NOT NULL,
+    event_key text NOT NULL,
+    state_id integer,
+    formation_id bigint NOT NULL,
+    formation_name text NOT NULL,
+    domain text NOT NULL,
+    year integer NOT NULL,
+    turn integer NOT NULL,
+    kind text NOT NULL,
+    cause text NOT NULL,
+    province_id integer,
+    route integer[],
+    order_id bigint,
+    geography_exhaustion numeric(10,2),
+    supply_exhaustion numeric(12,2),
+    season_factor numeric(4,2),
+    exhaustion_level numeric(10,2) DEFAULT 0 NOT NULL,
+    loss_percent numeric(10,4) DEFAULT 0 NOT NULL,
+    eligible_before integer DEFAULT 0 NOT NULL,
+    eligible_lost integer DEFAULT 0 NOT NULL,
+    sailors_before integer DEFAULT 0 NOT NULL,
+    sailors_lost integer DEFAULT 0 NOT NULL,
+    ships_lost integer DEFAULT 0 NOT NULL,
+    total_loss integer DEFAULT 0 NOT NULL,
+    unit_losses jsonb DEFAULT '[]'::jsonb NOT NULL,
+    hull_losses jsonb DEFAULT '[]'::jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT military_exhaustion_events_domain_check CHECK ((domain = ANY (ARRAY['land'::text, 'naval'::text]))),
+    CONSTRAINT military_exhaustion_events_kind_check CHECK ((kind = ANY (ARRAY['stationary'::text, 'march'::text])))
+);
+
+
+--
+-- Name: TABLE military_exhaustion_events; Type: COMMENT; Schema: fauxlore; Owner: -
+--
+
+COMMENT ON TABLE fauxlore.military_exhaustion_events IS 'Неизменяемая история небоевых потерь от Истощения: когда, сколько людей и кораблей, по какой причине.';
+
+
+--
+-- Name: military_exhaustion_events_id_seq; Type: SEQUENCE; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE fauxlore.military_exhaustion_events ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
+    SEQUENCE NAME fauxlore.military_exhaustion_events_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
 -- Name: military_formation_units; Type: TABLE; Schema: fauxlore; Owner: -
 --
 
@@ -19804,37 +20714,6 @@ CREATE TABLE fauxlore.military_formation_units (
     unit_id bigint NOT NULL,
     quantity integer NOT NULL,
     CONSTRAINT military_formation_units_quantity_check CHECK ((quantity > 0))
-);
-
-
---
--- Name: military_formations; Type: TABLE; Schema: fauxlore; Owner: -
---
-
-CREATE TABLE fauxlore.military_formations (
-    id bigint NOT NULL,
-    state_id integer,
-    name text NOT NULL,
-    domain text NOT NULL,
-    kind text DEFAULT 'regular'::text NOT NULL,
-    province_id integer NOT NULL,
-    leader_id bigint,
-    mercenary_group_id bigint,
-    active boolean DEFAULT true NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    free_upkeep_quantity integer DEFAULT 0 NOT NULL,
-    position_x double precision NOT NULL,
-    position_y double precision NOT NULL,
-    transported_by bigint,
-    naval_state jsonb DEFAULT '[]'::jsonb NOT NULL,
-    raid_success_turn integer,
-    raid_success_count smallint DEFAULT 0 NOT NULL,
-    raid_blocked_turn integer,
-    CONSTRAINT military_formations_domain_check CHECK ((domain = ANY (ARRAY['land'::text, 'naval'::text]))),
-    CONSTRAINT military_formations_free_upkeep_quantity_check CHECK ((free_upkeep_quantity >= 0)),
-    CONSTRAINT military_formations_kind_check CHECK ((kind = ANY (ARRAY['regular'::text, 'mercenary'::text, 'militia'::text]))),
-    CONSTRAINT military_formations_name_check CHECK (((length(btrim(name)) >= 2) AND (length(btrim(name)) <= 100))),
-    CONSTRAINT military_formations_naval_state_check CHECK ((jsonb_typeof(naval_state) = 'array'::text))
 );
 
 
@@ -22480,6 +23359,22 @@ ALTER TABLE ONLY fauxlore.military_diplomacy
 
 
 --
+-- Name: military_exhaustion_events military_exhaustion_events_event_key_key; Type: CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.military_exhaustion_events
+    ADD CONSTRAINT military_exhaustion_events_event_key_key UNIQUE (event_key);
+
+
+--
+-- Name: military_exhaustion_events military_exhaustion_events_pkey; Type: CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.military_exhaustion_events
+    ADD CONSTRAINT military_exhaustion_events_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: military_formation_units military_formation_units_pkey; Type: CONSTRAINT; Schema: fauxlore; Owner: -
 --
 
@@ -23869,6 +24764,20 @@ CREATE INDEX military_diplomacy_states_idx ON fauxlore.military_diplomacy USING 
 
 
 --
+-- Name: military_exhaustion_events_formation_idx; Type: INDEX; Schema: fauxlore; Owner: -
+--
+
+CREATE INDEX military_exhaustion_events_formation_idx ON fauxlore.military_exhaustion_events USING btree (formation_id, year DESC, turn DESC, id DESC);
+
+
+--
+-- Name: military_exhaustion_events_state_turn_idx; Type: INDEX; Schema: fauxlore; Owner: -
+--
+
+CREATE INDEX military_exhaustion_events_state_turn_idx ON fauxlore.military_exhaustion_events USING btree (state_id, year, turn);
+
+
+--
 -- Name: military_formations_transported_by_idx; Type: INDEX; Schema: fauxlore; Owner: -
 --
 
@@ -24576,6 +25485,13 @@ CREATE TRIGGER military_formation_units_live_revision AFTER INSERT OR DELETE OR 
 
 
 --
+-- Name: military_formation_units military_formation_units_sync_naval_crew; Type: TRIGGER; Schema: fauxlore; Owner: -
+--
+
+CREATE TRIGGER military_formation_units_sync_naval_crew AFTER INSERT OR DELETE OR UPDATE OF quantity ON fauxlore.military_formation_units FOR EACH ROW EXECUTE FUNCTION fauxlore.sync_naval_crew();
+
+
+--
 -- Name: military_formations military_formations_live_revision; Type: TRIGGER; Schema: fauxlore; Owner: -
 --
 
@@ -24608,6 +25524,13 @@ CREATE TRIGGER military_movement_orders_live_revision AFTER INSERT OR DELETE OR 
 --
 
 CREATE TRIGGER military_order_set_turn BEFORE INSERT ON fauxlore.military_orders FOR EACH ROW EXECUTE FUNCTION fauxlore.military_order_set_turn();
+
+
+--
+-- Name: military_orders military_orders_apply_exhaustion; Type: TRIGGER; Schema: fauxlore; Owner: -
+--
+
+CREATE TRIGGER military_orders_apply_exhaustion AFTER UPDATE OF status ON fauxlore.military_orders FOR EACH ROW EXECUTE FUNCTION fauxlore.military_order_exhaustion_trigger();
 
 
 --
@@ -27510,6 +28433,13 @@ REVOKE ALL ON FUNCTION fauxlore.apply_internal_trade_duty() FROM PUBLIC;
 
 
 --
+-- Name: FUNCTION apply_military_march_exhaustion(p_order_id bigint); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.apply_military_march_exhaustion(p_order_id bigint) FROM PUBLIC;
+
+
+--
 -- Name: FUNCTION apply_permanent_development_on_turn(); Type: ACL; Schema: fauxlore; Owner: -
 --
 
@@ -27549,6 +28479,13 @@ REVOKE ALL ON FUNCTION fauxlore.apply_ruler_change_effects(target_state integer,
 --
 
 REVOKE ALL ON FUNCTION fauxlore.apply_siege_garrison_losses(province_key integer, loss_count integer) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION apply_state_population_loss(target_state integer, amount bigint, p_source text, p_actor bigint); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.apply_state_population_loss(target_state integer, amount bigint, p_source text, p_actor bigint) FROM PUBLIC;
 
 
 --
@@ -28351,6 +29288,20 @@ REVOKE ALL ON FUNCTION fauxlore.military_actions_extra(action text, sid integer,
 
 
 --
+-- Name: FUNCTION military_apply_ground_exhaustion_losses(p_formation_id bigint, p_rate_percent numeric, OUT o_losses jsonb, OUT o_lost integer); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.military_apply_ground_exhaustion_losses(p_formation_id bigint, p_rate_percent numeric, OUT o_losses jsonb, OUT o_lost integer) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION military_apply_naval_exhaustion_step(fleet_row fauxlore.military_formations, p_rate_percent numeric, p_kind text, p_cause text, p_year integer, p_turn integer, p_order bigint); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.military_apply_naval_exhaustion_step(fleet_row fauxlore.military_formations, p_rate_percent numeric, p_kind text, p_cause text, p_year integer, p_turn integer, p_order bigint) FROM PUBLIC;
+
+
+--
 -- Name: FUNCTION military_capital_created(); Type: ACL; Schema: fauxlore; Owner: -
 --
 
@@ -28362,6 +29313,13 @@ REVOKE ALL ON FUNCTION fauxlore.military_capital_created() FROM PUBLIC;
 --
 
 REVOKE ALL ON FUNCTION fauxlore.military_delete_formation(sid integer, payload jsonb) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION military_exhaustion_note(p_event_key text, p_state integer, p_formation fauxlore.military_formations, p_year integer, p_turn integer, p_kind text, p_cause text, p_province integer, p_route integer[], p_order bigint, p_geo numeric, p_supply numeric, p_season numeric, p_level numeric, p_percent numeric, p_eligible_before integer, p_eligible_lost integer, p_sailors_before integer, p_sailors_lost integer, p_ships_lost integer, p_unit_losses jsonb, p_hull_losses jsonb); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.military_exhaustion_note(p_event_key text, p_state integer, p_formation fauxlore.military_formations, p_year integer, p_turn integer, p_kind text, p_cause text, p_province integer, p_route integer[], p_order bigint, p_geo numeric, p_supply numeric, p_season numeric, p_level numeric, p_percent numeric, p_eligible_before integer, p_eligible_lost integer, p_sailors_before integer, p_sailors_lost integer, p_ships_lost integer, p_unit_losses jsonb, p_hull_losses jsonb) FROM PUBLIC;
 
 
 --
@@ -28418,6 +29376,13 @@ REVOKE ALL ON FUNCTION fauxlore.military_order_api(action text, formation_key bi
 --
 
 REVOKE ALL ON FUNCTION fauxlore.military_order_auto_approvable(target_state integer, route_ids integer[]) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION military_order_exhaustion_trigger(); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.military_order_exhaustion_trigger() FROM PUBLIC;
 
 
 --
@@ -29834,6 +30799,14 @@ GRANT ALL ON FUNCTION public.military_city_mercenaries_api(action text, target_s
 
 
 --
+-- Name: FUNCTION military_exhaustion_api(action text, formation_key bigint, payload jsonb); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.military_exhaustion_api(action text, formation_key bigint, payload jsonb) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.military_exhaustion_api(action text, formation_key bigint, payload jsonb) TO authenticated;
+
+
+--
 -- Name: FUNCTION military_map_api(); Type: ACL; Schema: public; Owner: -
 --
 
@@ -30109,5 +31082,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict EGL7B0ZIa2hCKbansicUPWlTi5jRTEnTMXucgf5ZYMUWTNLqSuFZbxq2NB338ho
+\unrestrict rJMvYutnbOtNXgpN2kN0gUbp87ylYJIJLcJEqzEQHTx0qFLv14kL7QAyeyw4fkG
 

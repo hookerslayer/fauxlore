@@ -12,7 +12,7 @@ PUBLIC = (
     'economy-ui.js', 'economy-config-ui.js',
     'trade-ui.js', 'trade-proposal-ui.js',
     'diplomacy-ui.js',
-    'army-ui.js', 'army-formations-ui.js', 'army-siege-ui.js', 'army-marker-ui.js',
+    'army-ui.js', 'army-formations-ui.js', 'army-exhaustion-ui.js', 'army-siege-ui.js', 'army-marker-ui.js',
     'admin-ui.js', 'admin-map-ui.js', 'admin-modifiers-ui.js', 'admin-users-ui.js',
     'state-ui.js', 'state-dynasty-ui.js', 'state-panels-ui.js', 'state-modifiers-ui.js',
     'state-list-ui.js', 'state-province-names-ui.js',

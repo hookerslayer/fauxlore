@@ -10,14 +10,14 @@ import {
   thematicComponents,
   view,
   viewerState,
-} from './viewer-core.js?v=population-losses-modular-20261220';
-import {pickProvinceId} from './viewer-input-ui.js?v=population-losses-modular-20261220';
-import {tintedMilitaryIcon} from './viewer-military-ui.js?v=population-losses-modular-20261220';
+} from './viewer-core.js?v=exhaustion-20261221';
+import {pickProvinceId} from './viewer-input-ui.js?v=exhaustion-20261221';
+import {tintedMilitaryIcon} from './viewer-military-ui.js?v=exhaustion-20261221';
 import {
   drawLocalEvents,
   drawMilitaryRoute,
   drawTradeRoutes,
-} from './viewer-overlays-ui.js?v=population-losses-modular-20261220';
+} from './viewer-overlays-ui.js?v=exhaustion-20261221';
 
 export function getThematicComponents(layer) {
   if (thematicComponents.has(layer)) return thematicComponents.get(layer);
@@ -260,7 +260,8 @@ export function drawLabels() {
     !viewerState.showIds &&
     !Object.values(viewerState.activeSettings.information).some(Boolean) &&
     !showMarkers &&
-    viewerState.activeSettings.layer !== 'military'
+    viewerState.activeSettings.layer !== 'military' &&
+    !viewerState.militaryMoveDraft?.exhaustionMap?.losses?.length
   )
     return;
   const markersByProvince = new Map();
@@ -443,6 +444,35 @@ export function drawLabels() {
     labelRects.push(item.rect);
     ctx.strokeText(item.text, item.x, item.y);
     ctx.fillText(item.text, item.x, item.y);
+  }
+  // Во время выбора маршрута у каждой подходящей провинции показываем ставку
+  // небоевых потерь, которую сервер рассчитал для выбранного формирования.
+  const lossRows = viewerState.militaryMoveDraft?.exhaustionMap?.losses;
+  if (Array.isArray(lossRows) && lossRows.length) {
+    const lossByProvince = new Map(lossRows.map(row => [Number(row.province_id), Number(row.loss_percent)]));
+    ctx.save();
+    ctx.font = '700 11px system-ui';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const p of ordered) {
+      if (!lossByProvince.has(Number(p.id))) continue;
+      const x = p.center[0] * view.scale + view.x,
+        y = p.center[1] * view.scale + view.y + 14;
+      if (x < -28 || y < -16 || x > viewerState.viewportWidth + 28 || y > viewerState.viewportHeight + 16) continue;
+      const loss = lossByProvince.get(Number(p.id)),
+        text = `${loss.toLocaleString('ru-RU', {maximumFractionDigits: 1})}%`,
+        width = ctx.measureText(text).width + 10;
+      ctx.globalAlpha = 0.94;
+      ctx.fillStyle = loss >= 10 ? '#a12a2a' : loss > 0 ? '#a75b13' : '#42534b';
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(x - width / 2, y - 8, width, 16, 5);
+      else ctx.rect(x - width / 2, y - 8, width, 16);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#fffdf4';
+      ctx.fillText(text, x, y + 0.5);
+    }
+    ctx.restore();
   }
   let pendingLabelLayout = false,
     layoutsThisFrame = 0;

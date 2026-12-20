@@ -15,19 +15,19 @@ import {
   status,
   view,
   viewerState,
-} from './viewer-core.js?v=population-losses-modular-20261220';
-import {neutralMarkersInProvince, uniforms} from './viewer-gl-ui.js?v=population-losses-modular-20261220';
+} from './viewer-core.js?v=exhaustion-20261221';
+import {neutralMarkersInProvince, uniforms} from './viewer-gl-ui.js?v=exhaustion-20261221';
 import {
   emitSelectedGarrisonInfo,
   pickConstruction,
   pickMilitary,
   refreshMapMilitary,
   requestMovementPreview,
-} from './viewer-military-ui.js?v=population-losses-modular-20261220';
-import {closeLocalEvent, showLocalEvent} from './local-events.js?v=population-losses-modular-20261220';
+} from './viewer-military-ui.js?v=exhaustion-20261221';
+import {closeLocalEvent, showLocalEvent} from './local-events.js?v=exhaustion-20261221';
 import {distance, niceLength, polygonArea, simplePolygon} from './map-tools.js';
 import {scheduleAutomaticRetry} from './projection-sync.js?v=auto-recovery-20261031';
-import {militaryOrderApi, upgradeProvinceCityApi} from './supabase-api.js?v=population-losses-modular-20261220';
+import {militaryOrderApi, upgradeProvinceCityApi} from './supabase-api.js?v=exhaustion-20261221';
 import {
   TERRAIN_FIELD_CONFIG,
   api,
@@ -37,7 +37,7 @@ import {
   isAdmin,
   isAdminEditing,
   isAdminPainting,
-} from './ui.js?v=population-losses-modular-20261220';
+} from './ui.js?v=exhaustion-20261221';
 
 export function updateScale() {
   const length = niceLength(140 / view.scale),

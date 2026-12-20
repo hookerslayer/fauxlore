@@ -12,8 +12,8 @@ import {
   adminGlobalModifiersApi,
   adminModifiersApi,
   instantModifierApi,
-} from './supabase-api.js?v=exhaustion-20261221';
-import {emit, escape, showStatus, ui} from './ui-core.js?v=exhaustion-20261221';
+} from './supabase-api.js?v=exhaustion-20261221b';
+import {emit, escape, showStatus, ui} from './ui-core.js?v=exhaustion-20261221b';
 
 export async function renderAdminGlobalModifiers(panel) {
   if (!panel) return;

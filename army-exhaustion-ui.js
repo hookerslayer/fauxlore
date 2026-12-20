@@ -1,6 +1,6 @@
 // История небоевых потерь от Истощения. Общий диалог для таблицы армий и карточки на карте.
-import {militaryExhaustionApi} from './supabase-api.js?v=exhaustion-20261221';
-import {escape} from './ui-core.js?v=exhaustion-20261221';
+import {militaryExhaustionApi} from './supabase-api.js?v=exhaustion-20261221b';
+import {escape} from './ui-core.js?v=exhaustion-20261221b';
 
 const number = value => Number(value || 0).toLocaleString('ru-RU');
 const percent = value => Number(value || 0).toLocaleString('ru-RU', {maximumFractionDigits: 3});

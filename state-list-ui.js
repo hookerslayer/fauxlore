@@ -1,7 +1,7 @@
 // Список государств и оболочка страниц государства; открывает renderStateDetails.
-import {renderStateDetails} from './state-ui.js?v=exhaustion-20261221';
+import {renderStateDetails} from './state-ui.js?v=exhaustion-20261221b';
 import {PRINCIPLES} from './state-principles.js';
-import {governmentFormPreviewApi} from './supabase-api.js?v=exhaustion-20261221';
+import {governmentFormPreviewApi} from './supabase-api.js?v=exhaustion-20261221b';
 import {
   $,
   STATE_SECTIONS,
@@ -11,7 +11,7 @@ import {
   showStatus,
   ui,
   uiActions,
-} from './ui-core.js?v=exhaustion-20261221';
+} from './ui-core.js?v=exhaustion-20261221b';
 
 export function renderPlayerStateSection(host, tab, quiet = false) {
   if (!ui.user) {

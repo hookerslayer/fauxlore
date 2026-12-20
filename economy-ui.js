@@ -8,7 +8,7 @@ import {
   showStatus,
   stateProvinceProjectionApi,
   ui,
-} from './ui-core.js?v=exhaustion-20261221';
+} from './ui-core.js?v=exhaustion-20261221b';
 
 window.addEventListener('state:resources-changed', () => {
   ui.economyFinanceCache.clear();
@@ -761,4 +761,4 @@ export {
   economyConfigMarkup,
   loadTaxEditor,
   renderEconomyConstants,
-} from './economy-config-ui.js?v=exhaustion-20261221';
+} from './economy-config-ui.js?v=exhaustion-20261221b';

@@ -11,7 +11,7 @@ import {
   TERRAIN_FIELD_CONFIG,
   $,
   ui,
-} from './ui-core.js?v=battles-ui-fix-20261221';
+} from './ui-core.js?v=neutral-battles-20261221b';
 
 export const TRADE_STATUS_VALUES = [
   'Отсутствует',

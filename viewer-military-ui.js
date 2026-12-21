@@ -4,14 +4,14 @@ import {
   schedule,
   tintedMilitaryIconCache,
   viewerState,
-} from './viewer-core.js?v=battles-ui-fix-20261221';
-import {updateFogVisibility} from './viewer-gl-ui.js?v=battles-ui-fix-20261221';
+} from './viewer-core.js?v=neutral-battles-20261221b';
+import {updateFogVisibility} from './viewer-gl-ui.js?v=neutral-battles-20261221b';
 import {
   militaryBattleMapApi,
   militaryExhaustionApi,
   militaryMapApi,
   militaryOrderApi,
-} from './supabase-api.js?v=battles-ui-fix-20261221';
+} from './supabase-api.js?v=neutral-battles-20261221b';
 
 export function tintedMilitaryIcon(type, color) {
   const source = militaryTokenIcons[type];

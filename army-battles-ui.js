@@ -1,7 +1,7 @@
 // Сражения: карточка боя на карте, список «Сражения» и полный отчёт.
 // Все игровые значения приходят готовыми с сервера; модуль только показывает их.
-import {militaryBattleReportApi} from './supabase-api.js?v=battles-ui-fix-20261221';
-import {escape, pluralRu, showStatus, ui, uiActions} from './ui-core.js?v=battles-ui-fix-20261221';
+import {militaryBattleReportApi} from './supabase-api.js?v=neutral-battles-20261221b';
+import {escape, pluralRu, showStatus, ui, uiActions} from './ui-core.js?v=neutral-battles-20261221b';
 
 const fmt = (value, digits = 0) =>
   Number(value || 0).toLocaleString('ru-RU', {maximumFractionDigits: digits});
@@ -168,6 +168,10 @@ function roundSide(report, round, side) {
 
 function roundsMarkup(report) {
   if (!report.rounds?.length) {
+    if (report.status === 'pending')
+      return '<p class="hint">Раунды и броски появятся после автоматического расчёта в конце хода.</p>';
+    if (report.status === 'needs_admin')
+      return '<p class="hint">Раунды появятся после определения сторон и расчёта.</p>';
     return '<p class="hint">Раундов нет: у одной из сторон не было боеспособных частей к расчёту.</p>';
   }
   return (
@@ -194,7 +198,10 @@ function lossesMarkup(report) {
       rows.push({participant, unit});
     }
   }
-  if (!rows.length) return '<p class="hint">Потерь в частях нет.</p>';
+  if (!rows.length)
+    return report.status === 'pending'
+      ? '<p class="hint">Потери появятся после расчёта.</p>'
+      : '<p class="hint">Потерь в частях нет.</p>';
   return (
     `<div class="table-scroll"><table class="state-data-table battle-losses-table">` +
     `<thead><tr><th>Сторона</th><th>Формирование</th><th>Часть</th><th>Потеряно</th></tr></thead><tbody>` +
@@ -300,7 +307,9 @@ async function openBattleMapCard(battle, screenX, screenY) {
 }
 
 function battleStateForUser(report, preferred = null) {
-  const ids = [Number(report.attacker_state_id), Number(report.defender_state_id)];
+  const ids = [Number(report.attacker_state_id), Number(report.defender_state_id)].filter(
+    id => Number.isInteger(id) && id > 0,
+  );
   if (preferred && ids.includes(Number(preferred))) return Number(preferred);
   const own = ownStateIds().find(id => ids.includes(id));
   if (own) return own;

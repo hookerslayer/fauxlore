@@ -1,6 +1,6 @@
 // Единая история потерь: истощение и сражения. Общий диалог для таблицы армий и карточки на карте.
-import {militaryLossHistoryApi} from './supabase-api.js?v=battles-ui-fix-20261221';
-import {escape} from './ui-core.js?v=battles-ui-fix-20261221';
+import {militaryLossHistoryApi} from './supabase-api.js?v=neutral-battles-20261221b';
+import {escape} from './ui-core.js?v=neutral-battles-20261221b';
 
 const number = value => Number(value || 0).toLocaleString('ru-RU');
 const percent = value => Number(value || 0).toLocaleString('ru-RU', {maximumFractionDigits: 3});

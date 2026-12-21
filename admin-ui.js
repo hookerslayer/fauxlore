@@ -4,7 +4,7 @@ import {
   renderAdminColonizationModifiers,
   renderAdminGlobalModifiers,
   renderAdminModifierEditor,
-} from './admin-modifiers-ui.js?v=battles-ui-fix-20261221';
+} from './admin-modifiers-ui.js?v=neutral-battles-20261221b';
 import {
   renderAdminApplications,
   renderAdminUsers,
@@ -12,12 +12,12 @@ import {
   renderJudgeStatistics,
   renderRegistrationSettings,
   renderUnownedStates,
-} from './admin-users-ui.js?v=battles-ui-fix-20261221';
-import {renderAdminRollback} from './admin-rollback-ui.js?v=battles-ui-fix-20261221';
-import {renderLocalEventAdmin} from './local-events.js?v=battles-ui-fix-20261221';
-import {togglePanel} from './map-ui.js?v=battles-ui-fix-20261221';
-import {renderMilitaryAdminQueue} from './military-ui.js?v=battles-ui-fix-20261221';
-import {renderNeutralForces} from './neutral-forces-ui.js?v=battles-ui-fix-20261221';
+} from './admin-users-ui.js?v=neutral-battles-20261221b';
+import {renderAdminRollback} from './admin-rollback-ui.js?v=neutral-battles-20261221b';
+import {renderLocalEventAdmin} from './local-events.js?v=neutral-battles-20261221b';
+import {togglePanel} from './map-ui.js?v=neutral-battles-20261221b';
+import {renderMilitaryAdminQueue} from './military-ui.js?v=neutral-battles-20261221b';
+import {renderNeutralForces} from './neutral-forces-ui.js?v=neutral-battles-20261221b';
 import {
   adminMercenariesApi,
   adminModifiersApi,
@@ -25,8 +25,8 @@ import {
   judgeAssignmentsApi,
   militaryOrderApi,
   populationLossApi,
-} from './supabase-api.js?v=battles-ui-fix-20261221';
-import {$, api, emit, escape, showStatus, ui, uiActions} from './ui-core.js?v=battles-ui-fix-20261221';
+} from './supabase-api.js?v=neutral-battles-20261221b';
+import {$, api, emit, escape, showStatus, ui, uiActions} from './ui-core.js?v=neutral-battles-20261221b';
 
 export const MASTER_TABS_ADMIN = [
   ['applications', 'Анкеты'],
@@ -881,7 +881,7 @@ export {
   renderAdminColonizationModifiers,
   renderAdminGlobalModifiers,
   renderAdminModifierEditor,
-} from './admin-modifiers-ui.js?v=battles-ui-fix-20261221';
+} from './admin-modifiers-ui.js?v=neutral-battles-20261221b';
 
 export {
   deleteStateFromMaster,
@@ -892,4 +892,4 @@ export {
   renderJudgeStatistics,
   renderRegistrationSettings,
   renderUnownedStates,
-} from './admin-users-ui.js?v=battles-ui-fix-20261221';
+} from './admin-users-ui.js?v=neutral-battles-20261221b';

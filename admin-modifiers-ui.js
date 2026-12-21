@@ -12,8 +12,8 @@ import {
   adminGlobalModifiersApi,
   adminModifiersApi,
   instantModifierApi,
-} from './supabase-api.js?v=battles-ui-fix-20261221';
-import {emit, escape, showStatus, ui} from './ui-core.js?v=battles-ui-fix-20261221';
+} from './supabase-api.js?v=neutral-battles-20261221b';
+import {emit, escape, showStatus, ui} from './ui-core.js?v=neutral-battles-20261221b';
 
 export async function renderAdminGlobalModifiers(panel) {
   if (!panel) return;

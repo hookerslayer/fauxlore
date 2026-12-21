@@ -1,5 +1,5 @@
 // Общее состояние карты, DOM-хелперы, GL-объекты, константы и контекстные кэши.
-import {settings} from './ui.js?v=battles-ui-fix-20261221';
+import {settings} from './ui.js?v=neutral-battles-20261221b';
 
 export const viewerActions = Object.create(null);
 

@@ -113,9 +113,11 @@ begin
 
   v_prev:=coalesce(current_setting('fauxlore.battle_internal',true),'');
   perform set_config('fauxlore.battle_internal','1',true);
+  update fauxlore.military_battles set status='cancelled',resolved_at=now()
+    where status in ('pending','needs_admin');
   update fauxlore.military_wars set active=false where active;
   update fauxlore.military_formations set active=false
-    where active and state_id in (f1.state_id,f2.state_id) and id not in (f1.id,f2.id);
+    where active and id not in (f1.id,f2.id);
   update fauxlore.military_orders set status='cancelled',reviewed_at=now()
     where formation_id in (f1.id,f2.id) and status='pending';
   insert into fauxlore.province_values(province_id,layer,category_id)

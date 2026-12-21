@@ -1,6 +1,7 @@
 // Проверяет серверную форму отчёта на реальном рендере: кубики, подписи,
 // экранирование и действия. Формулы и исходы здесь не рассчитываются.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 
 globalThis.window = {
   FAUXLORE_CONFIG: {backend: 'vps-postgrest'},
@@ -12,6 +13,9 @@ globalThis.window = {
 globalThis.document = {};
 globalThis.matchMedia = () => ({matches: false});
 const m = await import('../army-battles-ui.js');
+const battleSource = fs.readFileSync(new URL('../army-battles-ui.js', import.meta.url), 'utf8');
+const uiVersion = battleSource.match(/from '\.\/ui-core\.js\?v=([^']+)'/)?.[1];
+const {ui} = await import(`../ui-core.js?v=${uiVersion}`);
 const report = {
   id: 7,
   province_id: 42,
@@ -103,4 +107,12 @@ const list = m.renderBattleListMarkup(
 );
 assert.ok(list.includes('Победа'));
 assert.ok(list.includes('data-open-battle="7"'));
+const pendingHtml = m.renderBattleReportMarkup({...report, status: 'pending', rounds: [], participants: []}, 1);
+assert.ok(pendingHtml.includes('Раунды и броски появятся после автоматического расчёта'));
+assert.ok(!pendingHtml.includes('не было боеспособных частей'));
+const neutralReport = {...report, attacker_state_id: null, defender_state_id: 2, attacker_state_name: 'Нейтральные силы'};
+ui.user = {role: 'admin', state_ids: []};
+assert.equal(m.battleStateForUser(neutralReport), 2, 'администратор должен открыть бой через государство-защитника');
+ui.user = {role: 'player', state_ids: [2]};
+assert.equal(m.battleStateForUser(neutralReport), 2, 'игрок-защитник должен открыть бой с нейтралами');
 console.log('PASS: server-shaped report renders escaped HTML, rounds, dice and actions');

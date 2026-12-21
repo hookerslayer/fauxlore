@@ -1,6 +1,6 @@
 // Военный раздел: содержание армии, гарнизоны и крепости, набеги, осады,
 // формирования на карте и карточки военных объектов/маркеров.
-import {garrisonApi, militaryApi, neutralForcesApi} from './supabase-api.js?v=battles-ui-fix-20261221';
+import {garrisonApi, militaryApi, neutralForcesApi} from './supabase-api.js?v=neutral-battles-20261221b';
 import {
   $,
   api,
@@ -11,7 +11,7 @@ import {
   showStatus,
   ui,
   uiActions,
-} from './ui-core.js?v=battles-ui-fix-20261221';
+} from './ui-core.js?v=neutral-battles-20261221b';
 
 export function armyBudgetMarkup() {
   const states = ui.categories.filter(c => c.layer === 'states');
@@ -569,4 +569,4 @@ window.addEventListener('map:marker-position', event => {
   if (ui.markerPopover?.dataset.markerId === String(event.detail.id)) positionMarkerPopover(event.detail);
 });
 
-export {closeMilitaryMapPopover} from './army-formations-ui.js?v=battles-ui-fix-20261221';
+export {closeMilitaryMapPopover} from './army-formations-ui.js?v=neutral-battles-20261221b';

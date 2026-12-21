@@ -5,8 +5,8 @@ import {
   stateRankingsApi,
   turnLimitsApi,
   turnReportApi,
-} from './supabase-api.js?v=battles-ui-fix-20261221';
-import {api, escape, readImageData, showStatus, ui} from './ui-core.js?v=battles-ui-fix-20261221';
+} from './supabase-api.js?v=neutral-battles-20261221b';
+import {api, escape, readImageData, showStatus, ui} from './ui-core.js?v=neutral-battles-20261221b';
 
 export async function renderTurnLimits(host, stateId) {
   if (!host) return;

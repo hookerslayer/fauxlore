@@ -31,7 +31,7 @@
 - Бэкап БД: `/var/backups/fauxlore/fauxlore_production_candidate-20261221T101903Z-pre-battles.dump`. Бэкап моста: `/var/backups/fauxlore/postgrest_bridge-20261221T102030Z-pre-battles.py`; `fauxlore-postgrest-bridge-production.service` перезапущен с allowlist новых API.
 - Статический клиент не менялся, поэтому действующий релиз `exhaustion-20261221b` (140 файлов, 57 JS, 91 модификатор) проверен повторно и остаётся текущим; новый каталог релиза и переключение nginx не требовались.
 - Публичная запись `fauxlore.changelog_entries` версии `2026.12.21.3` добавлена; в ней явно указано, что серверный расчёт включён, а карта и экран отчёта будут подключены отдельным обновлением интерфейса.
-- Коммит: будет указан в отдельной записи после фиксации.
+- Коммит: `ea7f49a` (`feat: implement server-side automatic battles`).
 
 ## 2026.12.21.2 — 2026-12-21
 

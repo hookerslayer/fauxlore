@@ -136,6 +136,18 @@ nginx (443/80). DNS-зону обслуживает Cloudflare, но A-запи�
 `calculateProvinceValue`, `calculateProvinceEstateTaxes`, `calculateStatePolitics`,
 `buildFinanceProjection` и `estate-demography.js` удалены.
 
+Лимит ОП считается только функцией `fauxlore.state_prestige_limit`: база 15 за
+государство и по 10 за каждую принадлежащую ему провинцию типа «Город»/«Столица»
+плюс постоянные модификаторы `prestige_limit_flat`. `fauxlore.state_prestige`
+возвращает действующий престиж (минимум из накопленного и лимита). Триггер
+`state_prestige_limit_guard` на `state_profiles` ограничивает любое изменение
+престижа, а триггеры на назначения/глобальные модификаторы, владение и тип
+провинции, а также принципы государства урезают престиж при снижении лимита.
+`state_indicators` и `state_finance_forecast_prepared` отдают готовые
+`prestige_limit`/`current_prestige`; `estate_tax_rates_api` и
+`state_tax_rates_api` — готовые `prestige` и `prestige_limit`. `economy-ui.js`
+только форматирует их как «текущий/лимит ОП» в «Обзоре» и «Экономике».
+
 Торговый прогноз «Внутренняя торговля» (`state_trade_forecast`) показывает плановый ввоз и
 вывоз по действующим принятым договорам; для зон импорт остаётся фактическим ввозом
 прошлого расчётного хода. `state_resource_forecast` — единственный источник плановых

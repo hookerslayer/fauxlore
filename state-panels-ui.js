@@ -5,8 +5,8 @@ import {
   stateRankingsApi,
   turnLimitsApi,
   turnReportApi,
-} from './supabase-api.js?v=rules-readable-20261221b';
-import {api, escape, readImageData, showStatus, ui} from './ui-core.js?v=rules-readable-20261221b';
+} from './supabase-api.js?v=prestige-limit-20261221';
+import {api, escape, readImageData, showStatus, ui} from './ui-core.js?v=prestige-limit-20261221';
 
 export async function renderTurnLimits(host, stateId) {
   if (!host) return;

@@ -36,7 +36,7 @@ begin
     and x.f ? 'treasury_income_rows' and x.f ? 'treasury_expense_rows'
     and x.f ? 'prestige_income_rows' and x.f ? 'prestige_expense_rows'
     and x.f ? 'treasury_saldo' and x.f ? 'prestige_saldo'
-    and x.f ? 'current_treasury' and x.f ? 'current_prestige'
+    and x.f ? 'current_treasury' and x.f ? 'current_prestige' and x.f ? 'prestige_limit'
     and x.f ? 'next_treasury' and x.f ? 'next_prestige'
   );
   if bad > 0 then
@@ -49,7 +49,13 @@ begin
     (x.f->>'next_treasury')::numeric
       <> (x.f->>'current_treasury')::numeric + (x.f->>'treasury_saldo')::numeric
     or (x.f->>'next_prestige')::numeric
-      <> (x.f->>'current_prestige')::numeric + (x.f->>'prestige_saldo')::numeric
+      <> least((x.f->>'prestige_limit')::numeric,
+        (x.f->>'current_prestige')::numeric + (x.f->>'prestige_saldo')::numeric)
+    or (x.f->>'current_prestige')::numeric
+      <> floor(fauxlore.state_prestige(x.id))
+    or (x.f->>'prestige_limit')::integer
+      <> fauxlore.state_prestige_limit(x.id)
+    or (x.f->>'current_prestige')::numeric > (x.f->>'prestige_limit')::numeric
     or jsonb_array_length(x.f->'treasury_income_rows') <> 5
     or jsonb_array_length(x.f->'treasury_expense_rows') <> 6
     or (select count(*) from jsonb_each(x.f->'estate_budget') e) <> 5

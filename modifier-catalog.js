@@ -12,7 +12,7 @@ export const requestedModifiers={
   garrison_limit_flat:['Лимит гарнизонов','ед.'],garrison_hire_cost:['Стоимость найма в гарнизон','п.п.'],garrison_upkeep:['Стоимость содержания гарнизонов','п.п.'],fortification_upkeep:['Содержание укреплений','%'],port_upkeep:['Содержание портов','%'],militia_coefficient:['Коэффициент сбора ополчения','коэфф.'],
   mercenary_hire_cost:['Стоимость наемников','%'],mercenary_upkeep:['Содержание наемников','%'],infantry_hire_cost:['Стоимость пехоты','%'],cavalry_hire_cost:['Стоимость кавалерии','%'],siege_hire_cost:['Стоимость осадных орудий','%'],artillery_hire_cost:['Стоимость артиллерии','%'],fleet_hire_cost:['Стоимость флота','%'],infantry_upkeep:['Содержание пехоты','%'],cavalry_upkeep:['Содержание кавалерии','%'],siege_upkeep:['Содержание осадных орудий','%'],artillery_upkeep:['Содержание артиллерии','%'],fleet_upkeep:['Содержание флота','%'],
   // Ранее эти эффекты можно было назначить только через местные события.
-  prestige:['Престиж за ход','ОП/ход'],prestige_action_cost:['Стоимость действий за ОП','ОП/действие'],prestige_contract_cost:['Стоимость договора за ОП','ОП/договор'],
+  prestige:['Престиж за ход','ОП/ход'],prestige_action_cost:['Стоимость действий за ОП','ОП/действие'],prestige_contract_cost:['Стоимость договора за ОП','ОП/договор'],prestige_limit_flat:['Лимит ОП','ОП'],
   consumption:['Потребление ресурсов','%'],precious_consumption:['Потребление Драгоценных металлов','%'],other_consumption:['Потребление остальных ресурсов','%'],
   land_trade_range:['Длина сухопутного маршрута','провинции'],sea_trade_range:['Длина морского маршрута','провинции'],
   colonization_chance:['Шанс колонизации','п.п.'],colonization_duration:['Срок колонизации','ход'],
@@ -62,7 +62,7 @@ const MODIFIER_GROUP_BY_KEY={
   internal_trade_income:'Торговля и ресурсы',trade_zone_income:'Торговля и ресурсы',trade_influence:'Торговля и ресурсы',
   consumption:'Торговля и ресурсы',precious_consumption:'Торговля и ресурсы',other_consumption:'Торговля и ресурсы',
   land_trade_range:'Торговля и ресурсы',sea_trade_range:'Торговля и ресурсы',
-  prestige:'Престиж и займы',prestige_action_cost:'Престиж и займы',prestige_contract_cost:'Престиж и займы',
+  prestige:'Престиж и займы',prestige_action_cost:'Престиж и займы',prestige_contract_cost:'Престиж и займы',prestige_limit_flat:'Престиж и займы',
   loan_nobility_rate:'Престиж и займы',loan_clergy_rate:'Престиж и займы',loan_burgher_rate:'Престиж и займы',
   loan_peasant_rate:'Престиж и займы',
   colonization_chance:'Колонизация',colonization_duration:'Колонизация'

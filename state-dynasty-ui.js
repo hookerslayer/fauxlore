@@ -1,5 +1,5 @@
 // Вкладка «Власть и династия»: правитель, семья, браки, наследование и отречение.
-import {api, escape, showStatus, ui} from './ui-core.js?v=rules-readable-20261221b';
+import {api, escape, showStatus, ui} from './ui-core.js?v=prestige-limit-20261221';
 
 export function renderStateDynastyTab(host, state, isAdmin, provinces, tab, redraw) {
   const principles = state.principles || {};

@@ -10,14 +10,14 @@ import {
   thematicComponents,
   view,
   viewerState,
-} from './viewer-core.js?v=rules-readable-20261221b';
-import {pickProvinceId} from './viewer-input-ui.js?v=rules-readable-20261221b';
-import {tintedMilitaryIcon} from './viewer-military-ui.js?v=rules-readable-20261221b';
+} from './viewer-core.js?v=prestige-limit-20261221';
+import {pickProvinceId} from './viewer-input-ui.js?v=prestige-limit-20261221';
+import {tintedMilitaryIcon} from './viewer-military-ui.js?v=prestige-limit-20261221';
 import {
   drawLocalEvents,
   drawMilitaryRoute,
   drawTradeRoutes,
-} from './viewer-overlays-ui.js?v=rules-readable-20261221b';
+} from './viewer-overlays-ui.js?v=prestige-limit-20261221';
 
 export function getThematicComponents(layer) {
   if (thematicComponents.has(layer)) return thematicComponents.get(layer);

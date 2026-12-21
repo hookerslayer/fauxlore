@@ -7,8 +7,8 @@ import {
   tileSourceNeedsImage,
   view,
   viewerState,
-} from './viewer-core.js?v=rules-readable-20261221b';
-import {TERRAIN_FIELD_CONFIG} from './ui.js?v=rules-readable-20261221b';
+} from './viewer-core.js?v=prestige-limit-20261221';
+import {TERRAIN_FIELD_CONFIG} from './ui.js?v=prestige-limit-20261221';
 
 export function compile(type, source) {
   const shader = gl.createShader(type);

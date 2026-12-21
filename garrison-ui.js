@@ -1,4 +1,4 @@
-import {garrisonApi} from './supabase-api.js?v=rules-readable-20261221b';
+import {garrisonApi} from './supabase-api.js?v=prestige-limit-20261221';
 
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const number=value=>Number(value||0).toLocaleString('ru-RU',{maximumFractionDigits:2});

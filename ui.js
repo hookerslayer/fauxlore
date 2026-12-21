@@ -6,9 +6,9 @@ import {
   renderAuth,
   renderNotifications,
   renderProfile,
-} from './account-ui.js?v=rules-readable-20261221b';
-import {MASTER_TABS_ADMIN, renderMasterPage} from './admin-ui.js?v=rules-readable-20261221b';
-import {renderEconomyConstants} from './economy-ui.js?v=rules-readable-20261221b';
+} from './account-ui.js?v=prestige-limit-20261221';
+import {MASTER_TABS_ADMIN, renderMasterPage} from './admin-ui.js?v=prestige-limit-20261221';
+import {renderEconomyConstants} from './economy-ui.js?v=prestige-limit-20261221';
 import {
   closeAllDrawers,
   closeDrawer,
@@ -17,16 +17,16 @@ import {
   renderLegend,
   togglePanel,
   updateDockState,
-} from './map-ui.js?v=rules-readable-20261221b';
+} from './map-ui.js?v=prestige-limit-20261221';
 import {renderRules} from './rules.js?v=mobile-selection-20261214';
-import './army-marker-ui.js?v=rules-readable-20261221b';
-import './army-battles-ui.js?v=rules-readable-20261221b';
-import './map-actions-ui.js?v=rules-readable-20261221b';
+import './army-marker-ui.js?v=prestige-limit-20261221';
+import './army-battles-ui.js?v=prestige-limit-20261221';
+import './map-actions-ui.js?v=prestige-limit-20261221';
 import {
   renderPlayerStateSection,
   renderStatesContent,
   renderStatesMenu,
-} from './state-list-ui.js?v=rules-readable-20261221b';
+} from './state-list-ui.js?v=prestige-limit-20261221';
 import {
   $,
   PANELS,
@@ -40,8 +40,8 @@ import {
   showStatus,
   ui,
   uiActions,
-} from './ui-core.js?v=rules-readable-20261221b';
-import {renderWall} from './wall.js?v=rules-readable-20261221b';
+} from './ui-core.js?v=prestige-limit-20261221';
+import {renderWall} from './wall.js?v=prestige-limit-20261221';
 
 // В ретро-режиме шапка сжимается по высоте под содержимое, поэтому её реальная
 // высота сообщается раскладке через --app-header-height: от неё зависят
@@ -886,4 +886,4 @@ export {
   api,
   loadInitialMap,
   consistentProvinceProjectionApi,
-} from './ui-core.js?v=rules-readable-20261221b';
+} from './ui-core.js?v=prestige-limit-20261221';

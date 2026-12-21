@@ -1,14 +1,14 @@
 // Учётная запись: вход, профиль, анкета государства и уведомления.
-import {ensureJudgeAccess, updateMasterEntry} from './admin-ui.js?v=rules-readable-20261221b';
-import {loadColonizationMilitary} from './army-ui.js?v=rules-readable-20261221b';
-import {closeDrawer} from './map-ui.js?v=rules-readable-20261221b';
+import {ensureJudgeAccess, updateMasterEntry} from './admin-ui.js?v=prestige-limit-20261221';
+import {loadColonizationMilitary} from './army-ui.js?v=prestige-limit-20261221';
+import {closeDrawer} from './map-ui.js?v=prestige-limit-20261221';
 import {PRINCIPLES} from './state-principles.js';
 import {
   governmentFormPreviewApi,
   militaryApi,
   playerContactsApi,
   supabaseLogin,
-} from './supabase-api.js?v=rules-readable-20261221b';
+} from './supabase-api.js?v=prestige-limit-20261221';
 import {
   $,
   LAYERS,
@@ -21,8 +21,8 @@ import {
   settings,
   showStatus,
   ui,
-} from './ui-core.js?v=rules-readable-20261221b';
-import {uiActions} from './ui-core.js?v=rules-readable-20261221b';
+} from './ui-core.js?v=prestige-limit-20261221';
+import {uiActions} from './ui-core.js?v=prestige-limit-20261221';
 
 export async function refreshHeaderResources() {
   const token = ++ui.headerResourceToken,

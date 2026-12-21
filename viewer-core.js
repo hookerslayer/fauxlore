@@ -1,5 +1,5 @@
 // Общее состояние карты, DOM-хелперы, GL-объекты, константы и контекстные кэши.
-import {settings} from './ui.js?v=rules-readable-20261221b';
+import {settings} from './ui.js?v=prestige-limit-20261221';
 
 export const viewerActions = Object.create(null);
 

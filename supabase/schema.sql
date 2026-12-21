@@ -526,7 +526,7 @@ begin
     select * into calendar_row from fauxlore.game_calendar where singleton=true;
     select * into def from fauxlore.permanent_modifier_definitions d where d.modifier_key<>'spy_growth' and d.condition_text<>'Максимум'
       order by d.effect,d.source_kind,d.source_key,d.modifier_key,d.scope,d.condition_text offset definition_index limit 1;
- if province_key is not null and def.modifier_key in ('crime_pp','corruption_pp','development_limit_flat','state_stability_flat','nobility_loyalty','clergy_loyalty','burgher_loyalty','peasant_loyalty','nobility_influence_pp','clergy_influence_pp','burgher_influence_pp','peasant_influence_pp','nobility_stabilization','clergy_stabilization','burgher_stabilization','peasant_stabilization','race_human_loyalty','race_dwarf_loyalty','race_elf_loyalty','race_halfelf_loyalty','race_beast_loyalty','internal_trade_income','trade_zone_income','loan_nobility_rate','loan_clergy_rate','loan_burgher_rate','loan_peasant_rate','military_tradition_pp','naval_tradition_pp','leader_limit_flat','leader_prestige_cost_flat','mercenary_hire_cost','mercenary_upkeep','infantry_hire_cost','cavalry_hire_cost','siege_hire_cost','artillery_hire_cost','fleet_hire_cost','infantry_upkeep','cavalry_upkeep','siege_upkeep','artillery_upkeep','fleet_upkeep') then
+ if province_key is not null and def.modifier_key in ('crime_pp','corruption_pp','development_limit_flat','state_stability_flat','nobility_loyalty','clergy_loyalty','burgher_loyalty','peasant_loyalty','nobility_influence_pp','clergy_influence_pp','burgher_influence_pp','peasant_influence_pp','nobility_stabilization','clergy_stabilization','burgher_stabilization','peasant_stabilization','race_human_loyalty','race_dwarf_loyalty','race_elf_loyalty','race_halfelf_loyalty','race_beast_loyalty','internal_trade_income','trade_zone_income','loan_nobility_rate','loan_clergy_rate','loan_burgher_rate','loan_peasant_rate','military_tradition_pp','naval_tradition_pp','leader_limit_flat','leader_prestige_cost_flat','prestige_limit_flat','mercenary_hire_cost','mercenary_upkeep','infantry_hire_cost','cavalry_hire_cost','siege_hire_cost','artillery_hire_cost','fleet_hire_cost','infantry_upkeep','cavalry_upkeep','siege_upkeep','artillery_upkeep','fleet_upkeep') then
   raise sqlstate '22023' using message='Этот модификатор назначается государству';end if;
  if payload ? 'definition_key' and payload->>'definition_key' is distinct from def.modifier_key then
   raise sqlstate '22023' using message='Каталог модификаторов изменился. Обновите страницу и повторите назначение';end if;
@@ -5690,7 +5690,8 @@ begin
   if method='GET' then
     return jsonb_build_object(
       'state_id', target_state,
-      'prestige', (select prestige from fauxlore.state_profiles where state_id=target_state),
+      'prestige', fauxlore.state_prestige(target_state),
+      'prestige_limit', fauxlore.state_prestige_limit(target_state),
       'rate_change_cost', case when is_admin then 0 else fauxlore.permanent_prestige_action_cost(target_state, 3) end,
       'status_change_cost', case when is_admin then 0 else fauxlore.permanent_prestige_action_cost(target_state, 10) end,
       'groups', coalesce((
@@ -5731,7 +5732,7 @@ begin
       changed_turn=excluded.changed_turn,changed_by=excluded.changed_by,updated_at=now();
   result:=jsonb_build_object('state_id',target_state,'estate',selected_estate,'rate',selected_rate,
     'cost',case when is_admin then 0 else fauxlore.permanent_prestige_action_cost(target_state,3) end,
-    'prestige',(select prestige from fauxlore.state_profiles where state_id=target_state));
+    'prestige',fauxlore.state_prestige(target_state),'prestige_limit',fauxlore.state_prestige_limit(target_state));
   insert into fauxlore.operations(account_id,request_id,fingerprint,result)
     values(a.id,estate_tax_rates_api.request_id,fingerprint,result);
   return result;
@@ -14129,6 +14130,7 @@ declare
   treasury_expense_rows jsonb := '[]'::jsonb;
   prestige_income_rows jsonb := '[]'::jsonb;
   prestige_expense_rows jsonb := '[]'::jsonb;
+  prestige_limit_value integer := 0;
   city_capacity jsonb := '{}'::jsonb;
   city_upkeep numeric := 0;
   city_readiness numeric := 0;
@@ -14166,11 +14168,8 @@ begin
   from fauxlore.state_treasuries t
   where t.state_id = target_state;
 
-  select floor(coalesce(prestige, 0))
-    into current_prestige
-  from fauxlore.state_profiles
-  where state_id = target_state;
-  current_prestige := coalesce(current_prestige, 0);
+  current_prestige := floor(coalesce(fauxlore.state_prestige(target_state), 0));
+  prestige_limit_value := fauxlore.state_prestige_limit(target_state);
   current_treasury := floor(coalesce((current_balances->>'Корона')::numeric, 0));
 
   military := coalesce(military_in, fauxlore.military_upkeep_summary(target_state), '{}'::jsonb);
@@ -14325,8 +14324,9 @@ begin
     'prestige_saldo', prestige_saldo,
     'current_treasury', current_treasury,
     'current_prestige', current_prestige,
+    'prestige_limit', prestige_limit_value,
     'next_treasury', current_treasury + treasury_saldo,
-    'next_prestige', current_prestige + prestige_saldo,
+    'next_prestige', least(prestige_limit_value, current_prestige + prestige_saldo),
     'city_mercenaries', city_capacity||jsonb_build_object(
       'exposure', coalesce((military->>'city_mercenary_exposure')::numeric, 0),
       'headcount', coalesce((military->>'city_mercenary_headcount')::numeric, 0),
@@ -14508,6 +14508,8 @@ select jsonb_build_object('state_id',target_state,'population',a.population,'urb
   'rural_population',a.population-a.urban,'urbanization',coalesce(a.urban/nullif(a.population,0),0),
   'province_count',a.province_count,'total_development',case when a.province_count=0 then 0 else a.development end,
   'missing_development_count',a.missing_development,
+  'prestige',fauxlore.state_prestige(target_state),
+  'prestige_limit',fauxlore.state_prestige_limit(target_state),
   'development_limit_base',sp.development_limit,
   'development_limit_modifier',fauxlore.state_permanent_modifier_total(target_state,array['development_limit_flat'],null,null),
   'development_limit',greatest(0,sp.development_limit+fauxlore.state_permanent_modifier_total(target_state,array['development_limit_flat'],null,null)),
@@ -15452,6 +15454,214 @@ $$;
 
 
 --
+-- Name: state_prestige(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.state_prestige(target_state integer) RETURNS numeric
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select least(greatest(coalesce(sp.prestige, 0), 0),
+               fauxlore.state_prestige_limit(target_state))
+  from fauxlore.state_profiles sp
+  where sp.state_id = target_state
+$$;
+
+
+--
+-- Name: state_prestige_limit(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.state_prestige_limit(target_state integer) RETURNS integer
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select floor(greatest(0,
+    15
+    + 10 * (
+      select count(*)::integer
+      from fauxlore.provinces p
+      join fauxlore.province_values owner
+        on owner.province_id = p.id and owner.layer = 'states'
+      where owner.category_id = target_state
+        and p.kind = 'land'
+        and (p.province_class in ('Город', 'Столица')
+          or (p.province_class is null
+            and p.province_type in ('Городская', 'Столичная')))
+    )
+    + coalesce(fauxlore.state_permanent_modifier_total(
+        target_state, array['prestige_limit_flat'], null, null), 0)
+  ))::integer
+$$;
+
+
+--
+-- Name: state_prestige_limit_assignment_trigger(); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.state_prestige_limit_assignment_trigger() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+begin
+  if tg_op in ('UPDATE','DELETE') then
+    perform fauxlore.state_prestige_limit_clamp(old.state_id);
+  end if;
+  if tg_op in ('INSERT','UPDATE') then
+    perform fauxlore.state_prestige_limit_clamp(new.state_id);
+  end if;
+  return null;
+end $$;
+
+
+--
+-- Name: state_prestige_limit_clamp(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.state_prestige_limit_clamp(target_state integer) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare limit_value integer;
+begin
+  if target_state is null
+      or not exists(select 1 from fauxlore.state_profiles where state_id=target_state) then
+    return;
+  end if;
+  delete from fauxlore.state_permanent_modifier_cache where state_id=target_state;
+  limit_value := fauxlore.state_prestige_limit(target_state);
+  update fauxlore.state_profiles
+    set prestige = limit_value
+    where state_id = target_state and prestige > limit_value;
+end $$;
+
+
+--
+-- Name: state_prestige_limit_global_trigger(); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.state_prestige_limit_global_trigger() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare st integer;
+begin
+  if tg_op in ('UPDATE','DELETE') then
+    if old.target_kind='state_group' then
+      foreach st in array old.state_ids loop
+        perform fauxlore.state_prestige_limit_clamp(st);
+      end loop;
+    elsif old.target_kind='trade_zone' then
+      for st in select distinct owner.category_id
+        from fauxlore.province_values zone
+        join fauxlore.province_values owner
+          on owner.province_id=zone.province_id and owner.layer='states'
+        where zone.layer='trade' and zone.category_id=old.trade_zone_id loop
+        perform fauxlore.state_prestige_limit_clamp(st);
+      end loop;
+    end if;
+  end if;
+  if tg_op in ('INSERT','UPDATE') then
+    if new.target_kind='state_group' then
+      foreach st in array new.state_ids loop
+        perform fauxlore.state_prestige_limit_clamp(st);
+      end loop;
+    elsif new.target_kind='trade_zone' then
+      for st in select distinct owner.category_id
+        from fauxlore.province_values zone
+        join fauxlore.province_values owner
+          on owner.province_id=zone.province_id and owner.layer='states'
+        where zone.layer='trade' and zone.category_id=new.trade_zone_id loop
+        perform fauxlore.state_prestige_limit_clamp(st);
+      end loop;
+    end if;
+  end if;
+  return null;
+end $$;
+
+
+--
+-- Name: state_prestige_limit_guard(); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.state_prestige_limit_guard() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+begin
+  if new.prestige is not null then
+    new.prestige := least(new.prestige,
+      fauxlore.state_prestige_limit(new.state_id));
+  end if;
+  return new;
+end $$;
+
+
+--
+-- Name: state_prestige_limit_ownership_trigger(); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.state_prestige_limit_ownership_trigger() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+begin
+  if tg_op='INSERT' then
+    if new.layer='states' then
+      perform fauxlore.state_prestige_limit_clamp(new.category_id);
+    end if;
+  elsif tg_op='DELETE' then
+    if old.layer='states' then
+      perform fauxlore.state_prestige_limit_clamp(old.category_id);
+    end if;
+  else
+    if old.layer='states' then
+      perform fauxlore.state_prestige_limit_clamp(old.category_id);
+    end if;
+    if new.layer='states' then
+      perform fauxlore.state_prestige_limit_clamp(new.category_id);
+    end if;
+  end if;
+  return null;
+end $$;
+
+
+--
+-- Name: state_prestige_limit_profile_trigger(); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.state_prestige_limit_profile_trigger() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+begin
+  perform fauxlore.state_prestige_limit_clamp(new.state_id);
+  return null;
+end $$;
+
+
+--
+-- Name: state_prestige_limit_province_class_trigger(); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.state_prestige_limit_province_class_trigger() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare st integer;
+begin
+  if old.province_class is not distinct from new.province_class then
+    return null;
+  end if;
+  for st in select category_id from fauxlore.province_values
+    where province_id=new.id and layer='states' loop
+    perform fauxlore.state_prestige_limit_clamp(st);
+  end loop;
+  return null;
+end $$;
+
+
+--
 -- Name: state_province_economy_preview(integer); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
@@ -16068,7 +16278,7 @@ begin
   a:=fauxlore.current_account(); is_admin:=a.role='admin';
   if path='admin/economy/treasuries' and method='GET' then
     if not is_admin then raise sqlstate '42501' using message='Нужна роль администратора'; end if;
-    return coalesce((select jsonb_agg(jsonb_build_object('id',s.state_id,'name',c.name,'treasury',s.treasury,'prestige',s.prestige,
+    return coalesce((select jsonb_agg(jsonb_build_object('id',s.state_id,'name',c.name,'treasury',s.treasury,'prestige',fauxlore.state_prestige(s.state_id),'prestige_limit',fauxlore.state_prestige_limit(s.state_id),
       'debt',coalesce(d.balance,0),'players',coalesce((select jsonb_agg(ac.nickname order by ac.nickname) from fauxlore.account_states ast join fauxlore.accounts ac on ac.id=ast.account_id where ast.layer='states' and ast.state_id=s.state_id and ac.role<>'admin'),'[]'::jsonb),
       'buckets',coalesce((select jsonb_object_agg(t.estate,t.balance order by t.estate) from fauxlore.state_treasuries t where t.state_id=s.state_id),'{}'::jsonb)) order by c.name)
       from fauxlore.state_profiles s join fauxlore.map_categories c on c.layer='states' and c.id=s.state_id
@@ -16084,7 +16294,8 @@ begin
   select c.name into state_name from fauxlore.map_categories c where c.layer='states' and c.id=state_key;
   if method='GET' then
     return jsonb_build_object('state_id',state_key,'state_name',state_name,'year',calendar_row.year,'turn',calendar_row.turn,
-      'prestige',(select prestige from fauxlore.state_profiles where state_id=state_key),
+      'prestige',fauxlore.state_prestige(state_key),
+      'prestige_limit',fauxlore.state_prestige_limit(state_key),
       'treasury',(select treasury from fauxlore.state_profiles where state_id=state_key),
       'debt',coalesce((select balance from fauxlore.state_treasury_debts where state_id=state_key),0),
       'buckets',coalesce((select jsonb_object_agg(estate,balance) from fauxlore.state_treasuries where state_id=state_key),'{}'::jsonb),
@@ -27556,6 +27767,48 @@ CREATE TRIGGER state_marriage_candidate_prepare BEFORE INSERT ON fauxlore.state_
 --
 
 CREATE TRIGGER state_marriage_decline_stale_proposals AFTER INSERT ON fauxlore.state_marriages FOR EACH ROW EXECUTE FUNCTION fauxlore.decline_stale_marriage_proposals();
+
+
+--
+-- Name: admin_modifier_assignments state_prestige_limit_assignment; Type: TRIGGER; Schema: fauxlore; Owner: -
+--
+
+CREATE TRIGGER state_prestige_limit_assignment AFTER INSERT OR DELETE OR UPDATE ON fauxlore.admin_modifier_assignments FOR EACH ROW EXECUTE FUNCTION fauxlore.state_prestige_limit_assignment_trigger();
+
+
+--
+-- Name: admin_global_modifiers state_prestige_limit_global; Type: TRIGGER; Schema: fauxlore; Owner: -
+--
+
+CREATE TRIGGER state_prestige_limit_global AFTER INSERT OR DELETE OR UPDATE ON fauxlore.admin_global_modifiers FOR EACH ROW EXECUTE FUNCTION fauxlore.state_prestige_limit_global_trigger();
+
+
+--
+-- Name: state_profiles state_prestige_limit_guard; Type: TRIGGER; Schema: fauxlore; Owner: -
+--
+
+CREATE TRIGGER state_prestige_limit_guard BEFORE INSERT OR UPDATE OF prestige ON fauxlore.state_profiles FOR EACH ROW EXECUTE FUNCTION fauxlore.state_prestige_limit_guard();
+
+
+--
+-- Name: province_values state_prestige_limit_ownership; Type: TRIGGER; Schema: fauxlore; Owner: -
+--
+
+CREATE TRIGGER state_prestige_limit_ownership AFTER INSERT OR DELETE OR UPDATE ON fauxlore.province_values FOR EACH ROW EXECUTE FUNCTION fauxlore.state_prestige_limit_ownership_trigger();
+
+
+--
+-- Name: state_profiles state_prestige_limit_profile; Type: TRIGGER; Schema: fauxlore; Owner: -
+--
+
+CREATE TRIGGER state_prestige_limit_profile AFTER UPDATE OF principles, official_race_id, official_religion_id ON fauxlore.state_profiles FOR EACH ROW EXECUTE FUNCTION fauxlore.state_prestige_limit_profile_trigger();
+
+
+--
+-- Name: provinces state_prestige_limit_province_class; Type: TRIGGER; Schema: fauxlore; Owner: -
+--
+
+CREATE TRIGGER state_prestige_limit_province_class AFTER UPDATE OF province_class ON fauxlore.provinces FOR EACH ROW EXECUTE FUNCTION fauxlore.state_prestige_limit_province_class_trigger();
 
 
 --

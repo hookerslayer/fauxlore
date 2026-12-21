@@ -8,7 +8,13 @@ import {
   showStatus,
   stateProvinceProjectionApi,
   ui,
-} from './ui-core.js?v=rules-readable-20261221b';
+} from './ui-core.js?v=prestige-limit-20261221';
+
+// Текущий престиж и его лимит приходят с сервера готовыми; здесь только формат.
+function prestigeRatio(value, limit) {
+  const format = amount => Math.floor(Number(amount) || 0).toLocaleString('ru-RU').replace('-', '−');
+  return limit == null ? `${format(value)} ОП` : `${format(value)}/${format(limit)} ОП`;
+}
 
 window.addEventListener('state:resources-changed', () => {
   ui.economyFinanceCache.clear();
@@ -206,11 +212,11 @@ export async function renderStateEconomy(host, stateId, isAdmin, onRefresh = () 
         `</div></section>`
       );
     };
-    const summaryCard = (name, current, saldo, next, unit) =>
+    const summaryCard = (name, current, saldo, next, unit, currentText = null) =>
       `<section class="application-panel economy-summary-card"><h4>` +
       `${name}` +
       `</h4><dl><div><dt>Текущая сумма</dt><dd>` +
-      `${unit(current)}` +
+      `${currentText ?? unit(current)}` +
       `</dd></div><div><dt>Сальдо · прогноз</dt><dd class="` +
       `${saldo > 0 ? 'balance-positive' : saldo < 0 ? 'balance-negative' : 'balance-neutral'}` +
       `">` +
@@ -231,7 +237,14 @@ export async function renderStateEconomy(host, stateId, isAdmin, onRefresh = () 
     target.innerHTML =
       `<div class="economy-overview-grid">` +
       `${summaryCard('Казна', finance.current_treasury, treasurySaldo, finance.next_treasury, money)}` +
-      `${summaryCard('Престиж', finance.current_prestige, prestigeSaldo, finance.next_prestige, prestige)}` +
+      `${summaryCard(
+        'Престиж',
+        finance.current_prestige,
+        prestigeSaldo,
+        finance.next_prestige,
+        prestige,
+        prestigeRatio(finance.current_prestige, finance.prestige_limit),
+      )}` +
       `${flowCard('Казна · доходы и расходы', sumRows(treasuryIncomeRows), sumRows(treasuryExpenseRows), money)}` +
       `${flowCard('Престиж · доходы и расходы', sumRows(prestigeIncomeRows), sumRows(prestigeExpenseRows), prestige)}` +
       `</div><div class="economy-ledger-grid">` +
@@ -524,7 +537,7 @@ export async function renderStateEconomy(host, stateId, isAdmin, onRefresh = () 
         `${money(finance.next_treasury)}` +
         `</small></article><article class="economy-kpi-card"><span class="economy-kpi-label">` +
         `Престиж</span><strong class="economy-kpi-value">` +
-        `${prestige(finance.current_prestige)}` +
+        `${prestigeRatio(finance.current_prestige, finance.prestige_limit)}` +
         `</strong><span class="economy-kpi-delta">следующий ход: <b class="` +
         `${prestigeSaldo > 0 ? 'balance-positive' : prestigeSaldo < 0 ? 'balance-negative' : ''}` +
         `">` +
@@ -663,8 +676,7 @@ export async function loadStateFinances(host, stateId, isAdmin) {
       `${Number(data.buckets?.Корона || 0).toLocaleString('ru-RU')}` +
       ` G</strong></section><section class="state-dashboard-card"><h4>Престиж</h4><strong ` +
       `class="state-finance-total">` +
-      `${Number(data.prestige || 0).toLocaleString('ru-RU')}` +
-      ` ОП</strong></section>`;
+      `${prestigeRatio(data.prestige, data.prestige_limit)}</strong></section>`;
     if (Number(ui.user?.state_ids?.[0]) === Number(stateId)) {
       $('header-treasury').textContent = Number(data.buckets?.Корона || 0).toLocaleString('ru-RU');
       $('header-prestige').textContent = Number(data.prestige || 0).toLocaleString('ru-RU');
@@ -761,4 +773,4 @@ export {
   economyConfigMarkup,
   loadTaxEditor,
   renderEconomyConstants,
-} from './economy-config-ui.js?v=rules-readable-20261221b';
+} from './economy-config-ui.js?v=prestige-limit-20261221';

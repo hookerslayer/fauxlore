@@ -11,7 +11,7 @@ import {
   TERRAIN_FIELD_CONFIG,
   $,
   ui,
-} from './ui-core.js?v=rules-readable-20261221b';
+} from './ui-core.js?v=prestige-limit-20261221';
 
 export const TRADE_STATUS_VALUES = [
   'Отсутствует',

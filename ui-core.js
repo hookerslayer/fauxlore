@@ -6,7 +6,7 @@ import {
   provinceProjectionApi as requestProvinceProjection,
   stateProvinceProjectionApi as requestStateProjection,
   supabaseApi,
-} from './supabase-api.js?v=rules-readable-20261221b';
+} from './supabase-api.js?v=prestige-limit-20261221';
 
 export const uiActions = Object.create(null);
 

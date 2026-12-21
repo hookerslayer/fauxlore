@@ -46,7 +46,7 @@ if(!fs.readFileSync(path.join(root,'app-config.js'),'utf8').includes("backend: '
 
 const catalog=await import(pathToFileURL(path.join(root,'modifier-catalog.js')).href);
 const count=Object.keys(catalog.requestedModifiers).length;
-if(count!==91) fail(`каталог: ${count} ключей вместо 91`);
+if(count!==92) fail(`каталог: ${count} ключей вместо 92`);
 if(!catalog.requestedModifiers.prestige) fail('каталог: нет prestige');
 
 for(const forbidden of ['CANDIDATE-NOT-LIVE.txt','.env','supabase/migrations']){

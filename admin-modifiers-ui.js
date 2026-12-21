@@ -6,14 +6,14 @@ import {
   modifierTypes,
   resourceModifierPayload,
   resourceModifiers,
-} from './modifier-catalog.js?v=registration-settings-20261210';
+} from './modifier-catalog.js?v=prestige-limit-20261221';
 import {
   adminColonizationModifiersApi,
   adminGlobalModifiersApi,
   adminModifiersApi,
   instantModifierApi,
-} from './supabase-api.js?v=rules-readable-20261221b';
-import {emit, escape, showStatus, ui} from './ui-core.js?v=rules-readable-20261221b';
+} from './supabase-api.js?v=prestige-limit-20261221';
+import {emit, escape, showStatus, ui} from './ui-core.js?v=prestige-limit-20261221';
 
 export async function renderAdminGlobalModifiers(panel) {
   if (!panel) return;

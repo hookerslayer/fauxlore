@@ -11,6 +11,20 @@
 - Запись добавляется до коммита; изменение без записи не считается завершённым.
 - История до создания журнала остаётся в Git; журнал ведётся начиная с версии `2026.11.29.1`.
 
+## 2026.12.21.9 — 2026-12-21
+
+### Лимит ОП (очков престижа)
+
+- Тип: игровая механика, серверный расчёт, API и интерфейс.
+- Лимит ОП: `fauxlore.state_prestige_limit` — единственный источник: 15 за государство + по 10 за каждую принадлежащую государству провинцию типа «Город» или «Столица» (по владению, не оккупации) + постоянные модификаторы `prestige_limit_flat`; итог не ниже нуля. `fauxlore.state_prestige` возвращает действующий престиж — минимум накопленного и лимита. Триггер `state_prestige_limit_guard` ограничивает любые изменения `state_profiles.prestige` (доход хода, вердикт, разовые назначения), а триггеры на назначения/глобальные модификаторы, владение и тип провинции, принципы/расу/религию урезают накопленный престиж при снижении лимита. Миграция разово ограничила уже накопленный престиж (3 государства: 45→25, 47→25, 29→25).
+- Модификатор: в `permanent_modifier_definitions` добавлен `prestige_limit_flat` — «Лимит ОП», единица «ОП», область «Государство», назначается только государству (не провинции). Он автоматически доступен в вердиктах (`wall.js`) и в «Мастерская → Конструктор модификаторов» (`admin-modifiers-ui.js`) через общий каталог; `modifier-catalog.js` получил подпись, единицу и группу «Престиж и займы». `admin_modifiers_api` запрещает назначать его провинции.
+- API/UI: `state_indicators` отдаёт `prestige` и `prestige_limit`, `state_finance_forecast_prepared` — `current_prestige`, `prestige_limit` и `next_prestige` с учётом предела; `estate_tax_rates_api` и `state_tax_rates_api` — готовые `prestige` и `prestige_limit`. `economy-ui.js` в «Обзоре» (карточка «Престиж») и «Экономике» (KPI «Престиж») показывает «текущий/лимит ОП», например «9/25 ОП»; клиентской формулы лимита нет.
+- Миграции: `20261221174500_state_prestige_limit.sql`, `20261221174600_state_prestige_limit_changelog.sql` (публичная запись `2026.12.21.8`); `supabase/schema.sql` синхронизирован с live.
+- Тесты: новый `tools/test_prestige_limit.sql` (база 15 + 10 × города, модификатор через `admin_modifiers_api`, ограничение дохода, отрицательный лимит, потеря и появление города, поля прогноза и индикаторов) — PASS на живой БД в транзакции с откатом; обновлён `tools/test_projection_sql.sql` (инвариант `next_prestige = least(limit, current + saldo)`), новый `tools/test_prestige_limit_ui.mjs`; полный JS-прогон — **35/35**. SQL: `test_projection_sql.sql`, `test_single_source.sql`, `test_state_scope_and_modifier_cache.sql`, `test_runtime_contract.sql` — PASS.
+- Бэкап БД: `/var/backups/fauxlore/fauxlore_production_candidate-20261221T174500Z-pre-prestige-limit.dump` (`pg_restore --list` — OK). Бэкап конфига nginx: `/opt/fauxlore/nginx-configs/fauxlore-20261221T175500Z-pre-prestige-limit.conf`.
+- Релиз: `prestige-limit-20261221` (141 файл, 58 JS, 92 модификатора), `validate_release.mjs` — OK; выложен в `/opt/fauxlore/releases/prestige-limit-20261221`, права 755/644, nginx переключён после `nginx -t`; production отдаёт новый тег и `economy-ui.js` (200). Все клиентские импорты переведены на тег `prestige-limit-20261221`.
+- Коммит: `3ac1b32` (`feat: add prestige limit and modifier`).
+
 ## 2026.12.21.8 — 2026-12-21
 
 ### «Правила и механики» — только игровым языком

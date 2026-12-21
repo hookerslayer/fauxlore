@@ -20,7 +20,7 @@
 - Удалены все backtick-обозначения кода. Остались только нормальные игровые обозначения: название игры, валюта `G`, римские уровни укреплений и запись кубика сотни. Технические сведения для разработчиков по-прежнему находятся в `ARCHITECTURE.md`, `PROJECT_MAP.md`, `docs/single_source_boundary.md`, `docs/ui_new.md`, `docs/battle_concept.md` и изменениях схемы.
 - Проверки: `test_colonization_settlement.mjs` (правила колонизации), `test_rules_search.mjs` (поиск по правилам), `test_ui_modules.mjs` (сборка и модули) проходят; полный JS-прогон — **34/34**. Миграций БД и изменений игровых расчётов нет, поэтому публичная запись changelog не добавлялась.
 - Релиз: `rules-readable-20261221b` — 141 файл, 58 JS, 91 модификатор, `validate_release.mjs` — OK. Запрос загрузки правил получил новый ключ обновления; выложено в `/opt/fauxlore/releases/rules-readable-20261221b`, права 755/644, nginx переключён после `nginx -t`. Бэкап конфига nginx: `/opt/fauxlore/nginx-configs/fauxlore-20261221T125909Z-pre-rules-readable-b.conf`. Проверено по production: файл правил отвечает HTTP 200, в нём нет `needs_admin`, обратных кавычек и технических имён; загрузчик правил и модули используют новый ключ.
-- Коммит: будет указан в отдельной записи после фиксации.
+- Коммит: `b0a193e` (`docs: rewrite player rules without code identifiers`).
 
 ## 2026.12.21.7 — 2026-12-21
 

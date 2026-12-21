@@ -151,6 +151,28 @@ begin
   if not fauxlore.military_formation_in_pending_battle(f1.id) then
     raise exception 'Участник боя не распознан guard-функцией';
   end if;
+  select auth_user_id into v_admin from fauxlore.accounts
+    where role='admin' and auth_user_id is not null order by id limit 1;
+  if v_admin is not null then
+    perform set_config('request.jwt.claim.sub',v_admin::text,true);
+    perform set_config('request.jwt.claims',jsonb_build_object('sub',v_admin,'role','authenticated')::text,true);
+    j:=public.military_battle_state_api(f1.state_id);
+    if not exists(
+      select 1 from jsonb_array_elements(j->'battles') x
+      where (x->>'id')::bigint=v_battle and x->>'status'='pending'
+        and exists(select 1 from jsonb_array_elements_text(x->'participant_formation_ids') fid
+          where fid.value::bigint=f1.id)
+    ) then
+      raise exception 'Государственный API боёв не содержит активный бой своего формирования: %',j;
+    end if;
+    j:=public.military_battle_state_api((
+      select state_id from fauxlore.state_profiles
+      where state_id not in (f1.state_id,f2.state_id) order by state_id limit 1
+    ));
+    if exists(select 1 from jsonb_array_elements(j->'battles') x where (x->>'id')::bigint=v_battle) then
+      raise exception 'Государственный API боёв вернул чужой бой: %',j;
+    end if;
+  end if;
 
   -- 5. Заморозка: движение и изменение состава отклоняются.
   begin
@@ -347,12 +369,14 @@ begin
   -- 11. Права на новые read-only API.
   if has_function_privilege('anon','public.military_battle_report_api(text,bigint,jsonb)','execute')
      or has_function_privilege('anon','public.military_loss_history_api(text,bigint,jsonb)','execute')
-     or has_function_privilege('anon','public.military_battle_map_api()','execute') then
+     or has_function_privilege('anon','public.military_battle_map_api()','execute')
+     or has_function_privilege('anon','public.military_battle_state_api(integer)','execute') then
     raise exception 'Новые API доступны анониму';
   end if;
   if not has_function_privilege('authenticated','public.military_battle_report_api(text,bigint,jsonb)','execute')
      or not has_function_privilege('authenticated','public.military_loss_history_api(text,bigint,jsonb)','execute')
-     or not has_function_privilege('authenticated','public.military_battle_map_api()','execute') then
+     or not has_function_privilege('authenticated','public.military_battle_map_api()','execute')
+     or not has_function_privilege('authenticated','public.military_battle_state_api(integer)','execute') then
     raise exception 'Новые API недоступны авторизованному пользователю';
   end if;
   raise notice 'Military battle server checks passed';

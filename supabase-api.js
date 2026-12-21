@@ -27,7 +27,7 @@ async function client() {
   if (!clientPromise) clientPromise = (async () => {
     const config = window.FAUXLORE_CONFIG;
     if (config?.backend === 'vps-postgrest') {
-      const {createPostgrestClient} = await import('./vps-postgrest-client.js?v=battles-ui-20261221');
+      const {createPostgrestClient} = await import('./vps-postgrest-client.js?v=battles-ui-fix-20261221');
       return createPostgrestClient();
     }
     if (config?.backend === 'vps-preview') {
@@ -212,6 +212,13 @@ export async function militaryBattleMapApi() {
   const db = await client();
   const {data,error} = await db.rpc('military_battle_map_api');
   if(error) throw new Error(error.message || 'Не удалось загрузить сражения');
+  return data;
+}
+
+export async function militaryBattleStateApi(stateId) {
+  const db = await client();
+  const {data,error} = await db.rpc('military_battle_state_api',{target_state:stateId||null});
+  if(error) throw new Error(error.message || 'Не удалось загрузить бои государства');
   return data;
 }
 

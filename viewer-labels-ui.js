@@ -10,14 +10,14 @@ import {
   thematicComponents,
   view,
   viewerState,
-} from './viewer-core.js?v=battles-ui-20261221';
-import {pickProvinceId} from './viewer-input-ui.js?v=battles-ui-20261221';
-import {tintedMilitaryIcon} from './viewer-military-ui.js?v=battles-ui-20261221';
+} from './viewer-core.js?v=battles-ui-fix-20261221';
+import {pickProvinceId} from './viewer-input-ui.js?v=battles-ui-fix-20261221';
+import {tintedMilitaryIcon} from './viewer-military-ui.js?v=battles-ui-fix-20261221';
 import {
   drawLocalEvents,
   drawMilitaryRoute,
   drawTradeRoutes,
-} from './viewer-overlays-ui.js?v=battles-ui-20261221';
+} from './viewer-overlays-ui.js?v=battles-ui-fix-20261221';
 
 export function getThematicComponents(layer) {
   if (thematicComponents.has(layer)) return thematicComponents.get(layer);

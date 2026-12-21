@@ -15,8 +15,8 @@ import {
   status,
   view,
   viewerState,
-} from './viewer-core.js?v=battles-ui-20261221';
-import {neutralMarkersInProvince, uniforms} from './viewer-gl-ui.js?v=battles-ui-20261221';
+} from './viewer-core.js?v=battles-ui-fix-20261221';
+import {neutralMarkersInProvince, uniforms} from './viewer-gl-ui.js?v=battles-ui-fix-20261221';
 import {
   emitSelectedGarrisonInfo,
   pickBattle,
@@ -24,11 +24,11 @@ import {
   pickMilitary,
   refreshMapMilitary,
   requestMovementPreview,
-} from './viewer-military-ui.js?v=battles-ui-20261221';
-import {closeLocalEvent, showLocalEvent} from './local-events.js?v=battles-ui-20261221';
+} from './viewer-military-ui.js?v=battles-ui-fix-20261221';
+import {closeLocalEvent, showLocalEvent} from './local-events.js?v=battles-ui-fix-20261221';
 import {distance, niceLength, polygonArea, simplePolygon} from './map-tools.js';
 import {scheduleAutomaticRetry} from './projection-sync.js?v=auto-recovery-20261031';
-import {militaryOrderApi, upgradeProvinceCityApi} from './supabase-api.js?v=battles-ui-20261221';
+import {militaryOrderApi, upgradeProvinceCityApi} from './supabase-api.js?v=battles-ui-fix-20261221';
 import {
   TERRAIN_FIELD_CONFIG,
   api,
@@ -38,7 +38,7 @@ import {
   isAdmin,
   isAdminEditing,
   isAdminPainting,
-} from './ui.js?v=battles-ui-20261221';
+} from './ui.js?v=battles-ui-fix-20261221';
 
 export function updateScale() {
   const length = niceLength(140 / view.scale),

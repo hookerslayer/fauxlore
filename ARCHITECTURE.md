@@ -185,7 +185,7 @@ nginx (443/80). DNS-зону обслуживает Cloudflare, но A-запи�
 - `fauxlore_vps_preview` — серверные сессии и служебные представления проекций.
 - `extensions` — расширения PostgreSQL.
 
-Изменения схемы оформляются миграциями в `supabase/migrations/` (история из 608 файлов),
+Изменения схемы оформляются миграциями в `supabase/migrations/` (история из 611 файлов),
 а `supabase/schema.sql` держится как актуальный снимок. Миграции не являются действующими
 правилами игры: правила — в `docs/fauxlore.md`, актуальное состояние — в живой БД.
 
@@ -210,15 +210,20 @@ transaction-local GUC-флагами. `resolve_military_encounters` вызыва
 после Истощения: сверяет контакты, рассчитывает `pending`-бои, затем агрегирует людские
 потери по государству и вызывает `apply_state_population_loss(...,'Сражение',...)`.
 Публичные `military_battle_report_api('report'|'list',...)`,
-`military_loss_history_api('history',...)` и `military_battle_map_api()` — read-only,
-добавлены в `ALLOWED_RPC` моста и клиентский allowlist `vps-postgrest-client.js`.
-`army-battles-ui.js` рисует вкладку «Сражения», список и полный отчёт; `viewer-military-ui.js`
-запрашивает `military_battle_map_api`, `viewer-labels-ui.js` рисует значок боя и метку
-участника, `viewer-input-ui.js` открывает короткую карточку. Уведомления с `target_battle_id`
-открывают бой, `army-exhaustion-ui.js` читает объединённую историю. Клиент получает готовые
-силы, кубики, потери, исход и отступление; серверных формул в UI нет. Подробная факторная
-разбивка постоянной силы пока не выводится — это следующий шаг. Исходные правила и проектный
-UI описаны в `docs/battle_concept.md`, фактические правила — в `docs/fauxlore.md`.
+`military_loss_history_api('history',...)`, `military_battle_state_api(target_state)` и
+`military_battle_map_api()` — read-only, добавлены в `ALLOWED_RPC` моста и клиентский allowlist
+`vps-postgrest-client.js`. `military_battle_state_api` — государственный срез: возвращает
+только активные бои выбранного государства и id только его формирований, включая доступ
+администратора к выбранному государству. `military-ui.js` получает заморозку через
+`military_battle_state_api(stateId)`. `military_battle_map_api` — отдельный мировой слой
+карты; государственная вкладка его не вызывает. `army-battles-ui.js` рисует вкладку «Сражения»,
+список и полный отчёт; `viewer-military-ui.js` запрашивает `military_battle_map_api`,
+`viewer-labels-ui.js` рисует значок боя и метку участника, `viewer-input-ui.js` открывает
+короткую карточку. Уведомления с `target_battle_id` открывают бой, `army-exhaustion-ui.js`
+читает объединённую историю. Клиент получает готовые силы, кубики, потери, исход и отступление;
+серверных формул в UI нет. Подробная факторная разбивка постоянной силы пока не выводится —
+это следующий шаг. Исходные правила и проектный UI описаны в `docs/battle_concept.md`,
+фактические правила — в `docs/fauxlore.md`.
 
 ## 8. Выпуск и выкладка
 

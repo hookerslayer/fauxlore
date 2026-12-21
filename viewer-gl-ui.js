@@ -7,8 +7,8 @@ import {
   tileSourceNeedsImage,
   view,
   viewerState,
-} from './viewer-core.js?v=battles-ui-20261221';
-import {TERRAIN_FIELD_CONFIG} from './ui.js?v=battles-ui-20261221';
+} from './viewer-core.js?v=battles-ui-fix-20261221';
+import {TERRAIN_FIELD_CONFIG} from './ui.js?v=battles-ui-fix-20261221';
 
 export function compile(type, source) {
   const shader = gl.createShader(type);

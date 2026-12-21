@@ -6,7 +6,7 @@ import {
   provinceProjectionApi as requestProvinceProjection,
   stateProvinceProjectionApi as requestStateProjection,
   supabaseApi,
-} from './supabase-api.js?v=battles-ui-20261221';
+} from './supabase-api.js?v=battles-ui-fix-20261221';
 
 export const uiActions = Object.create(null);
 

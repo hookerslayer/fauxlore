@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict I1XC5VsW5lC1jMVwFrPsDyMdDorvPBAnMaDJFuTf0FlnFffelXr8kZZ5P3a2ijj
+\restrict haAhubhCW79swLXG8pNAtVAVNmr9chlWbFZ0neGy9PxXac6yCLeBXf602znU8aM
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -19318,6 +19318,52 @@ end $$;
 
 
 --
+-- Name: military_battle_state_api(integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.military_battle_state_api(target_state integer) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  actor fauxlore.accounts;
+begin
+  actor:=fauxlore.current_account();
+  if target_state is null then raise sqlstate '22023' using message='Не выбрано государство'; end if;
+  if not exists(select 1 from fauxlore.state_profiles where state_id=target_state) then
+    raise sqlstate '22023' using message='Государство не найдено';
+  end if;
+  if actor.role<>'admin' and not exists(
+    select 1 from fauxlore.account_states
+    where account_id=actor.id and state_id=target_state
+  ) then
+    raise sqlstate '42501' using message='Нет доступа к государству';
+  end if;
+  return jsonb_build_object(
+    'state_id',target_state,
+    'battles',coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id',b.id,
+        'province_id',b.province_id,
+        'province_name',pr.name,
+        'domain',b.domain,
+        'status',b.status,
+        'participant_formation_ids',coalesce((
+          select jsonb_agg(bp.formation_id order by bp.formation_id)
+          from fauxlore.military_battle_participants bp
+          where bp.battle_id=b.id and bp.state_id=target_state and not bp.passenger
+        ),'[]'::jsonb)
+      ) order by b.id desc)
+      from fauxlore.military_battles b
+      join fauxlore.provinces pr on pr.id=b.province_id
+      where b.status in ('pending','needs_admin')
+        and (b.attacker_state_id=target_state or b.defender_state_id=target_state)
+    ),'[]'::jsonb)
+  );
+end $$;
+
+
+--
 -- Name: military_city_mercenaries_api(text, integer, jsonb); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -26276,6 +26322,27 @@ CREATE INDEX military_battle_participants_formation_idx ON fauxlore.military_bat
 
 
 --
+-- Name: military_battles_active_attacker_idx; Type: INDEX; Schema: fauxlore; Owner: -
+--
+
+CREATE INDEX military_battles_active_attacker_idx ON fauxlore.military_battles USING btree (attacker_state_id, id DESC) WHERE (status = ANY (ARRAY['pending'::text, 'needs_admin'::text]));
+
+
+--
+-- Name: military_battles_active_defender_idx; Type: INDEX; Schema: fauxlore; Owner: -
+--
+
+CREATE INDEX military_battles_active_defender_idx ON fauxlore.military_battles USING btree (defender_state_id, id DESC) WHERE (status = ANY (ARRAY['pending'::text, 'needs_admin'::text]));
+
+
+--
+-- Name: military_battles_defender_history_idx; Type: INDEX; Schema: fauxlore; Owner: -
+--
+
+CREATE INDEX military_battles_defender_history_idx ON fauxlore.military_battles USING btree (defender_state_id, year DESC, turn DESC, id DESC);
+
+
+--
 -- Name: military_battles_one_active_province_domain; Type: INDEX; Schema: fauxlore; Owner: -
 --
 
@@ -32614,6 +32681,14 @@ GRANT ALL ON FUNCTION public.military_battle_report_api(action text, battle_key 
 
 
 --
+-- Name: FUNCTION military_battle_state_api(target_state integer); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.military_battle_state_api(target_state integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.military_battle_state_api(target_state integer) TO authenticated;
+
+
+--
 -- Name: FUNCTION military_city_mercenaries_api(action text, target_state integer, payload jsonb); Type: ACL; Schema: public; Owner: -
 --
 
@@ -32913,5 +32988,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict I1XC5VsW5lC1jMVwFrPsDyMdDorvPBAnMaDJFuTf0FlnFffelXr8kZZ5P3a2ijj
+\unrestrict haAhubhCW79swLXG8pNAtVAVNmr9chlWbFZ0neGy9PxXac6yCLeBXf602znU8aM
 

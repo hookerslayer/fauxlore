@@ -8,17 +8,24 @@ const must = (source, needle, message) => assert.ok(source.includes(needle), mes
 const api = read('supabase-api.js');
 const client = read('vps-postgrest-client.js');
 const bridge = read('vps/postgrest_bridge.py');
-for (const rpc of ['military_battle_map_api', 'military_battle_report_api', 'military_loss_history_api']) {
+for (const rpc of [
+  'military_battle_map_api',
+  'military_battle_state_api',
+  'military_battle_report_api',
+  'military_loss_history_api',
+]) {
   must(client, `'${rpc}'`, `RPC ${rpc} не разрешён в vps-postgrest-client.js`);
   must(bridge, `'${rpc}'`, `RPC ${rpc} не разрешён в серверном мосте`);
 }
-for (const fn of ['militaryBattleMapApi', 'militaryBattleReportApi', 'militaryLossHistoryApi']) {
+for (const fn of ['militaryBattleMapApi', 'militaryBattleStateApi', 'militaryBattleReportApi', 'militaryLossHistoryApi']) {
   must(api, `export async function ${fn}`, `нет клиентской обёртки ${fn}`);
 }
 must(api, 'db.rpc(\'military_battle_report_api\',{action,battle_key:battleId,payload})', 'неверные аргументы отчёта');
 must(api, 'db.rpc(\'military_loss_history_api\',{action:\'history\',formation_key:formationId,payload})',
   'неверные аргументы истории потерь');
 must(api, 'db.rpc(\'military_battle_map_api\')', 'карта не вызывает компактный RPC сражений');
+must(api, 'db.rpc(\'military_battle_state_api\',{target_state:stateId||null})',
+  'нет государственно-ограниченной обёртки активных боёв');
 
 const battle = read('army-battles-ui.js');
 must(battle, "militaryBattleReportApi('report'", 'отчёт не запрашивается серверным API');
@@ -36,6 +43,9 @@ must(military, "'Сражения'", 'в военном разделе нет в
 must(military, 'renderBattlesPanel', 'вкладка не подключает панель сражений');
 must(military, 'data-open-formation-battle', 'в таблице армий нет перехода к активному бою');
 must(military, 'battleByFormation', 'таблица армий не отмечает замороженные формирования');
+must(military, 'militaryBattleStateApi(stateId)', 'таблица армий должна читать только бои выбранного государства');
+assert.ok(!military.includes('militaryBattleMapApi'), 'государственная вкладка не должна читать мировой RPC карты');
+must(military, "from './ui-core.js?v=", 'военный раздел не импортирует общее состояние ui');
 const formations = read('army-formations-ui.js');
 must(formations, 'battle-freeze-notice', 'карточка на карте не объясняет заморозку');
 must(formations, 'ui.visibleBattles', 'карточка не читает бои из военного снимка');

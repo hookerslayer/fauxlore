@@ -1,6 +1,6 @@
 // Админские константы экономики, налоговая разметка и конструктор коэффициентов.
-import {militiaApi} from './supabase-api.js?v=battles-ui-20261221';
-import {api, emit, escape, group, showStatus, ui} from './ui-core.js?v=battles-ui-20261221';
+import {militiaApi} from './supabase-api.js?v=battles-ui-fix-20261221';
+import {api, emit, escape, group, showStatus, ui} from './ui-core.js?v=battles-ui-fix-20261221';
 
 export function economyConfigMarkup() {
   const config = ui.economyDraft || {};

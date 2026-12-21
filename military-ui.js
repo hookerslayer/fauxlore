@@ -1,8 +1,9 @@
-import {militaryApi,militaryOrderApi,militarySplitApi,militaryTransportApi,militiaApi,garrisonApi,cityMercenariesApi,militaryBattleMapApi} from './supabase-api.js?v=battles-ui-20261221';
+import {militaryApi,militaryOrderApi,militarySplitApi,militaryTransportApi,militiaApi,garrisonApi,cityMercenariesApi,militaryBattleStateApi} from './supabase-api.js?v=battles-ui-fix-20261221';
 import {makeSortable,filterRows} from './table-tools.js?v=conquest-20261110f';
-import {renderGarrisonPanel} from './garrison-ui.js?v=battles-ui-20261221';
-import {openExhaustionHistory} from './army-exhaustion-ui.js?v=battles-ui-20261221';
-import {renderBattlesPanel} from './army-battles-ui.js?v=battles-ui-20261221';
+import {renderGarrisonPanel} from './garrison-ui.js?v=battles-ui-fix-20261221';
+import {openExhaustionHistory} from './army-exhaustion-ui.js?v=battles-ui-fix-20261221';
+import {renderBattlesPanel} from './army-battles-ui.js?v=battles-ui-fix-20261221';
+import {ui} from './ui-core.js?v=battles-ui-fix-20261221';
 
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=value=>Math.floor(Number(value)||0).toLocaleString('ru-RU');
@@ -69,7 +70,7 @@ export async function renderMilitaryPanel(host,{stateId,notify,onMapChange}={}){
   try{
     const withMilitia=activeMilitaryTab==='Ополчение';
     const withCityMercenaries=activeMilitaryTab==='Наёмники';
-    const [data,militia,garrisons,cityMercenaries,battleData]=await Promise.all([militaryApi('snapshot',stateId),withMilitia?militiaApi('snapshot',stateId):Promise.resolve({call:null,preview:{total:0},turn:0}),garrisonApi('snapshot',stateId),withCityMercenaries?cityMercenariesApi('snapshot',stateId):Promise.resolve(null),militaryBattleMapApi().catch(()=>({battles:[]}))]);
+    const [data,militia,garrisons,cityMercenaries,battleData]=await Promise.all([militaryApi('snapshot',stateId),withMilitia?militiaApi('snapshot',stateId):Promise.resolve({call:null,preview:{total:0},turn:0}),garrisonApi('snapshot',stateId),withCityMercenaries?cityMercenariesApi('snapshot',stateId):Promise.resolve(null),militaryBattleStateApi(stateId).catch(()=>({battles:[]}))]);
     if(!host.isConnected)return;
     const refresh=()=>renderMilitaryPanel(host,{stateId,notify,onMapChange});
     const tabs=['Обзор','Армии и флот','Гарнизоны','Ополчение','Наёмники','Полководцы','Сражения','Каталог'];

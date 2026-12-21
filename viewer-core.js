@@ -1,5 +1,5 @@
 // Общее состояние карты, DOM-хелперы, GL-объекты, константы и контекстные кэши.
-import {settings} from './ui.js?v=army-losses-20261221';
+import {settings} from './ui.js?v=rules-readable-20261221b';
 
 export const viewerActions = Object.create(null);
 

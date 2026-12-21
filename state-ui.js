@@ -1,25 +1,25 @@
 // Страницы государства: обзор, провинции, династия, модификаторы, журнал,
 // рейтинг и производство. Вкладки экономики, торговли и дипломатии — в своих модулях.
-import {renderStateModifierTab} from './state-modifiers-ui.js?v=army-losses-20261221';
+import {renderStateModifierTab} from './state-modifiers-ui.js?v=rules-readable-20261221b';
 import {
   bindStateEmblem,
   renderColonizationMissions,
   renderStateJournal,
   renderStateRatings,
   renderTurnLimits,
-} from './state-panels-ui.js?v=army-losses-20261221';
-import {renderDynasticDiplomacy} from './diplomacy-ui.js?v=army-losses-20261221';
+} from './state-panels-ui.js?v=rules-readable-20261221b';
+import {renderDynasticDiplomacy} from './diplomacy-ui.js?v=rules-readable-20261221b';
 import {
   loadStateFinances,
   loadTaxEditor,
   productionTableHtml,
   renderStateEconomy,
-} from './economy-ui.js?v=army-losses-20261221';
-import {renderMilitaryPanel} from './military-ui.js?v=army-losses-20261221';
-import {renderStateDynastyTab} from './state-dynasty-ui.js?v=army-losses-20261221';
-import {bindProvinceNameEditor} from './state-province-names-ui.js?v=army-losses-20261221';
-import {stateDevelopmentGrowthApi} from './supabase-api.js?v=army-losses-20261221';
-import {renderTradeDashboard} from './trade-ui.js?v=army-losses-20261221';
+} from './economy-ui.js?v=rules-readable-20261221b';
+import {renderMilitaryPanel} from './military-ui.js?v=rules-readable-20261221b';
+import {renderStateDynastyTab} from './state-dynasty-ui.js?v=rules-readable-20261221b';
+import {bindProvinceNameEditor} from './state-province-names-ui.js?v=rules-readable-20261221b';
+import {stateDevelopmentGrowthApi} from './supabase-api.js?v=rules-readable-20261221b';
+import {renderTradeDashboard} from './trade-ui.js?v=rules-readable-20261221b';
 import {
   $,
   STATE_SECTIONS,
@@ -32,7 +32,7 @@ import {
   stateProvinceProjectionApi,
   ui,
   uiActions,
-} from './ui-core.js?v=army-losses-20261221';
+} from './ui-core.js?v=rules-readable-20261221b';
 import {refreshStateView} from './view-state.js?v=quiet-refresh-20261031';
 
 export function renderStateDetails(host, state, tab, provinces, isAdmin, cachedIndicators = null) {
@@ -963,7 +963,7 @@ export function renderStateDetails(host, state, tab, provinces, isAdmin, cachedI
   }
 }
 
-export {renderStateModifierTab} from './state-modifiers-ui.js?v=army-losses-20261221';
+export {renderStateModifierTab} from './state-modifiers-ui.js?v=rules-readable-20261221b';
 
 export {
   bindStateEmblem,
@@ -971,4 +971,4 @@ export {
   renderStateJournal,
   renderStateRatings,
   renderTurnLimits,
-} from './state-panels-ui.js?v=army-losses-20261221';
+} from './state-panels-ui.js?v=rules-readable-20261221b';

@@ -5,7 +5,7 @@ import {
   showProjectionPanelError,
   stateProvinceProjectionApi,
   ui,
-} from './ui-core.js?v=army-losses-20261221';
+} from './ui-core.js?v=rules-readable-20261221b';
 
 export async function renderStateModifierTab(host, state, provinces, isAdmin) {
   const target = host.querySelector('[data-state-modifiers]');

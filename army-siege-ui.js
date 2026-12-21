@@ -1,7 +1,7 @@
 // Осада: панель активной осады и запуск новой из карточки маркера.
-import {closeMarkerPopover} from './army-ui.js?v=army-losses-20261221';
-import {militaryApi} from './supabase-api.js?v=army-losses-20261221';
-import {api, escape, isAdmin, showStatus, ui} from './ui-core.js?v=army-losses-20261221';
+import {closeMarkerPopover} from './army-ui.js?v=rules-readable-20261221b';
+import {militaryApi} from './supabase-api.js?v=rules-readable-20261221b';
+import {api, escape, isAdmin, showStatus, ui} from './ui-core.js?v=rules-readable-20261221b';
 
 export async function mountSiegePanel(content, marker) {
   if (!['fortress', 'capital', 'city'].includes(marker.type)) return;

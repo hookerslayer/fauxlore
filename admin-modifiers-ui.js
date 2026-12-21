@@ -12,8 +12,8 @@ import {
   adminGlobalModifiersApi,
   adminModifiersApi,
   instantModifierApi,
-} from './supabase-api.js?v=army-losses-20261221';
-import {emit, escape, showStatus, ui} from './ui-core.js?v=army-losses-20261221';
+} from './supabase-api.js?v=rules-readable-20261221b';
+import {emit, escape, showStatus, ui} from './ui-core.js?v=rules-readable-20261221b';
 
 export async function renderAdminGlobalModifiers(panel) {
   if (!panel) return;

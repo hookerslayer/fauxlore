@@ -1,6 +1,6 @@
 import {modifierTypes,resourceModifiers,isResourceModifier,resourceModifierPayload,instantModifiers,isInstantModifier,MODIFIER_GROUP_ORDER} from './modifier-catalog.js?v=garrison-verdict-20261208';
 import {setupWallEditor,renderWallDocument} from './wall-editor.js?v=wall-list-fix-20261031';
-import {wallApi,adminModifiersApi} from './supabase-api.js?v=army-losses-20261221';
+import {wallApi,adminModifiersApi} from './supabase-api.js?v=rules-readable-20261221b';
 
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const date=value=>{const moment=new Date(value);if(Number.isNaN(moment.getTime()))return '';return `${moment.toLocaleDateString('ru-RU')} ${moment.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}`;};

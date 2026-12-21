@@ -27,7 +27,7 @@ async function client() {
   if (!clientPromise) clientPromise = (async () => {
     const config = window.FAUXLORE_CONFIG;
     if (config?.backend === 'vps-postgrest') {
-      const {createPostgrestClient} = await import('./vps-postgrest-client.js?v=army-losses-20261221');
+      const {createPostgrestClient} = await import('./vps-postgrest-client.js?v=rules-readable-20261221b');
       return createPostgrestClient();
     }
     if (config?.backend === 'vps-preview') {

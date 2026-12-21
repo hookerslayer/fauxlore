@@ -6,16 +6,16 @@ import {
   thematicComponents,
   view,
   viewerState,
-} from './viewer-core.js?v=army-losses-20261221';
+} from './viewer-core.js?v=rules-readable-20261221b';
 import {
   resetTileCache,
   updateFogVisibility,
   updateLayerColors,
   updateTerrainTypes,
-} from './viewer-gl-ui.js?v=army-losses-20261221';
-import {select} from './viewer-input-ui.js?v=army-losses-20261221';
+} from './viewer-gl-ui.js?v=rules-readable-20261221b';
+import {select} from './viewer-input-ui.js?v=rules-readable-20261221b';
 import {isOlderMapRevision} from './projection-sync.js?v=auto-recovery-20261031';
-import {api} from './ui.js?v=army-losses-20261221';
+import {api} from './ui.js?v=rules-readable-20261221b';
 
 export function buildProvinceMap(data) {
   const slotMap = data.resource_slots || {};

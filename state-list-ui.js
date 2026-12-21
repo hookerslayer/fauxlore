@@ -1,7 +1,7 @@
 // Список государств и оболочка страниц государства; открывает renderStateDetails.
-import {renderStateDetails} from './state-ui.js?v=exhaustion-20261221b';
+import {renderStateDetails} from './state-ui.js?v=battles-ui-20261221';
 import {PRINCIPLES} from './state-principles.js';
-import {governmentFormPreviewApi} from './supabase-api.js?v=exhaustion-20261221b';
+import {governmentFormPreviewApi} from './supabase-api.js?v=battles-ui-20261221';
 import {
   $,
   STATE_SECTIONS,
@@ -11,7 +11,7 @@ import {
   showStatus,
   ui,
   uiActions,
-} from './ui-core.js?v=exhaustion-20261221b';
+} from './ui-core.js?v=battles-ui-20261221';
 
 export function renderPlayerStateSection(host, tab, quiet = false) {
   if (!ui.user) {
@@ -28,7 +28,10 @@ export function renderPlayerStateSection(host, tab, quiet = false) {
           'государство. Администратор должен назначить его игроку.</p>';
         return;
       }
-      const chosen = states.find(state => ui.user.state_ids?.includes(Number(state.id))) || states[0];
+      const chosen =
+        states.find(state => Number(ui.pendingStateNavigation?.stateId) === Number(state.id)) ||
+        states.find(state => ui.user.state_ids?.includes(Number(state.id))) ||
+        states[0];
       const indicators = tab === 'Экономика' ? null : await api(`my/states/${Number(chosen.id)}/indicators`);
       if (!host.isConnected || ui.activeMenuSection !== tab) return;
       const stateCategory = ui.categories.find(
@@ -102,7 +105,9 @@ export function renderStatesContent(host, selectedId = null, tab = 'Статис
   host.dataset.adminStateTab = tab;
   ui.lastAdminStateId = state?.id || null;
   ui.lastAdminStateTab = tab;
-  const nextHash = uiActions.routeHash('Государства', ui.lastAdminStateId, tab);
+  let nextHash = uiActions.routeHash('Государства', ui.lastAdminStateId, tab);
+  if (ui.pendingBattleId && tab === 'Военное дело')
+    nextHash += `&battle=${Number(ui.pendingBattleId)}`;
   if (location.hash !== nextHash) history.pushState({section: 'Государства'}, '', nextHash);
   if (state && !create) {
     const local = ui.allProvinces.filter(

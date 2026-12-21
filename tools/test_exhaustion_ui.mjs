@@ -27,7 +27,9 @@ assert.ok(formations.includes('История потерь'), 'нет кнопк
 
 const military = read('military-ui.js');
 assert.ok(military.includes('data-exhaustion-history'), 'нет кнопки истории в таблице армий');
-assert.ok(read('army-exhaustion-ui.js').includes("militaryExhaustionApi('history'"), 'диалог не загружает историю');
+const history = read('army-exhaustion-ui.js');
+assert.ok(history.includes('militaryLossHistoryApi('), 'диалог не читает объединённую историю потерь');
+assert.ok(history.includes('data-loss-battle'), 'в истории нет перехода к отчёту сражения');
 
 const bridge = read('vps/postgrest_bridge.py');
 assert.ok(bridge.includes("'military_exhaustion_api'"), 'RPC не разрешён в серверном мосте');

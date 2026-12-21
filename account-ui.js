@@ -1,14 +1,14 @@
 // Учётная запись: вход, профиль, анкета государства и уведомления.
-import {ensureJudgeAccess, updateMasterEntry} from './admin-ui.js?v=exhaustion-20261221b';
-import {loadColonizationMilitary} from './army-ui.js?v=exhaustion-20261221b';
-import {closeDrawer} from './map-ui.js?v=exhaustion-20261221b';
+import {ensureJudgeAccess, updateMasterEntry} from './admin-ui.js?v=battles-ui-20261221';
+import {loadColonizationMilitary} from './army-ui.js?v=battles-ui-20261221';
+import {closeDrawer} from './map-ui.js?v=battles-ui-20261221';
 import {PRINCIPLES} from './state-principles.js';
 import {
   governmentFormPreviewApi,
   militaryApi,
   playerContactsApi,
   supabaseLogin,
-} from './supabase-api.js?v=exhaustion-20261221b';
+} from './supabase-api.js?v=battles-ui-20261221';
 import {
   $,
   LAYERS,
@@ -21,8 +21,8 @@ import {
   settings,
   showStatus,
   ui,
-} from './ui-core.js?v=exhaustion-20261221b';
-import {uiActions} from './ui-core.js?v=exhaustion-20261221b';
+} from './ui-core.js?v=battles-ui-20261221';
+import {uiActions} from './ui-core.js?v=battles-ui-20261221';
 
 export async function refreshHeaderResources() {
   const token = ++ui.headerResourceToken,
@@ -675,6 +675,14 @@ export async function showApplication(host, summary) {
 }
 
 export function goToNotification(item) {
+  if (item?.target_battle_id) {
+    if (!uiActions.confirmLeaveEdits()) return;
+    uiActions.closeUtilityPopover();
+    window.dispatchEvent(
+      new CustomEvent('ui:open-battle', {detail: {battleId: Number(item.target_battle_id)}}),
+    );
+    return;
+  }
   const provinces = (item?.target_provinces || []).map(Number).filter(Number.isFinite);
   if (!provinces.length) return;
   if (!uiActions.confirmLeaveEdits()) return;
@@ -725,7 +733,7 @@ export async function renderNotifications(host, {compact = false} = {}) {
                     x.read ? '' : `<button data-read-notification="` + `${x.id}` + `">Отметить прочитанным</button>`
                   }` +
                   `${
-                    (x.target_provinces || []).length
+                    (x.target_provinces || []).length || x.target_battle_id
                       ? `<button type="button" data-notification-go="` + `${x.id}` + `">Перейти</button>`
                       : ''
                   }` +

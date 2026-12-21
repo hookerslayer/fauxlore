@@ -337,3 +337,80 @@ body.retro-ui .military-exhaustion-history{white-space:nowrap}
   .exhaustion-history-table td{padding:4px 2px!important;border:0}
   .exhaustion-history-table td:first-child{white-space:normal}
 }
+
+/* Сражения: карточка на карте, список, отчёт и кубики раундов. */
+body.retro-ui .battle-status{display:inline-block;padding:2px 7px;border:1px solid currentColor;color:#d5c4a1;background:#282828;font-size:12px;line-height:1.5;white-space:nowrap}
+body.retro-ui .battle-status-pending{color:#fabd2f}
+body.retro-ui .battle-status-needs_admin{color:#fb4934}
+body.retro-ui .battle-status-victory,body.retro-ui .battle-status-resolved{color:#b8bb26}
+body.retro-ui .battle-status-defeat{color:#fe8019}
+body.retro-ui .battle-status-cancelled{color:#a89984}
+.battle-state-swatch{width:12px;height:12px;border-radius:50%;flex:none}
+.battle-map-popover{width:min(360px,calc(100vw - 16px))}
+.battle-map-card{gap:7px!important}
+.battle-map-sides{display:grid;gap:6px}
+.battle-map-sides .battle-side{padding:7px;border:1px solid var(--ui-border);background:#00000020}
+.battle-side header{display:flex;align-items:flex-start;gap:8px}
+.battle-side-role{display:block;color:var(--ui-muted);font-size:12px;letter-spacing:.05em;text-transform:uppercase}
+.battle-side h4{margin:1px 0 0;color:var(--ui-text);font-size:13px}
+body.retro-ui .battle-side-total,body.retro-ui .battle-side-loss{margin:5px 0 0}
+.battle-contingents{display:grid;gap:0;margin-top:6px}
+.battle-contingent{padding:5px 0 0;margin-top:5px;border-top:1px solid #50494580}
+.battle-contingent-head{display:flex;flex-wrap:wrap;gap:2px 8px;align-items:baseline}
+.battle-contingent-units{margin:2px 0 0!important}
+.battle-map-result{margin:4px 0 0;padding:6px 8px;border-left:3px solid #b8bb26;background:#00000024}
+.battle-map-notice{margin:4px 0 0;padding:6px 8px;border-left:3px solid #fabd2f;background:#00000024;color:var(--ui-text)}
+.battle-freeze-notice{margin:6px 0 0!important;padding:7px 8px!important;border-left:3px solid #fabd2f;background:#fabd2f12;color:var(--ui-text)}
+.battle-freeze-notice button{margin-top:5px}
+.battle-report-sides{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.battle-report-sides .battle-side{padding:10px;border:1px solid var(--ui-border);background:#2c2a29}
+.battle-report-head h4{margin:4px 0;color:#fabd2f;font-size:18px}
+body.retro-ui .battle-report-head p{margin:4px 0}
+.battle-report-nav{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.battle-report-note{margin:0;padding:7px 9px;border-left:3px solid var(--ui-muted);background:#00000020;color:var(--ui-muted)}
+body.retro-ui .battle-report h4{margin:10px 0 4px;color:#fabd2f}
+.battle-rounds{display:grid;gap:6px}
+.battle-round{padding:7px 9px;border:1px solid var(--ui-border);background:#2c2a29}
+.battle-round>summary{margin:0 0 5px;color:#fabd2f;cursor:pointer;font-weight:700}
+.battle-round-sides{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.battle-round-side{display:flex;flex-wrap:wrap;align-items:center;gap:3px 8px;padding-left:8px;border-left:2px solid #504945}
+.battle-round-attacker{border-left-color:#fabd2f}
+.battle-round-defender{border-left-color:#83a598}
+.battle-round-role{min-width:72px;font-weight:700;color:var(--ui-text)}
+.battle-roll{display:inline-flex;align-items:center;gap:4px}
+.battle-die{display:grid!important;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);gap:2px;width:24px;height:24px;padding:3px;border:1px solid #282828;border-radius:3px;background:#fbf1c7;vertical-align:middle}
+.battle-die i{display:block;width:100%;height:100%;border-radius:50%;background:#282828}
+.battle-roll-number{min-width:10px;color:#fbf1c7;font-weight:700}
+.battle-roll-mult{color:var(--ui-muted);font-size:12px}
+.battle-round-stat{color:var(--ui-muted);font-size:12px;white-space:nowrap}
+.battle-round-stat b{color:var(--ui-text)}
+.battle-dice-help{margin:6px 0 0!important}
+.battle-explainer{padding:8px 10px;border:1px solid var(--ui-border);background:#2c2a29}
+.battle-explainer summary{cursor:pointer;color:#fabd2f;font-weight:700}
+body.retro-ui .battle-explainer p{margin:6px 0 0}
+.battle-list-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:10px}
+.battle-list-head h4{margin:0}
+.battle-filters{display:flex;gap:4px;flex-wrap:wrap}
+.battle-filters button.active{border-color:#fabd2f;color:#fabd2f}
+.battle-list-table td[data-label="Отчёт"]{text-align:right}
+.battle-list-table tr[hidden]{display:none}
+.battle-list-note{margin:8px 0 0!important}
+body.retro-ui .battle-list-table,body.retro-ui .battle-losses-table{font-size:13px}
+body.retro-ui .battle-list-table th,body.retro-ui .battle-losses-table th{font-size:12px}
+.battle-map-popover button,.battle-report button,.battle-list-table button{min-height:36px}
+@media(pointer:coarse){
+  .battle-map-popover button,.battle-report button,.battle-list-table button,
+  .battle-freeze-notice button{min-height:44px}
+}
+@media(max-width:760px){
+  .battle-report-sides,.battle-round-sides{grid-template-columns:1fr}
+  .battle-report-head h4{font-size:16px}
+  .battle-list-table thead,.battle-losses-table thead{display:none}
+  .battle-list-table,.battle-list-table tbody,.battle-list-table tr,.battle-list-table td,
+  .battle-losses-table,.battle-losses-table tbody,.battle-losses-table tr,.battle-losses-table td{display:block;width:100%}
+  .battle-list-table tr,.battle-losses-table tr{margin:6px 0;padding:6px;border:1px solid var(--ui-border)}
+  .battle-list-table td,.battle-losses-table td{display:flex;justify-content:space-between;gap:10px;padding:3px 2px;border:0;text-align:right}
+  .battle-list-table td::before,.battle-losses-table td::before{content:attr(data-label);flex:none;color:var(--ui-muted);text-align:left}
+  .battle-list-table td[data-label="Отчёт"]{justify-content:flex-end}
+  .battle-list-table td[data-label="Отчёт"]::before{display:none}
+}

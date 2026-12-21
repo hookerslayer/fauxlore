@@ -1,6 +1,6 @@
 # Архитектура Fauxlore
 
-Последняя полная сверка с кодом и live-сервером: **2026-12-12** (релиз `retro-shell-20261212e`). Точечные обновления: **2026-12-21** — автоматическое Истощение на суше и флоте, журнал `military_exhaustion_events`, отдельный учёт матросов, прогнозы провинций/маршрута через `military_exhaustion_api`; серверное ядро автоматических сражений (профили, очередь контакта, заморозка, расчёт, отступление, гибель командиров, read-only отчёт и единая история потерь), клиентский UI сражений ещё не подключён; **2026-12-20** — кэш постоянных модификаторов, ограничение военного снимка провинциями государства и потери населения в модульной «Мастерской»; **2026-12-19** — единый SQL-источник торгового прогноза; **2026-12-18** — единый SQL-источник внутренней торговли, реестр источников, разбиение `ui.js` и `viewer.js` на модули, разбиение `viewer.css`.
+Последняя полная сверка с кодом и live-сервером: **2026-12-12** (релиз `retro-shell-20261212e`). Точечные обновления: **2026-12-21** — автоматическое Истощение на суше и флоте, журнал `military_exhaustion_events`, отдельный учёт матросов, прогнозы провинций/маршрута через `military_exhaustion_api`; серверное ядро и клиентский UI автоматических сражений (профили, очередь контакта, заморозка, расчёт, отступление, гибель командиров, отчёт, значки карты, уведомления и единая история потерь); **2026-12-20** — кэш постоянных модификаторов, ограничение военного снимка провинциями государства и потери населения в модульной «Мастерской»; **2026-12-19** — единый SQL-источник торгового прогноза; **2026-12-18** — единый SQL-источник внутренней торговли, реестр источников, разбиение `ui.js` и `viewer.js` на модули, разбиение `viewer.css`.
 Файлы и зависимости — в [PROJECT_MAP.md](PROJECT_MAP.md). Правила работы — в [AGENTS.md](AGENTS.md). Канонические источники показателей — в [docs/single_source_boundary.md](docs/single_source_boundary.md).
 
 ## 1. Принципы
@@ -52,7 +52,8 @@ nginx (443/80). DNS-зону обслуживает Cloudflare, но A-запи�
   проекции карты; доменные модули его только импортируют.
 - Учётная запись и уведомления вынесены в `account-ui.js`; разделы — в `economy-ui.js`,
   `economy-config-ui.js`, `trade-ui.js`, `trade-proposal-ui.js`, `diplomacy-ui.js`,
-  `army-ui.js`, `army-formations-ui.js`, `army-siege-ui.js`, `army-marker-ui.js`,
+  `army-ui.js`, `army-formations-ui.js`, `army-exhaustion-ui.js`, `army-battles-ui.js`,
+  `army-siege-ui.js`, `army-marker-ui.js`,
   `admin-ui.js`, `admin-modifiers-ui.js`, `admin-users-ui.js`, `admin-map-ui.js`,
   `state-ui.js`, `state-dynasty-ui.js`, `state-panels-ui.js`, `state-modifiers-ui.js`,
   `state-list-ui.js`, `state-province-names-ui.js`, `map-ui.js`, `map-actions-ui.js`.
@@ -184,7 +185,7 @@ nginx (443/80). DNS-зону обслуживает Cloudflare, но A-запи�
 - `fauxlore_vps_preview` — серверные сессии и служебные представления проекций.
 - `extensions` — расширения PostgreSQL.
 
-Изменения схемы оформляются миграциями в `supabase/migrations/` (история из 605 файлов),
+Изменения схемы оформляются миграциями в `supabase/migrations/` (история из 608 файлов),
 а `supabase/schema.sql` держится как актуальный снимок. Миграции не являются действующими
 правилами игры: правила — в `docs/fauxlore.md`, актуальное состояние — в живой БД.
 
@@ -208,10 +209,16 @@ nginx (443/80). DNS-зону обслуживает Cloudflare, но A-запи�
 transaction-local GUC-флагами. `resolve_military_encounters` вызывается из `turn_api`
 после Истощения: сверяет контакты, рассчитывает `pending`-бои, затем агрегирует людские
 потери по государству и вызывает `apply_state_population_loss(...,'Сражение',...)`.
-Публичные `military_battle_report_api('report'|'list',...)` и
-`military_loss_history_api('history',...)` — read-only, добавлены в `ALLOWED_RPC` моста;
-клиентская обёртка и экран боёв — следующий UI-этап. Исходные правила и проектный UI
-описаны в `docs/battle_concept.md`, фактические правила — в `docs/fauxlore.md`.
+Публичные `military_battle_report_api('report'|'list',...)`,
+`military_loss_history_api('history',...)` и `military_battle_map_api()` — read-only,
+добавлены в `ALLOWED_RPC` моста и клиентский allowlist `vps-postgrest-client.js`.
+`army-battles-ui.js` рисует вкладку «Сражения», список и полный отчёт; `viewer-military-ui.js`
+запрашивает `military_battle_map_api`, `viewer-labels-ui.js` рисует значок боя и метку
+участника, `viewer-input-ui.js` открывает короткую карточку. Уведомления с `target_battle_id`
+открывают бой, `army-exhaustion-ui.js` читает объединённую историю. Клиент получает готовые
+силы, кубики, потери, исход и отступление; серверных формул в UI нет. Подробная факторная
+разбивка постоянной силы пока не выводится — это следующий шаг. Исходные правила и проектный
+UI описаны в `docs/battle_concept.md`, фактические правила — в `docs/fauxlore.md`.
 
 ## 8. Выпуск и выкладка
 

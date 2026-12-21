@@ -1,5 +1,5 @@
 // Общее состояние карты, DOM-хелперы, GL-объекты, константы и контекстные кэши.
-import {settings} from './ui.js?v=exhaustion-20261221b';
+import {settings} from './ui.js?v=battles-ui-20261221';
 
 export const viewerActions = Object.create(null);
 
@@ -60,7 +60,9 @@ export const viewerState = {
   areaClosed: false,
   lastPoint: null,
   mapMilitary: [],
+  mapBattles: [],
   militaryHitTargets: [],
+  battleHitTargets: [],
   constructionHitTargets: [],
   militaryRefreshTimer: null,
   militaryRequestToken: 0,

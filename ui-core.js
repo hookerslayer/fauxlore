@@ -6,7 +6,7 @@ import {
   provinceProjectionApi as requestProvinceProjection,
   stateProvinceProjectionApi as requestStateProjection,
   supabaseApi,
-} from './supabase-api.js?v=exhaustion-20261221b';
+} from './supabase-api.js?v=battles-ui-20261221';
 
 export const uiActions = Object.create(null);
 
@@ -82,6 +82,9 @@ export const ui = {
   headerResourceToken: 0,
   visibleGarrisonsByProvince: new Map(),
   visibleFormations: [],
+  visibleBattles: [],
+  pendingBattleId: null,
+  pendingBattleStateId: null,
   pendingDiplomacyStateId: null,
   stateEmblemCache: new Map(),
   bulkRules: [

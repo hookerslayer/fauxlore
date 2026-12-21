@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict Qd28IEvtJveD55Z5RMVN9gyevpZgeCuLk5kLs62ZYL6XkVvdLPkcuQ5RtTo1QPX
+\restrict I1XC5VsW5lC1jMVwFrPsDyMdDorvPBAnMaDJFuTf0FlnFffelXr8kZZ5P3a2ijj
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -8248,7 +8248,7 @@ begin
 
   update fauxlore.military_battles
     set status='resolved',winner_state_id=v_winner_state,resolved_at=now(),
-        resolved_year=v_year_now,resolved_turn=v_turn_now
+        resolved_year=v_year_now,resolved_turn=v_turn_now,retreat_province_id=v_dest
     where id=b.id;
 
   for rec in
@@ -11587,7 +11587,8 @@ begin
   elsif method='GET' and path='notifications' then
     return coalesce((select jsonb_agg(jsonb_build_object('id',n.id,'kind',n.kind,'title',n.title,'message',n.message,
       'application_id',n.application_id,'created_at',n.created_at,'read',n.read_at is not null,
-      'target_provinces',n.target_provinces,'target_layer',n.target_layer)
+      'target_provinces',n.target_provinces,'target_layer',n.target_layer,
+      'target_battle_id',n.target_battle_id)
       order by n.created_at desc) from fauxlore.notifications n where n.account_id=a.id),'[]'::jsonb);
   elsif method='GET' and path='admin/applications' then
     if a.role<>'admin' then raise sqlstate '42501' using message='Нужна роль администратора'; end if;
@@ -19143,6 +19144,66 @@ $$;
 
 
 --
+-- Name: military_battle_map_api(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.military_battle_map_api() RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  actor fauxlore.accounts;
+  v_year integer;
+  v_turn integer;
+  v_battles jsonb;
+begin
+  begin
+    actor:=fauxlore.current_account();
+  exception when sqlstate '28000' or sqlstate '42501' then
+    return jsonb_build_object('battles','[]'::jsonb,'calendar',null);
+  end;
+  if actor.id is null then return jsonb_build_object('battles','[]'::jsonb); end if;
+  select year,turn into v_year,v_turn from fauxlore.game_calendar where singleton;
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id',b.id,'province_id',b.province_id,'province_name',p.name,
+    'domain',b.domain,'status',b.status,'year',b.year,'turn',b.turn,
+    'resolved_year',b.resolved_year,'resolved_turn',b.resolved_turn,
+    'attacker_state_id',b.attacker_state_id,'attacker_state_name',att.name,'attacker_color',att.color,
+    'defender_state_id',b.defender_state_id,'defender_state_name',def.name,'defender_color',def.color,
+    'winner_state_id',b.winner_state_id,
+    'winner_side',case when b.winner_state_id=b.attacker_state_id then 'attacker'
+      when b.winner_state_id=b.defender_state_id then 'defender' else null end,
+    'participant_formation_ids',coalesce((
+      select jsonb_agg(bp.formation_id order by bp.formation_id)
+      from fauxlore.military_battle_participants bp
+      where bp.battle_id=b.id and not bp.passenger and bp.side in ('attacker','defender')
+    ),'[]'::jsonb)
+  ) order by case b.status when 'pending' then 0 when 'needs_admin' then 1 else 2 end,b.id desc),'[]'::jsonb)
+  into v_battles
+  from fauxlore.military_battles b
+  join fauxlore.provinces p on p.id=b.province_id
+  left join fauxlore.map_categories att on att.layer='states' and att.id=b.attacker_state_id
+  left join fauxlore.map_categories def on def.layer='states' and def.id=b.defender_state_id
+  where (
+      b.status in ('pending','needs_admin')
+      or (b.status='resolved' and (
+        (b.resolved_year=v_year-1 and b.resolved_turn=v_turn-1)
+        or (b.resolved_year=v_year and b.resolved_turn=v_turn)
+      ))
+    )
+    and (
+      actor.role='admin'
+      or exists(
+        select 1 from fauxlore.account_states ast
+        where ast.account_id=actor.id and ast.state_id in (b.attacker_state_id,b.defender_state_id)
+      )
+    );
+  return jsonb_build_object('battles',v_battles,
+    'calendar',jsonb_build_object('year',v_year,'turn',v_turn));
+end $$;
+
+
+--
 -- Name: military_battle_report_api(text, bigint, jsonb); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -19171,6 +19232,8 @@ begin
       'province_name',(select p.name from fauxlore.provinces p where p.id=b.province_id),
       'domain',b.domain,'status',b.status,'year',b.year,'turn',b.turn,
       'resolved_year',b.resolved_year,'resolved_turn',b.resolved_turn,
+      'retreat_province_id',b.retreat_province_id,
+      'retreat_province_name',(select rp.name from fauxlore.provinces rp where rp.id=b.retreat_province_id),
       'attacker_state_id',b.attacker_state_id,'defender_state_id',b.defender_state_id,
       'attacker_state_name',(select c.name from fauxlore.map_categories c where c.layer='states' and c.id=b.attacker_state_id),
       'defender_state_name',(select c.name from fauxlore.map_categories c where c.layer='states' and c.id=b.defender_state_id),
@@ -21963,6 +22026,7 @@ CREATE TABLE fauxlore.military_battles (
     resolved_year integer,
     resolved_turn integer,
     population_loss_applied boolean DEFAULT false NOT NULL,
+    retreat_province_id integer,
     CONSTRAINT military_battles_domain_check CHECK ((domain = ANY (ARRAY['land'::text, 'naval'::text]))),
     CONSTRAINT military_battles_participants_check CHECK ((jsonb_typeof(participants) = 'array'::text)),
     CONSTRAINT military_battles_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'needs_admin'::text, 'resolved'::text, 'cancelled'::text])))
@@ -28025,6 +28089,14 @@ ALTER TABLE ONLY fauxlore.military_battles
 
 
 --
+-- Name: military_battles military_battles_retreat_province_id_fkey; Type: FK CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.military_battles
+    ADD CONSTRAINT military_battles_retreat_province_id_fkey FOREIGN KEY (retreat_province_id) REFERENCES fauxlore.provinces(id);
+
+
+--
 -- Name: military_diplomacy military_diplomacy_from_state_id_fkey; Type: FK CONSTRAINT; Schema: fauxlore; Owner: -
 --
 
@@ -32526,6 +32598,14 @@ REVOKE ALL ON FUNCTION public.military_battle_api(battle_key bigint, payload jso
 
 
 --
+-- Name: FUNCTION military_battle_map_api(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.military_battle_map_api() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.military_battle_map_api() TO authenticated;
+
+
+--
 -- Name: FUNCTION military_battle_report_api(action text, battle_key bigint, payload jsonb); Type: ACL; Schema: public; Owner: -
 --
 
@@ -32833,5 +32913,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict Qd28IEvtJveD55Z5RMVN9gyevpZgeCuLk5kLs62ZYL6XkVvdLPkcuQ5RtTo1QPX
+\unrestrict I1XC5VsW5lC1jMVwFrPsDyMdDorvPBAnMaDJFuTf0FlnFffelXr8kZZ5P3a2ijj
 

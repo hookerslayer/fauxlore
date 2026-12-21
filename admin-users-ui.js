@@ -1,6 +1,6 @@
 // Мастерская: игроки, судьи, назначения, анкеты и настройки регистрации.
-import {judgeAssignmentsApi, judgeStateStatisticsApi} from './supabase-api.js?v=exhaustion-20261221b';
-import {api, emit, escape, showStatus, ui} from './ui-core.js?v=exhaustion-20261221b';
+import {judgeAssignmentsApi, judgeStateStatisticsApi} from './supabase-api.js?v=battles-ui-20261221';
+import {api, emit, escape, showStatus, ui} from './ui-core.js?v=battles-ui-20261221';
 
 export async function renderJudgeStatistics(panel) {
   const number = value => Number(value || 0).toLocaleString('ru-RU', {maximumFractionDigits: 2});

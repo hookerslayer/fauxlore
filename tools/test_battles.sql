@@ -21,6 +21,7 @@ declare
   v_before bigint;
   v_after bigint;
   v_people bigint;
+  v_notif_account integer;
   v_int1 integer;
   v_int2 integer;
   j jsonb;
@@ -207,8 +208,21 @@ begin
     perform set_config('request.jwt.claims',jsonb_build_object('sub',v_admin,'role','authenticated')::text,true);
     j:=public.military_battle_report_api('report',v_battle,'{}'::jsonb);
     if j->>'status'<>'resolved' or j->>'winner_side'<>'defender'
+       or j->>'retreat_province_id' is null or coalesce(j->>'retreat_province_name','')=''
        or jsonb_array_length(j->'rounds')<>12 or jsonb_array_length(j->'participants')<>2 then
       raise exception 'API отчёта вернул неполный результат: %',j;
+    end if;
+    j:=public.military_battle_map_api();
+    if not exists(select 1 from jsonb_array_elements(j->'battles') x where (x->>'id')::bigint=v_battle
+                  and x->>'province_id'=target.id::text and x->>'status'='resolved') then
+      raise exception 'API значков карты не содержит свежий завершённый бой: %',j;
+    end if;
+    select id into v_notif_account from fauxlore.accounts where auth_user_id=v_admin;
+    insert into fauxlore.notifications(account_id,kind,title,message,target_provinces,target_layer,target_battle_id)
+      values(v_notif_account,'battle_test','Тестовый бой','Проверка перехода',array[target.id],'military',v_battle);
+    j:=fauxlore.registration_api('notifications','GET','{}'::jsonb,null);
+    if not exists(select 1 from jsonb_array_elements(j) x where (x->>'target_battle_id')::bigint=v_battle) then
+      raise exception 'Уведомления не отдают target_battle_id для перехода в бой';
     end if;
     j:=public.military_battle_report_api('list',null,jsonb_build_object('state_id',f2.state_id));
     if not exists(select 1 from jsonb_array_elements(j->'battles') x where (x->>'id')::bigint=v_battle
@@ -332,11 +346,13 @@ begin
 
   -- 11. Права на новые read-only API.
   if has_function_privilege('anon','public.military_battle_report_api(text,bigint,jsonb)','execute')
-     or has_function_privilege('anon','public.military_loss_history_api(text,bigint,jsonb)','execute') then
+     or has_function_privilege('anon','public.military_loss_history_api(text,bigint,jsonb)','execute')
+     or has_function_privilege('anon','public.military_battle_map_api()','execute') then
     raise exception 'Новые API доступны анониму';
   end if;
   if not has_function_privilege('authenticated','public.military_battle_report_api(text,bigint,jsonb)','execute')
-     or not has_function_privilege('authenticated','public.military_loss_history_api(text,bigint,jsonb)','execute') then
+     or not has_function_privilege('authenticated','public.military_loss_history_api(text,bigint,jsonb)','execute')
+     or not has_function_privilege('authenticated','public.military_battle_map_api()','execute') then
     raise exception 'Новые API недоступны авторизованному пользователю';
   end if;
   raise notice 'Military battle server checks passed';

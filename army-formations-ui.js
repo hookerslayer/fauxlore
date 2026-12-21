@@ -1,7 +1,7 @@
 // Армия на карте: выбор формирования, сведения о нём и построение маршрута движения.
-import {militaryApi, militaryOrderApi, militarySplitApi} from './supabase-api.js?v=exhaustion-20261221b';
-import {emit, escape, showStatus, ui} from './ui-core.js?v=exhaustion-20261221b';
-import {openExhaustionHistory} from './army-exhaustion-ui.js?v=exhaustion-20261221b';
+import {militaryApi, militaryOrderApi, militarySplitApi} from './supabase-api.js?v=battles-ui-20261221';
+import {emit, escape, showStatus, ui} from './ui-core.js?v=battles-ui-20261221';
+import {openExhaustionHistory} from './army-exhaustion-ui.js?v=battles-ui-20261221';
 
 export function closeMilitaryMapPopover() {
   ui.militaryMapPopover?.remove();
@@ -63,6 +63,13 @@ window.addEventListener('map:military-selected', event => {
   closeMilitaryMapPopover();
   const item = event.detail;
   if (!item) return;
+  const battle = !['construction','garrison'].includes(item.token_type)
+    ? (ui.visibleBattles || []).find(
+        entry =>
+          ['pending','needs_admin'].includes(entry.status) &&
+          (entry.participant_formation_ids || []).map(Number).includes(Number(item.id)),
+      )
+    : null;
   const construction = item.token_type === 'construction',
     garrison = item.token_type === 'garrison',
     fleet = item.token_type === 'fleet',
@@ -97,6 +104,24 @@ window.addEventListener('map:military-selected', event => {
   stateName.textContent = item.state_name || 'Государство не указано';
   owner.append(swatch, stateName);
   body.append(owner);
+  if (battle) {
+    const notice = document.createElement('p');
+    notice.className = 'battle-freeze-notice';
+    notice.innerHTML =
+      `Формирование участвует в бою за ${escape(battle.province_name || 'провинцию')}. ` +
+      `Приказы недоступны до расчёта в конце хода.`;
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.textContent = 'Открыть бой';
+    open.onclick = () => {
+      closeMilitaryMapPopover();
+      window.dispatchEvent(
+        new CustomEvent('ui:open-battle', {detail: {battleId: Number(battle.id), stateId: Number(item.state_id)}}),
+      );
+    };
+    notice.append(' ', open);
+    body.append(notice);
+  }
   if (construction) {
     const status = document.createElement('p');
     status.textContent =
@@ -334,6 +359,11 @@ window.addEventListener('map:military-selected', event => {
           actions.replaceWith(form);
         };
         actions.append(edit);
+      }
+      if (battle) {
+        actions.querySelectorAll('button').forEach(button => {
+          if (button !== history) button.disabled = true;
+        });
       }
       body.append(actions);
     }

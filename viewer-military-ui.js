@@ -4,9 +4,14 @@ import {
   schedule,
   tintedMilitaryIconCache,
   viewerState,
-} from './viewer-core.js?v=exhaustion-20261221b';
-import {updateFogVisibility} from './viewer-gl-ui.js?v=exhaustion-20261221b';
-import {militaryMapApi, militaryOrderApi, militaryExhaustionApi} from './supabase-api.js?v=exhaustion-20261221b';
+} from './viewer-core.js?v=battles-ui-20261221';
+import {updateFogVisibility} from './viewer-gl-ui.js?v=battles-ui-20261221';
+import {
+  militaryBattleMapApi,
+  militaryExhaustionApi,
+  militaryMapApi,
+  militaryOrderApi,
+} from './supabase-api.js?v=battles-ui-20261221';
 
 export function tintedMilitaryIcon(type, color) {
   const source = militaryTokenIcons[type];
@@ -34,6 +39,14 @@ export function pickMilitary(x, y) {
   return hits.sort((a, b) => Math.hypot(x - a.x, y - a.y) - Math.hypot(x - b.x, y - b.y));
 }
 
+export function pickBattle(x, y) {
+  if (viewerState.activeSettings.layer !== 'military') return null;
+  const hits = viewerState.battleHitTargets.filter(
+    hit => x >= hit.left && x <= hit.right && y >= hit.top && y <= hit.bottom,
+  );
+  return hits.sort((a, b) => Math.hypot(x - a.x, y - a.y) - Math.hypot(x - b.x, y - b.y))[0] || null;
+}
+
 export function pickConstruction(x, y) {
   for (let i = viewerState.constructionHitTargets.length - 1; i >= 0; i--) {
     const hit = viewerState.constructionHitTargets[i];
@@ -45,12 +58,14 @@ export function pickConstruction(x, y) {
 export async function refreshMapMilitary() {
   const token = ++viewerState.militaryRequestToken;
   try {
-    const [data, orderData] = await Promise.all([
+    const [data, orderData, battleData] = await Promise.all([
       militaryMapApi(),
       militaryOrderApi('snapshot').catch(() => ({orders: []})),
+      militaryBattleMapApi().catch(() => ({battles: []})),
     ]);
     if (token !== viewerState.militaryRequestToken) return;
-    viewerState.mapMilitary = data || {formations: [], garrisons: []};
+    viewerState.mapBattles = battleData?.battles || [];
+    viewerState.mapMilitary = {...(data || {formations: [], garrisons: []}), battles: viewerState.mapBattles};
     for (const item of viewerState.mapMilitary.formations || [])
       item.pending_order = (orderData.orders || []).find(order => Number(order.formation_id) === Number(item.id));
     updateFogVisibility();
@@ -59,7 +74,8 @@ export async function refreshMapMilitary() {
     schedule();
   } catch {
     if (token === viewerState.militaryRequestToken) {
-      viewerState.mapMilitary = {formations: [], garrisons: []};
+      viewerState.mapBattles = [];
+      viewerState.mapMilitary = {formations: [], garrisons: [], battles: []};
       updateFogVisibility();
       window.dispatchEvent(new CustomEvent('map:military-data', {detail: viewerState.mapMilitary}));
       if (viewerState.selected) emitSelectedGarrisonInfo();

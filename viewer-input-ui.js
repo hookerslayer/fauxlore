@@ -15,19 +15,20 @@ import {
   status,
   view,
   viewerState,
-} from './viewer-core.js?v=exhaustion-20261221b';
-import {neutralMarkersInProvince, uniforms} from './viewer-gl-ui.js?v=exhaustion-20261221b';
+} from './viewer-core.js?v=battles-ui-20261221';
+import {neutralMarkersInProvince, uniforms} from './viewer-gl-ui.js?v=battles-ui-20261221';
 import {
   emitSelectedGarrisonInfo,
+  pickBattle,
   pickConstruction,
   pickMilitary,
   refreshMapMilitary,
   requestMovementPreview,
-} from './viewer-military-ui.js?v=exhaustion-20261221b';
-import {closeLocalEvent, showLocalEvent} from './local-events.js?v=exhaustion-20261221b';
+} from './viewer-military-ui.js?v=battles-ui-20261221';
+import {closeLocalEvent, showLocalEvent} from './local-events.js?v=battles-ui-20261221';
 import {distance, niceLength, polygonArea, simplePolygon} from './map-tools.js';
 import {scheduleAutomaticRetry} from './projection-sync.js?v=auto-recovery-20261031';
-import {militaryOrderApi, upgradeProvinceCityApi} from './supabase-api.js?v=exhaustion-20261221b';
+import {militaryOrderApi, upgradeProvinceCityApi} from './supabase-api.js?v=battles-ui-20261221';
 import {
   TERRAIN_FIELD_CONFIG,
   api,
@@ -37,7 +38,7 @@ import {
   isAdmin,
   isAdminEditing,
   isAdminPainting,
-} from './ui.js?v=exhaustion-20261221b';
+} from './ui.js?v=battles-ui-20261221';
 
 export function updateScale() {
   const length = niceLength(140 / view.scale),
@@ -239,6 +240,18 @@ export function mapClick(x, y) {
     return;
   }
   closeLocalEvent();
+  const battleHit = pickBattle(x, y);
+  if (battleHit) {
+    viewerState.selectedMarkerPopup = null;
+    window.dispatchEvent(new Event('map:close-marker-popup'));
+    window.dispatchEvent(new Event('map:close-military-popup'));
+    window.dispatchEvent(
+      new CustomEvent('map:battle-selected', {
+        detail: {...battleHit.item, screenX: x, screenY: y},
+      }),
+    );
+    return;
+  }
   const militaryHit = pickMilitary(x, y);
   if (militaryHit?.length) {
     viewerState.selectedMarkerPopup = null;

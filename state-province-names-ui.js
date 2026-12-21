@@ -1,5 +1,5 @@
 // Переименование провинций прямо в таблице государства.
-import {api, canRenameProvince, emit, escape, showStatus} from './ui-core.js?v=exhaustion-20261221b';
+import {api, canRenameProvince, emit, escape, showStatus} from './ui-core.js?v=battles-ui-20261221';
 
 export function bindProvinceNameEditor(host, state, provinces, isAdmin) {
   const scroll = host.querySelector('.provinces-table-scroll'),

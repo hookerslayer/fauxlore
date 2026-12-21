@@ -10,14 +10,14 @@ import {
   thematicComponents,
   view,
   viewerState,
-} from './viewer-core.js?v=exhaustion-20261221b';
-import {pickProvinceId} from './viewer-input-ui.js?v=exhaustion-20261221b';
-import {tintedMilitaryIcon} from './viewer-military-ui.js?v=exhaustion-20261221b';
+} from './viewer-core.js?v=battles-ui-20261221';
+import {pickProvinceId} from './viewer-input-ui.js?v=battles-ui-20261221';
+import {tintedMilitaryIcon} from './viewer-military-ui.js?v=battles-ui-20261221';
 import {
   drawLocalEvents,
   drawMilitaryRoute,
   drawTradeRoutes,
-} from './viewer-overlays-ui.js?v=exhaustion-20261221b';
+} from './viewer-overlays-ui.js?v=battles-ui-20261221';
 
 export function getThematicComponents(layer) {
   if (thematicComponents.has(layer)) return thematicComponents.get(layer);
@@ -243,6 +243,139 @@ export function drawThematicLabel(component, placement, paint = true) {
   return {left: minX - outline, right: maxX + outline, top: minY - outline, bottom: maxY + outline};
 }
 
+function drawBattleBadges() {
+  if (viewerState.activeSettings.layer !== 'military') return;
+  const battles = [...(viewerState.mapBattles || [])].sort(
+    (a, b) => Number(a.status === 'resolved') - Number(b.status === 'resolved'),
+  );
+  const safeColor = value => (/^#[0-9a-f]{6}$/i.test(value || '') ? value : '#a89984');
+  const roundRect = (x, y, width, height, radius) => {
+    ctx.beginPath();
+    ctx.moveTo(x + radius, y);
+    ctx.arcTo(x + width, y, x + width, y + height, radius);
+    ctx.arcTo(x + width, y + height, x, y + height, radius);
+    ctx.arcTo(x, y + height, x, y, radius);
+    ctx.arcTo(x, y, x + width, y, radius);
+    ctx.closePath();
+  };
+  for (const battle of battles) {
+    const province = viewerState.provinces.get(Number(battle.province_id));
+    if (!province) continue;
+    const centerX = Number(province.center?.[0]) * view.scale + view.x,
+      centerY = Number(province.center?.[1]) * view.scale + view.y;
+    if (!Number.isFinite(centerX) || !Number.isFinite(centerY)) continue;
+    if (centerX < -80 || centerY < -80 || centerX > viewerState.viewportWidth + 80 ||
+        centerY > viewerState.viewportHeight + 80) continue;
+    const size = Math.max(13, Math.min(21, 8 + view.scale * 2.8));
+    const offsets = [[1, -1], [1, 1], [-1, -1], [-1, 1], [0, -1.6], [0, 1.6], [1.7, 0], [-1.7, 0]];
+    let x = centerX + size * 1.1,
+      y = centerY - size * 1.1;
+    for (const [dx, dy] of offsets) {
+      const candidateX = centerX + dx * size * 1.25,
+        candidateY = centerY + dy * size * 1.25;
+      if (!viewerState.militaryHitTargets.some(token =>
+        Math.hypot(token.x - candidateX, token.y - candidateY) < size + Math.max(3, MILITARY_TOKEN_RADIUS * view.scale),
+      )) {
+        x = candidateX;
+        y = candidateY;
+        break;
+      }
+    }
+    const resolved = battle.status === 'resolved';
+    const needsAdmin = battle.status === 'needs_admin';
+    ctx.save();
+    roundRect(x - size, y - size, size * 2, size * 2, size * 0.35);
+    ctx.fillStyle = resolved ? '#2f3a2b' : '#1d2021';
+    ctx.fill();
+    ctx.lineWidth = Math.max(1, size * 0.12);
+    ctx.strokeStyle = resolved ? '#a9b665' : needsAdmin ? '#fb4934' : '#e7c667';
+    ctx.stroke();
+    ctx.lineCap = 'round';
+    ctx.lineWidth = Math.max(1, size * 0.14);
+    ctx.strokeStyle = safeColor(battle.attacker_color);
+    ctx.beginPath();
+    ctx.arc(x, y, size * 0.82, Math.PI * 0.64, Math.PI * 1.36);
+    ctx.stroke();
+    ctx.strokeStyle = safeColor(battle.defender_color);
+    ctx.beginPath();
+    ctx.arc(x, y, size * 0.82, -Math.PI * 0.36, Math.PI * 0.36);
+    ctx.stroke();
+    ctx.strokeStyle = '#fbf1c7';
+    ctx.lineWidth = Math.max(1.2, size * 0.16);
+    ctx.beginPath();
+    ctx.moveTo(x - size * 0.45, y - size * 0.48);
+    ctx.lineTo(x + size * 0.45, y + size * 0.48);
+    ctx.moveTo(x + size * 0.45, y - size * 0.48);
+    ctx.lineTo(x - size * 0.45, y + size * 0.48);
+    ctx.stroke();
+    const markX = x + size * 0.68,
+      markY = y + size * 0.68,
+      markR = size * 0.36;
+    ctx.fillStyle = '#282828';
+    ctx.strokeStyle = resolved ? '#a9b665' : needsAdmin ? '#fb4934' : '#e7c667';
+    ctx.lineWidth = Math.max(1, size * 0.11);
+    ctx.beginPath();
+    ctx.arc(markX, markY, markR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fbf1c7';
+    ctx.strokeStyle = '#fbf1c7';
+    ctx.lineWidth = Math.max(1, size * 0.1);
+    if (resolved) {
+      ctx.beginPath();
+      ctx.moveTo(markX - markR * 0.35, markY);
+      ctx.lineTo(markX - markR * 0.05, markY + markR * 0.32);
+      ctx.lineTo(markX + markR * 0.45, markY - markR * 0.32);
+      ctx.stroke();
+    } else if (needsAdmin) {
+      ctx.font = `700 ${Math.max(8, size * 0.62)}px system-ui`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('!', markX, markY + 0.5);
+    } else {
+      ctx.beginPath();
+      ctx.moveTo(markX - markR * 0.36, markY - markR * 0.34);
+      ctx.lineTo(markX + markR * 0.36, markY - markR * 0.34);
+      ctx.lineTo(markX - markR * 0.36, markY + markR * 0.34);
+      ctx.lineTo(markX + markR * 0.36, markY + markR * 0.34);
+      ctx.closePath();
+      ctx.stroke();
+    }
+    if (size >= 16) {
+      ctx.font = '600 11px system-ui';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      const winnerName =
+        battle.winner_side === 'attacker' ? battle.attacker_state_name : battle.defender_state_name;
+      const label = resolved
+        ? `Победа: ${winnerName || '—'}`
+        : needsAdmin
+          ? 'Бой · нужны стороны'
+          : 'Бой · ожидает расчёта';
+      const textWidth = ctx.measureText(label).width,
+        labelX = x - textWidth / 2 - 5,
+        labelY = y + size + 4;
+      ctx.fillStyle = '#1d2021e6';
+      roundRect(labelX, labelY, textWidth + 10, 18, 3);
+      ctx.fill();
+      ctx.fillStyle = resolved ? '#d5c4a1' : '#fabd2f';
+      ctx.fillText(label, x, labelY + 3);
+    }
+    ctx.restore();
+    const coarse = matchMedia('(pointer:coarse)').matches,
+      padding = Math.max(size + 3, coarse ? 22 : 0);
+    viewerState.battleHitTargets.push({
+      left: x - padding,
+      right: x + padding,
+      top: y - padding,
+      bottom: y + padding,
+      x,
+      y,
+      item: battle,
+    });
+  }
+}
+
 export function drawLabels() {
   const dprX = labels.width / viewerState.viewportWidth,
     dprY = labels.height / viewerState.viewportHeight;
@@ -251,6 +384,11 @@ export function drawLabels() {
   ctx.clearRect(0, 0, viewerState.viewportWidth, viewerState.viewportHeight);
   drawTradeRoutes();
   drawLocalEvents();
+  const pendingBattleByFormation = new Map();
+  for (const battle of viewerState.mapBattles || []) {
+    if (!['pending', 'needs_admin'].includes(battle.status)) continue;
+    for (const id of battle.participant_formation_ids || []) pendingBattleByFormation.set(Number(id), battle);
+  }
   const showMarkers =
     (Object.keys(markerIcons).some(type => viewerState.activeSettings.markers?.[type]) &&
       viewerState.mapMarkers.length > 0) ||
@@ -528,6 +666,7 @@ export function drawLabels() {
     }
   }
   viewerState.militaryHitTargets = [];
+  viewerState.battleHitTargets = [];
   if (viewerState.activeSettings.layer === 'military') {
     ctx.save();
     ctx.lineCap = 'round';
@@ -535,6 +674,7 @@ export function drawLabels() {
     for (const item of viewerState.mapMilitary.formations || []) {
       const order = item.pending_order;
       if (!order) continue;
+      if (pendingBattleByFormation.has(Number(item.id))) continue;
       const route = order.route.map((id, index) =>
         index === 0
           ? {x: Number(item.x), y: Number(item.y)}
@@ -591,6 +731,26 @@ export function drawLabels() {
       const icon = tintedMilitaryIcon(item.token_type, color),
         iconSize = r * 1.8;
       if (icon) ctx.drawImage(icon, x - iconSize / 2, y - iconSize / 2, iconSize, iconSize);
+      if (pendingBattleByFormation.has(Number(item.id))) {
+        const markX = x + r * 0.72,
+          markY = y - r * 0.72,
+          markR = Math.max(3.5, r * 0.48);
+        ctx.fillStyle = '#1d2021';
+        ctx.strokeStyle = '#e7c667';
+        ctx.lineWidth = Math.max(1, r * 0.12);
+        ctx.beginPath();
+        ctx.arc(markX, markY, markR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = '#fbf1c7';
+        ctx.lineWidth = Math.max(1, r * 0.1);
+        ctx.beginPath();
+        ctx.moveTo(markX - markR * 0.53, markY - markR * 0.53);
+        ctx.lineTo(markX + markR * 0.53, markY + markR * 0.53);
+        ctx.moveTo(markX + markR * 0.53, markY - markR * 0.53);
+        ctx.lineTo(markX - markR * 0.53, markY + markR * 0.53);
+        ctx.stroke();
+      }
       ctx.restore();
       viewerState.militaryHitTargets.push({
         left: x - r - padding,
@@ -602,6 +762,7 @@ export function drawLabels() {
         item,
       });
     }
+    drawBattleBadges();
   }
   viewerState.constructionHitTargets = [];
   for (const item of viewerState.mapMilitary.constructions || []) {

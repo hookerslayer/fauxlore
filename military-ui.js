@@ -1,7 +1,8 @@
-import {militaryApi,militaryOrderApi,militarySplitApi,militaryTransportApi,militiaApi,garrisonApi,cityMercenariesApi} from './supabase-api.js?v=exhaustion-20261221b';
+import {militaryApi,militaryOrderApi,militarySplitApi,militaryTransportApi,militiaApi,garrisonApi,cityMercenariesApi,militaryBattleMapApi} from './supabase-api.js?v=battles-ui-20261221';
 import {makeSortable,filterRows} from './table-tools.js?v=conquest-20261110f';
-import {renderGarrisonPanel} from './garrison-ui.js?v=exhaustion-20261221b';
-import {openExhaustionHistory} from './army-exhaustion-ui.js?v=exhaustion-20261221b';
+import {renderGarrisonPanel} from './garrison-ui.js?v=battles-ui-20261221';
+import {openExhaustionHistory} from './army-exhaustion-ui.js?v=battles-ui-20261221';
+import {renderBattlesPanel} from './army-battles-ui.js?v=battles-ui-20261221';
 
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=value=>Math.floor(Number(value)||0).toLocaleString('ru-RU');
@@ -63,15 +64,17 @@ export async function renderMilitaryPanel(host,{stateId,notify,onMapChange}={}){
   if(!host)return;
   const alreadyRendered=Boolean(host.querySelector('.state-menu'));
   const openFormationId=host.querySelector('.military-formation-dialog[open]')?.dataset.formationDialog;
+  const pendingBattleId=Number(ui.pendingBattleId)||null;
   if(!alreadyRendered)host.innerHTML='<p class="hint">Загружаю военное дело…</p>';
   try{
     const withMilitia=activeMilitaryTab==='Ополчение';
     const withCityMercenaries=activeMilitaryTab==='Наёмники';
-    const [data,militia,garrisons,cityMercenaries]=await Promise.all([militaryApi('snapshot',stateId),withMilitia?militiaApi('snapshot',stateId):Promise.resolve({call:null,preview:{total:0},turn:0}),garrisonApi('snapshot',stateId),withCityMercenaries?cityMercenariesApi('snapshot',stateId):Promise.resolve(null)]);
+    const [data,militia,garrisons,cityMercenaries,battleData]=await Promise.all([militaryApi('snapshot',stateId),withMilitia?militiaApi('snapshot',stateId):Promise.resolve({call:null,preview:{total:0},turn:0}),garrisonApi('snapshot',stateId),withCityMercenaries?cityMercenariesApi('snapshot',stateId):Promise.resolve(null),militaryBattleMapApi().catch(()=>({battles:[]}))]);
     if(!host.isConnected)return;
     const refresh=()=>renderMilitaryPanel(host,{stateId,notify,onMapChange});
-    const tabs=['Обзор','Армии и флот','Гарнизоны','Ополчение','Наёмники','Полководцы','Каталог'];
-    if(['Найм','Сражения','Осады'].includes(activeMilitaryTab))activeMilitaryTab='Обзор';
+    const tabs=['Обзор','Армии и флот','Гарнизоны','Ополчение','Наёмники','Полководцы','Сражения','Каталог'];
+    if(pendingBattleId)activeMilitaryTab='Сражения';
+    if(['Найм','Осады'].includes(activeMilitaryTab))activeMilitaryTab='Обзор';
     if(activeMilitaryTab==='Командиры')activeMilitaryTab='Полководцы';
     if(!tabs.includes(activeMilitaryTab))activeMilitaryTab='Обзор';
     const provinceName=id=>data.provinces.find(p=>Number(p.id)===Number(id))?.name||`№ ${id}`;
@@ -109,9 +112,12 @@ export async function renderMilitaryPanel(host,{stateId,notify,onMapChange}={}){
     const hirePanel=`<section class="application-panel"><h4>Найм регулярной армии</h4><p class="hint">Выберите провинцию, при желании — существующее формирование, укажите количество и нажмите «Нанять».</p><div class="table-filters"><input type="search" data-hire-search placeholder="Поиск юнита" aria-label="Поиск юнита"><select data-hire-category aria-label="Категория"><option value="">Все категории</option>${categoryOptions}</select><select data-hire-domain aria-label="Тип войск"><option value="">Все типы</option><option value="land">Сухопутные</option><option value="naval">Морские</option></select></div><div class="table-scroll"><table class="state-data-table military-hiring-table"><thead><tr><th>Название</th><th>Категория</th><th>Цена за часть</th><th>Содержание / ход</th><th>Рекруты / часть</th><th>Место</th><th>Формирование</th><th>Количество</th><th>Итого</th><th></th></tr></thead><tbody>${hiringRows||'<tr><td colspan="10">Нет доступных для найма частей.</td></tr>'}</tbody></table></div></section>`;
     const expenseRows=[['Армия',money(armyUpkeep)],['Флот',money(fleetUpkeep)],['Ополчение',money(militiaUpkeep)],['Наёмники',money(mercenaryUpkeep)],['Крепости',money(garrisons.fortification_upkeep)],['Гарнизоны',money(garrisons.troop_upkeep)],['Порты',money(upkeepBreakdown.ports)]].map(([label,value])=>`<div><span>${label}</span><strong>${value} G</strong></div>`).join('');
     const overview=`<div class="military-overview"><aside class="military-overview-side"><section class="state-dashboard-card"><h4>Традиции</h4><p>Военные <strong>${fmt(data.traditions?.land)}%</strong></p><p>Морские <strong>${fmt(data.traditions?.naval)}%</strong></p></section><section class="state-dashboard-card"><h4>Рекруты</h4><p>Доступно <strong>${fmt(data.recruits)}</strong></p><p>Лимит <strong>${fmt(data.recruitment?.recruit_limit)}</strong></p><p>Прирост / ход <strong>${fmt(data.recruitment?.recruit_growth)}</strong></p></section><section class="state-dashboard-card"><h4>Полководцы</h4><p>Доступно <strong>${fmt(Math.max(0,Number(data.leader_limit||0)-leaders.length))}</strong></p><p>Лимит <strong>${fmt(data.leader_limit)}</strong></p><p>Генералы <strong>${generals}</strong></p><p>Адмиралы <strong>${admirals}</strong></p></section><section class="state-dashboard-card"><h4>Расходы / ход</h4>${expenseRows}<p>Всего <strong>${money(upkeep)} G</strong></p></section></aside><div class="military-overview-main">${hirePanel}</div></div>`;
+    const battleByFormation=new Map();
+    for(const battle of battleData?.battles||[])if(['pending','needs_admin'].includes(battle.status))for(const id of battle.participant_formation_ids||[])battleByFormation.set(Number(id),battle);
     const formationRows=data.formations.map((f,formationIndex)=>{
       const units=f.units.length?f.units:[null],leaderOptions=activeLeaders.filter(l=>l.domain===f.domain).map(l=>`<option value="${l.id}" ${Number(f.leader_id)===Number(l.id)?'selected':''}>${escape(l.name)}</option>`).join('');
-      const heading=`<tr class="military-formation-heading"><th colspan="7"><div class="military-formation-heading-content"><form class="military-rename-formation" data-rename-formation="${f.id}"><input name="name" maxlength="100" minlength="2" required value="${escape(f.name)}" aria-label="Название формирования"><button type="submit">Сохранить</button></form>${f.kind==='regular'?`<button type="button" class="military-manage-formation" data-open-formation="${Number(f.id)}">Управление</button>`:''}<button type="button" class="military-exhaustion-history" data-exhaustion-history="${Number(f.id)}">История потерь</button>${(f.units||[]).length?'':`<button type="button" class="military-delete-formation" data-delete-formation="${Number(f.id)}" title="Удалить формирование без юнитов">Удалить</button>`}</div></th></tr>`;
+      const lockedBattle=battleByFormation.get(Number(f.id));
+      const heading=`<tr class="military-formation-heading"><th colspan="7"><div class="military-formation-heading-content"><form class="military-rename-formation" data-rename-formation="${f.id}"><input name="name" maxlength="100" minlength="2" required value="${escape(f.name)}" aria-label="Название формирования"><button type="submit" ${lockedBattle?'disabled':''}>Сохранить</button></form>${f.kind==='regular'?`<button type="button" class="military-manage-formation" data-open-formation="${Number(f.id)}" ${lockedBattle?'disabled':''}>Управление</button>`:''}${lockedBattle?`<button type="button" class="military-battle-link" data-open-formation-battle="${Number(lockedBattle.id)}">В бою за ${escape(lockedBattle.province_name||'—')} · открыть</button>`:''}<button type="button" class="military-exhaustion-history" data-exhaustion-history="${Number(f.id)}">История потерь</button>${(f.units||[]).length?'':`<button type="button" class="military-delete-formation" data-delete-formation="${Number(f.id)}" title="Удалить формирование без юнитов">Удалить</button>`}</div></th></tr>`;
       const separator=formationIndex?'<tr class="military-formation-gap"><td colspan="7"></td></tr>':'';
       const fleet=data.formations.find(item=>Number(item.id)===Number(f.transported_by));
       const location=fleet?`На борту «${escape(fleet.name)}»`:escape(provinceName(f.province_id));
@@ -136,6 +142,7 @@ export async function renderMilitaryPanel(host,{stateId,notify,onMapChange}={}){
       'Ополчение':`<div data-militia-panel></div>`,
       'Наёмники':cityMercenaryPanel(data,cityMercenaries,activeLeaders),
       'Полководцы':`<section class="application-panel"><h4>Генералы и адмиралы</h4>${data.leaders.map(l=>`<p><strong>${escape(l.name)}</strong> · ${l.domain==='naval'?'Адмирал':'Генерал'} · ${escape(l.estate)} · Ур. ${l.level} · ${escape(Object.entries(l.skills||{}).map(([k,v])=>`${k} ${v}`).join(', '))}</p>`).join('')||'<p class="hint">Полководцев пока нет.</p>'}</section><section class="application-panel"><h4>Нанять полководца</h4><p class="hint">Цена: ${fmt(data.leader_hire_cost)} G, ${fmt(data.leader_prestige_cost??10)} ОП и 5% соответствующей традиции. Сервер бросает кубики и записывает результат.</p><form data-hire-leader class="stack"><label class="field"><span>Имя</span><input name="name" required maxlength="100"></label><label class="field"><span>Роль</span><select name="domain"><option value="land">Генерал</option><option value="naval">Адмирал</option></select></label><label class="field"><span>Сословие</span><select name="estate">${['Знать','Духовенство','Горожане','Крестьяне'].map(x=>`<option>${x}</option>`).join('')}</select></label><button type="submit">Нанять полководца</button></form></section>`,
+      'Сражения':'<div data-battles-panel></div>',
       'Каталог':Object.keys(domains).map(catalogTable).join(''),
     };
     const page=host.closest('.app-page'),scrollTop=page?.scrollTop??0;
@@ -158,6 +165,11 @@ export async function renderMilitaryPanel(host,{stateId,notify,onMapChange}={}){
     }
     if(activeMilitaryTab==='Гарнизоны')renderGarrisonPanel(host.querySelector('[data-garrison-panel]'),garrisons,{stateId,notify,refresh,onMapChange});
     if(activeMilitaryTab==='Ополчение')renderMilitiaPanel(host.querySelector('[data-militia-panel]'),militia,data,{stateId,notify,onMapChange});
+    if(activeMilitaryTab==='Сражения'){
+      ui.pendingBattleId=null;
+      ui.pendingBattleStateId=null;
+      void renderBattlesPanel(host.querySelector('[data-battles-panel]'),{stateId,notify,initialBattleId:pendingBattleId});
+    }
     if(activeMilitaryTab==='Обзор'){
       host.querySelectorAll('[data-hire-unit]').forEach(form=>{
         const unit=data.catalog.find(item=>Number(item.id)===Number(form.dataset.hireUnit));if(!unit)return;
@@ -178,6 +190,7 @@ export async function renderMilitaryPanel(host,{stateId,notify,onMapChange}={}){
       host.querySelectorAll('[data-rename-formation]').forEach(form=>form.addEventListener('submit',event=>{event.preventDefault();void run(host,'rename_formation',stateId,{formation_id:Number(form.dataset.renameFormation),name:form.elements.name.value},notify,refresh);}));
       host.querySelectorAll('[data-delete-formation]').forEach(button=>button.onclick=()=>{if(!confirm('Удалить пустое формирование?'))return;void run(host,'delete_formation',stateId,{formation_id:Number(button.dataset.deleteFormation)},notify,refresh);});
       host.querySelectorAll('[data-exhaustion-history]').forEach(button=>button.onclick=()=>{const formation=data.formations.find(f=>Number(f.id)===Number(button.dataset.exhaustionHistory));void openExhaustionHistory(Number(button.dataset.exhaustionHistory),formation?.name||'');});
+      host.querySelectorAll('[data-open-formation-battle]').forEach(button=>button.onclick=()=>window.dispatchEvent(new CustomEvent('ui:open-battle',{detail:{battleId:Number(button.dataset.openFormationBattle),stateId:Number(stateId)}})));
       host.querySelectorAll('[data-open-formation]').forEach(button=>button.onclick=()=>host.querySelector(`[data-formation-dialog="${button.dataset.openFormation}"]`)?.showModal());
       host.querySelectorAll('[data-close-formation]').forEach(button=>button.onclick=()=>button.closest('dialog')?.close());
       for(const [selector,eventName] of [['[data-formation-route]','map:movement-start'],['[data-formation-place]','map:chip-place']]){
@@ -227,7 +240,7 @@ export async function renderMilitaryPanel(host,{stateId,notify,onMapChange}={}){
       });
       host.querySelectorAll('[data-allocate-leader]').forEach(form=>form.onsubmit=event=>{event.preventDefault();const allocation=Object.fromEntries([...new FormData(form)].map(([name,value])=>[name,Number(value)]));void run(host,'allocate_leader',stateId,{leader_id:Number(form.dataset.allocateLeader),allocation},notify,refresh);});
     }
-    host.querySelectorAll('[data-military-tab]').forEach(button=>button.onclick=()=>{if(button.dataset.militaryTab===activeMilitaryTab)return;activeMilitaryTab=button.dataset.militaryTab;const content=host.querySelector('.state-menu > .stack');if(content)content.innerHTML='<p class="hint" role="status">Загружаю раздел…</p>';host.querySelectorAll('[data-military-tab]').forEach(tab=>{const active=tab===button;tab.classList.toggle('active',active);if(active)tab.setAttribute('aria-current','page');else tab.removeAttribute('aria-current');});void refresh();});
+    host.querySelectorAll('[data-military-tab]').forEach(button=>button.onclick=()=>{if(button.dataset.militaryTab===activeMilitaryTab)return;ui.pendingBattleId=null;ui.pendingBattleStateId=null;const hashParams=new URLSearchParams(location.hash.slice(1));if(hashParams.has('battle')){hashParams.delete('battle');history.replaceState(history.state,'','#'+hashParams.toString());}activeMilitaryTab=button.dataset.militaryTab;const content=host.querySelector('.state-menu > .stack');if(content)content.innerHTML='<p class="hint" role="status">Загружаю раздел…</p>';host.querySelectorAll('[data-military-tab]').forEach(tab=>{const active=tab===button;tab.classList.toggle('active',active);if(active)tab.setAttribute('aria-current','page');else tab.removeAttribute('aria-current');});void refresh();});
     if(activeMilitaryTab==='Наёмники'&&cityMercenaries){
       host.querySelectorAll('[data-hire-city-mercenary]').forEach(button=>button.onclick=()=>{
         const company=(cityMercenaries.companies||[]).find(item=>Number(item.id)===Number(button.dataset.hireCityMercenary));

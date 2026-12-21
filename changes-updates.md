@@ -29,7 +29,7 @@
 - Бэкап БД перед этим этапом: `/var/backups/fauxlore/fauxlore_production_candidate-20261221T103745Z-pre-battle-ui.dump`; бэкап моста: `/var/backups/fauxlore/postgrest_bridge-20261221T103801Z-pre-battle-ui.py`.
 - Статический релиз: `battles-ui-20261221` (141 файл, 58 JS, 91 модификатор), все модули и импорты помечены новым тегом; `tools/validate_release.mjs` — OK. Каталог выложен в `/opt/fauxlore/releases/battles-ui-20261221`, после копирования права чтения для nginx исправлены на `755/644`; nginx переключён после `nginx -t` и перезагружен, прежний конфиг — `/opt/fauxlore/nginx-configs/fauxlore-20261221T104101Z-pre-battles-ui.conf`. Production отдаёт новый тег и `army-battles-ui.js` (200), `/api/health` — 200. Код моста `vps/postgrest_bridge.py` синхронизирован с `/opt/fauxlore-auth/postgrest_bridge.py`, сервис перезапущен.
 - Не проверено вручную в живом браузере с авторизованным аккаунтом: окно пользователя не переключалось; UI проверен контрактными и синтетическими render-тестами, а production — наличием новых модулей и тегов. Фактические бои сейчас отсутствуют (`military_battles=0`), поэтому визуальный значок и отчёт появятся после первого боевого контакта.
-- Коммит: будет указан в отдельной записи после фиксации.
+- Коммит: `ac9ff07` (`feat: add battle map, reports and unified loss history UI`).
 
 ## 2026.12.21.3 — 2026-12-21
 

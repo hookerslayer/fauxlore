@@ -24,7 +24,7 @@
 - Тесты: расширены `tools/test_battles.sql` (SQL-проверка государственного API) и `tools/test_battles_ui.mjs` (allowlist, обёртка, запрет глобального map-RPC в государственной вкладке, импорт `ui`); ранее добавленные UI-тесты сохранены. Полный прогон `tools/test_*.mjs` — 33/33. Прошли `test_battles.sql`, `test_battles_naval.sql`, `test_military_order_auto_approval.sql`, `test_population_losses.sql`, `test_state_scope_and_modifier_cache.sql`, `test_runtime_contract.sql`. Повторный `test_exhaustion.sql` остановился на изменившихся live-данных формирования 70: тест ожидает 550/44/8%/50, БД после расчёта даёт 544/17/3%/−531; код истощения и его зависимости в этом исправлении не менялись, в предыдущем прогоне тест проходил. Живой браузерный сценарий пройден в отдельном окне: страница государства открывается, вкладка «Военное дело» загружает обзор, «Сражения» показывает пустое состояние, ошибка `ui is not defined` в консоли исчезла; окно пользователя не переключалось.
 - Бэкап БД: `/var/backups/fauxlore/fauxlore_production_candidate-20261221T110932Z-pre-battle-fix.dump`; бэкап моста: `/var/backups/fauxlore/postgrest_bridge-20261221T111017Z-pre-battle-fix.py`; бэкап конфига nginx: `/opt/fauxlore/nginx-configs/fauxlore-20261221T111017Z-pre-battle-fix.conf`.
 - Релиз: `battles-ui-fix-20261221` (141 файл, 58 JS, 91 модификатор), `validate_release.mjs` — OK; выложен в `/opt/fauxlore/releases/battles-ui-fix-20261221`, права `755/644`, nginx переключён после `nginx -t`, мост перезапущен с `military_battle_state_api`.
-- Коммит: будет указан в отдельной записи после фиксации.
+- Коммит: `5cba0f4` (`fix: restore military tab and scope battle queries`).
 
 ## 2026.12.21.4 — 2026-12-21
 

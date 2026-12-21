@@ -16,8 +16,8 @@ import {
   group,
   PANELS,
   ui,
-} from './ui-core.js?v=neutral-battles-20261221b';
-import {armyBudgetMarkup} from './army-ui.js?v=neutral-battles-20261221b';
+} from './ui-core.js?v=army-losses-20261221';
+import {armyBudgetMarkup} from './army-ui.js?v=army-losses-20261221';
 import {
   TRADE_STATUS_VALUES,
   ADMIN_TOOLS,
@@ -25,7 +25,7 @@ import {
   markerCreateMarkup,
   updateMarkerAdminList,
   bulkRulesMarkup,
-} from './admin-map-ui.js?v=neutral-battles-20261221b';
+} from './admin-map-ui.js?v=army-losses-20261221';
 
 export function updateDockState() {
   document.querySelectorAll('.dock-button').forEach(b => {

@@ -27,7 +27,7 @@ async function client() {
   if (!clientPromise) clientPromise = (async () => {
     const config = window.FAUXLORE_CONFIG;
     if (config?.backend === 'vps-postgrest') {
-      const {createPostgrestClient} = await import('./vps-postgrest-client.js?v=neutral-battles-20261221b');
+      const {createPostgrestClient} = await import('./vps-postgrest-client.js?v=army-losses-20261221');
       return createPostgrestClient();
     }
     if (config?.backend === 'vps-preview') {
@@ -349,6 +349,22 @@ export async function populationLossApi(action, targetState = null, amount = 0) 
   });
   if (error) {
     const failure = new Error(error.message || 'Не удалось применить потери населения');
+    failure.code = error.code;
+    throw failure;
+  }
+  return data;
+}
+
+export async function armyLossApi(action, targetState = null, formationKey = null, amount = 0) {
+  const db = await client();
+  const {data, error} = await db.rpc('state_army_loss_api', {
+    action,
+    target_state: targetState,
+    formation_key: formationKey,
+    amount,
+  });
+  if (error) {
+    const failure = new Error(error.message || 'Не удалось применить потери армии');
     failure.code = error.code;
     throw failure;
   }

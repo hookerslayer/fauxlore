@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict S2NggFNdv0VieW21wP1z7SbgKG9YxRViOeLi0EZN9Jym0YErvt5mzUNwgHN64KX
+\restrict IHyIbyflF1z86UNWKujn9doVoGAGgV9EnxiqZIwnEylNZPcrxWdqronh7KFe6ba
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -19545,6 +19545,18 @@ begin
     join fauxlore.provinces pr on pr.id=b.province_id
     where p.formation_id=f.id and b.status='resolved'
       and coalesce((p.losses->>'people_lost')::integer,0)>0
+    union all
+    select a.year,a.turn,a.created_at,a.id,2,
+      jsonb_build_object(
+        'source','manual','kind','manual','adjustment_id',a.id,
+        'formation_id',a.formation_id,'formation_name',a.formation_name,'domain','land',
+        'year',a.year,'turn',a.turn,'cause','Ручное списание потерь администратором',
+        'total_loss',a.amount,'people_lost',a.amount,'eligible_lost',a.amount,
+        'sailors_lost',0,'ships_lost',0,'unit_losses',a.unit_losses,'hull_losses','[]'::jsonb,
+        'loss_percent',null,'occurred_at',a.created_at
+      )
+    from fauxlore.military_formation_loss_adjustments a
+    where a.formation_id=f.id
   ) x;
   return jsonb_build_object('formation_id',f.id,'formation_name',f.name,'domain',f.domain,
     'year',cal.year,'turn',cal.turn,'rows',v_rows);
@@ -20169,6 +20181,154 @@ BEGIN
   END LOOP;
 END;
 $$;
+
+
+--
+-- Name: state_army_loss_api(text, integer, bigint, bigint); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.state_army_loss_api(action text, target_state integer DEFAULT NULL::integer, formation_key bigint DEFAULT NULL::bigint, amount bigint DEFAULT 0) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  actor fauxlore.accounts;
+  f fauxlore.military_formations;
+  cal fauxlore.game_calendar;
+  v_state_name text;
+  v_eligible bigint;
+  v_res jsonb;
+  v_unit_losses jsonb:='[]'::jsonb;
+  v_adjustment bigint;
+  r record;
+begin
+  actor:=fauxlore.current_account();
+  if actor.id is null then raise sqlstate '42501' using message='Требуется вход'; end if;
+  if action is null or action not in ('armies','loss') then
+    raise sqlstate '22023' using message='Неизвестное действие потерь армии';
+  end if;
+  if target_state is null then raise sqlstate '22023' using message='Не выбрано государство'; end if;
+  select c.name into v_state_name from fauxlore.map_categories c
+    join fauxlore.state_profiles sp on sp.state_id=c.id
+    where c.layer='states' and c.id=target_state;
+  if not found then raise sqlstate 'P0002' using message='Государство не найдено'; end if;
+  if actor.role<>'admin' and not fauxlore.judge_can_review(actor.id,target_state) then
+    raise sqlstate '42501' using message='Нет доступа к государству';
+  end if;
+
+  if action='armies' then
+    return jsonb_build_object('state_id',target_state,'state_name',v_state_name,
+      'armies',coalesce((
+        select jsonb_agg(jsonb_build_object(
+          'id',mf.id,'name',mf.name,'kind',mf.kind,
+          'province_id',mf.province_id,'province_name',p.name,
+          'eligible_count',coalesce(counter.eligible,0),'total_units',coalesce(counter.total_units,0),
+          'in_pending_battle',locked.formation_id is not null
+        ) order by mf.name,mf.id)
+        from fauxlore.military_formations mf
+        join fauxlore.provinces p on p.id=mf.province_id
+        left join (
+          select fu.formation_id,
+            sum(fu.quantity) filter (where u.category in ('Пехота','Кавалерия'))::bigint eligible,
+            sum(fu.quantity)::bigint total_units
+          from fauxlore.military_formation_units fu
+          join fauxlore.military_unit_catalog u on u.id=fu.unit_id
+          where fu.quantity>0
+          group by fu.formation_id
+        ) counter on counter.formation_id=mf.id
+        left join (
+          select distinct bp.formation_id
+          from fauxlore.military_battle_participants bp
+          join fauxlore.military_battles b on b.id=bp.battle_id
+          where b.status in ('pending','needs_admin')
+        ) locked on locked.formation_id=mf.id
+        where mf.state_id=target_state and mf.active and mf.domain='land'
+      ),'[]'::jsonb));
+  end if;
+
+  if formation_key is null then raise sqlstate '22023' using message='Не выбрана армия'; end if;
+  if amount is null or amount<=0 then
+    raise sqlstate '22023' using message='Размер потерь должен быть положительным целым числом';
+  end if;
+  -- Тот же порядок блокировок, что у закрытия хода: сначала календарь, затем
+  -- военный advisory-lock. Так ручная операция не пересекается с расчётом боёв.
+  select * into cal from fauxlore.game_calendar where singleton for update;
+  perform pg_advisory_xact_lock(hashtextextended('fauxlore:military_battle',0));
+  select * into f from fauxlore.military_formations where id=formation_key for update;
+  if not found or not f.active or f.state_id is distinct from target_state or f.domain<>'land' then
+    raise sqlstate '22023' using message='Выберите действующую сухопутную армию этого государства';
+  end if;
+  if fauxlore.military_formation_in_pending_battle(f.id) then
+    raise sqlstate '55000' using message='Армия участвует в ожидающем сражении; дождитесь расчёта хода';
+  end if;
+  select coalesce(sum(fu.quantity),0)::bigint into v_eligible
+  from fauxlore.military_formation_units fu
+  join fauxlore.military_unit_catalog u on u.id=fu.unit_id
+  where fu.formation_id=f.id and fu.quantity>0 and u.category in ('Пехота','Кавалерия');
+  if amount>v_eligible then
+    raise sqlstate '22023' using message=format('В армии только %s пехотинцев и кавалеристов',v_eligible);
+  end if;
+
+  for r in
+    with eligible as (
+      select fu.unit_id,u.name,fu.quantity::bigint quantity
+      from fauxlore.military_formation_units fu
+      join fauxlore.military_unit_catalog u on u.id=fu.unit_id
+      where fu.formation_id=f.id and fu.quantity>0 and u.category in ('Пехота','Кавалерия')
+    ), total as (
+      select sum(quantity)::bigint total from eligible
+    ), prepared as (
+      select e.unit_id,e.name,e.quantity,
+        floor(amount::numeric*e.quantity::numeric/t.total::numeric)::bigint base,
+        amount::numeric*e.quantity::numeric
+          - floor(amount::numeric*e.quantity::numeric/t.total::numeric)*t.total::numeric remainder
+      from eligible e cross join total t
+    ), ranked as (
+      select *,row_number() over(order by remainder desc,unit_id) rn,
+        amount-sum(base) over() leftover
+      from prepared
+    )
+    select unit_id,name,quantity,(base+case when rn<=leftover then 1 else 0 end) loss
+    from ranked
+    where base+case when rn<=leftover then 1 else 0 end>0
+    order by unit_id
+  loop
+    update fauxlore.military_formation_units
+      set quantity=quantity-r.loss::integer
+      where formation_id=f.id and unit_id=r.unit_id;
+    v_unit_losses:=v_unit_losses||jsonb_build_object(
+      'unit_id',r.unit_id,'name',r.name,'quantity',r.loss);
+  end loop;
+  delete from fauxlore.military_formation_units where formation_id=f.id and quantity<=0;
+
+  v_res:=fauxlore.apply_state_population_loss(target_state,amount,'Потери армии: '||f.name,actor.id);
+  if not exists(select 1 from fauxlore.military_formation_units where formation_id=f.id and quantity>0) then
+    update fauxlore.military_formations
+      set active=false,leader_id=null,transported_by=null
+      where id=f.id;
+    update fauxlore.military_orders set status='cancelled',reviewed_at=coalesce(reviewed_at,now())
+      where formation_id=f.id and status='pending';
+  end if;
+  select year,turn into cal.year,cal.turn from fauxlore.game_calendar where singleton;
+  insert into fauxlore.military_formation_loss_adjustments(
+    year,turn,state_id,formation_id,formation_name,amount,eligible_before,eligible_after,
+    unit_losses,population_before,population_after,provinces_affected,actor_account_id
+  ) values(
+    cal.year,cal.turn,target_state,f.id,f.name,amount,v_eligible,v_eligible-amount,
+    v_unit_losses,(v_res->>'population_before')::bigint,(v_res->>'population_after')::bigint,
+    coalesce((v_res->>'provinces_affected')::integer,0),actor.id
+  ) returning id into v_adjustment;
+  return jsonb_build_object(
+    'id',v_adjustment,'state_id',target_state,'state_name',v_state_name,
+    'formation_id',f.id,'formation_name',f.name,'loss',amount,
+    'eligible_before',v_eligible,'eligible_after',v_eligible-amount,
+    'unit_losses',v_unit_losses,
+    'population_before',(v_res->>'population_before')::bigint,
+    'population_after',(v_res->>'population_after')::bigint,
+    'provinces_affected',coalesce((v_res->>'provinces_affected')::integer,0),
+    'army_active',exists(select 1 from fauxlore.military_formations mf where mf.id=f.id and mf.active)
+  );
+end $$;
 
 
 --
@@ -22233,6 +22393,48 @@ COMMENT ON TABLE fauxlore.military_exhaustion_events IS 'Неизменяема�
 
 ALTER TABLE fauxlore.military_exhaustion_events ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
     SEQUENCE NAME fauxlore.military_exhaustion_events_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: military_formation_loss_adjustments; Type: TABLE; Schema: fauxlore; Owner: -
+--
+
+CREATE TABLE fauxlore.military_formation_loss_adjustments (
+    id bigint NOT NULL,
+    year integer NOT NULL,
+    turn integer NOT NULL,
+    state_id integer NOT NULL,
+    formation_id bigint NOT NULL,
+    formation_name text NOT NULL,
+    amount bigint NOT NULL,
+    eligible_before bigint NOT NULL,
+    eligible_after bigint NOT NULL,
+    unit_losses jsonb DEFAULT '[]'::jsonb NOT NULL,
+    population_before bigint NOT NULL,
+    population_after bigint NOT NULL,
+    provinces_affected integer DEFAULT 0 NOT NULL,
+    actor_account_id bigint NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT military_formation_loss_adjustments_amount_check CHECK ((amount > 0)),
+    CONSTRAINT military_formation_loss_adjustments_check CHECK ((eligible_before >= amount)),
+    CONSTRAINT military_formation_loss_adjustments_check1 CHECK ((eligible_after = (eligible_before - amount))),
+    CONSTRAINT military_formation_loss_adjustments_check2 CHECK ((population_after = (population_before - amount))),
+    CONSTRAINT military_formation_loss_adjustments_unit_losses_check CHECK ((jsonb_typeof(unit_losses) = 'array'::text))
+);
+
+
+--
+-- Name: military_formation_loss_adjustments_id_seq; Type: SEQUENCE; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE fauxlore.military_formation_loss_adjustments ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
+    SEQUENCE NAME fauxlore.military_formation_loss_adjustments_id_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
@@ -24978,6 +25180,14 @@ ALTER TABLE ONLY fauxlore.military_exhaustion_events
 
 
 --
+-- Name: military_formation_loss_adjustments military_formation_loss_adjustments_pkey; Type: CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.military_formation_loss_adjustments
+    ADD CONSTRAINT military_formation_loss_adjustments_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: military_formation_units military_formation_units_pkey; Type: CONSTRAINT; Schema: fauxlore; Owner: -
 --
 
@@ -26436,6 +26646,20 @@ CREATE INDEX military_exhaustion_events_formation_idx ON fauxlore.military_exhau
 --
 
 CREATE INDEX military_exhaustion_events_state_turn_idx ON fauxlore.military_exhaustion_events USING btree (state_id, year, turn);
+
+
+--
+-- Name: military_formation_loss_adjustments_history_idx; Type: INDEX; Schema: fauxlore; Owner: -
+--
+
+CREATE INDEX military_formation_loss_adjustments_history_idx ON fauxlore.military_formation_loss_adjustments USING btree (formation_id, year DESC, turn DESC, id DESC);
+
+
+--
+-- Name: military_formation_loss_adjustments_state_idx; Type: INDEX; Schema: fauxlore; Owner: -
+--
+
+CREATE INDEX military_formation_loss_adjustments_state_idx ON fauxlore.military_formation_loss_adjustments USING btree (state_id, created_at DESC);
 
 
 --
@@ -28239,6 +28463,14 @@ ALTER TABLE ONLY fauxlore.military_diplomacy
 
 ALTER TABLE ONLY fauxlore.military_diplomacy
     ADD CONSTRAINT military_diplomacy_war_id_fkey FOREIGN KEY (war_id) REFERENCES fauxlore.military_wars(id) ON DELETE CASCADE;
+
+
+--
+-- Name: military_formation_loss_adjustments military_formation_loss_adjustments_state_id_fkey; Type: FK CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.military_formation_loss_adjustments
+    ADD CONSTRAINT military_formation_loss_adjustments_state_id_fkey FOREIGN KEY (state_id) REFERENCES fauxlore.state_profiles(state_id);
 
 
 --
@@ -32866,6 +33098,14 @@ REVOKE ALL ON FUNCTION public.rls_auto_enable() FROM PUBLIC;
 
 
 --
+-- Name: FUNCTION state_army_loss_api(action text, target_state integer, formation_key bigint, amount bigint); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.state_army_loss_api(action text, target_state integer, formation_key bigint, amount bigint) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.state_army_loss_api(action text, target_state integer, formation_key bigint, amount bigint) TO authenticated;
+
+
+--
 -- Name: FUNCTION state_development_growth_api(target_state integer); Type: ACL; Schema: public; Owner: -
 --
 
@@ -33042,5 +33282,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict S2NggFNdv0VieW21wP1z7SbgKG9YxRViOeLi0EZN9Jym0YErvt5mzUNwgHN64KX
+\unrestrict IHyIbyflF1z86UNWKujn9doVoGAGgV9EnxiqZIwnEylNZPcrxWdqronh7KFe6ba
 

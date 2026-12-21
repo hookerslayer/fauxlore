@@ -1,9 +1,9 @@
 // Оркестратор кадра: один requestAnimationFrame-проход.
-import {canvas, gl, view, viewerState} from './viewer-core.js?v=neutral-battles-20261221b';
-import {ensureVisibleTiles, uniforms, updateTileCapacity} from './viewer-gl-ui.js?v=neutral-battles-20261221b';
-import {updateScale} from './viewer-input-ui.js?v=neutral-battles-20261221b';
-import {drawLabels} from './viewer-labels-ui.js?v=neutral-battles-20261221b';
-import {drawMeasurements} from './viewer-overlays-ui.js?v=neutral-battles-20261221b';
+import {canvas, gl, view, viewerState} from './viewer-core.js?v=army-losses-20261221';
+import {ensureVisibleTiles, uniforms, updateTileCapacity} from './viewer-gl-ui.js?v=army-losses-20261221';
+import {updateScale} from './viewer-input-ui.js?v=army-losses-20261221';
+import {drawLabels} from './viewer-labels-ui.js?v=army-losses-20261221';
+import {drawMeasurements} from './viewer-overlays-ui.js?v=army-losses-20261221';
 
 export function draw() {
   viewerState.frame = 0;

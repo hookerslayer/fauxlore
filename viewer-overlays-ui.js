@@ -1,7 +1,7 @@
 // Отрисовка локальных событий, торговых путей, маршрута армии и измерений.
-import {ctx, schedule, view, viewerState} from './viewer-core.js?v=neutral-battles-20261221b';
-import {closeLocalEvent, positionLocalEvent} from './local-events.js?v=neutral-battles-20261221b';
-import {localEventsApi} from './supabase-api.js?v=neutral-battles-20261221b';
+import {ctx, schedule, view, viewerState} from './viewer-core.js?v=army-losses-20261221';
+import {closeLocalEvent, positionLocalEvent} from './local-events.js?v=army-losses-20261221';
+import {localEventsApi} from './supabase-api.js?v=army-losses-20261221';
 
 export async function refreshLocalEvents() {
   const request = ++viewerState.localEventRequest;

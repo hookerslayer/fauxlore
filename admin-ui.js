@@ -4,7 +4,7 @@ import {
   renderAdminColonizationModifiers,
   renderAdminGlobalModifiers,
   renderAdminModifierEditor,
-} from './admin-modifiers-ui.js?v=neutral-battles-20261221b';
+} from './admin-modifiers-ui.js?v=army-losses-20261221';
 import {
   renderAdminApplications,
   renderAdminUsers,
@@ -12,12 +12,12 @@ import {
   renderJudgeStatistics,
   renderRegistrationSettings,
   renderUnownedStates,
-} from './admin-users-ui.js?v=neutral-battles-20261221b';
-import {renderAdminRollback} from './admin-rollback-ui.js?v=neutral-battles-20261221b';
-import {renderLocalEventAdmin} from './local-events.js?v=neutral-battles-20261221b';
-import {togglePanel} from './map-ui.js?v=neutral-battles-20261221b';
-import {renderMilitaryAdminQueue} from './military-ui.js?v=neutral-battles-20261221b';
-import {renderNeutralForces} from './neutral-forces-ui.js?v=neutral-battles-20261221b';
+} from './admin-users-ui.js?v=army-losses-20261221';
+import {renderAdminRollback} from './admin-rollback-ui.js?v=army-losses-20261221';
+import {renderLocalEventAdmin} from './local-events.js?v=army-losses-20261221';
+import {togglePanel} from './map-ui.js?v=army-losses-20261221';
+import {renderMilitaryAdminQueue} from './military-ui.js?v=army-losses-20261221';
+import {renderNeutralForces} from './neutral-forces-ui.js?v=army-losses-20261221';
 import {
   adminMercenariesApi,
   adminModifiersApi,
@@ -25,8 +25,9 @@ import {
   judgeAssignmentsApi,
   militaryOrderApi,
   populationLossApi,
-} from './supabase-api.js?v=neutral-battles-20261221b';
-import {$, api, emit, escape, showStatus, ui, uiActions} from './ui-core.js?v=neutral-battles-20261221b';
+  armyLossApi,
+} from './supabase-api.js?v=army-losses-20261221';
+import {$, api, emit, escape, showStatus, ui, uiActions} from './ui-core.js?v=army-losses-20261221';
 
 export const MASTER_TABS_ADMIN = [
   ['applications', 'Анкеты'],
@@ -696,50 +697,148 @@ export async function renderAdminPopulationLosses(panel) {
       return;
     }
     panel.innerHTML =
-      `<h3>Потери</h3><p class="hint">Списание населения государства. Потери распределяются по ` +
-      `принадлежащим государству сухопутным провинциям пропорционально их населению.</p>` +
+      `<h3>Потери</h3><p class="hint">Списание людских потерь. Без выбранной армии ` +
+      `списывается только население государства. Если выбрана сухопутная армия, потери ` +
+      `вычитаются из её пехоты и кавалерии, а затем тем же способом — из населения.</p>` +
       `<form class="admin-population-loss-form"><div class="inline-actions"><label>Государство ` +
       `<select name="state_id" required>` +
       `${states.map(s => `<option value="${Number(s.id)}">${escape(s.name)}</option>`).join('')}` +
-      `</select></label><label>Размер потерь, чел. <input name="amount" type="number" min="1" ` +
+      `</select></label><label>Армия <select name="formation_id" aria-label="Армия государства">` +
+      `<option value="">Без привязки к армии — общие потери населения</option></select></label>` +
+      `<label>Размер потерь, чел. <input name="amount" type="number" min="1" ` +
       `step="1" required aria-label="Размер потерь"></label><button type="submit" class="primary">` +
       `Применить</button></div><p class="hint">Текущее население: <strong ` +
-      `data-current-population></strong></p><p class="form-message" role="status"></p></form>`;
+      `data-current-population></strong></p><p class="hint" data-army-note></p>` +
+      `<p class="form-message" role="status"></p></form>`;
     const form = panel.querySelector('form'),
       select = form.elements.state_id,
+      armySelect = form.elements.formation_id,
       amount = form.elements.amount,
       current = panel.querySelector('[data-current-population]'),
+      armyNote = panel.querySelector('[data-army-note]'),
       message = form.querySelector('[role="status"]'),
       submit = form.querySelector('[type="submit"]');
+    let armies = [],
+      armyRequest = 0,
+      armiesLoading = false;
     const getSelected = () => states.find(s => Number(s.id) === Number(select.value));
+    const getSelectedArmy = () => armies.find(a => Number(a.id) === Number(armySelect.value));
     const updateCurrent = () => {
       const population = Number(getSelected()?.population || 0);
+      const army = getSelectedArmy();
       current.textContent = population.toLocaleString('ru-RU');
-      amount.max = String(Math.max(0, population));
-      amount.disabled = population <= 0;
-      submit.disabled = population <= 0;
+      const limit = army ? Number(army.eligible_count || 0) : population;
+      amount.max = String(Math.max(0, limit));
+      amount.disabled = armiesLoading || limit <= 0;
+      submit.disabled = armiesLoading || limit <= 0;
+      if (armiesLoading) armyNote.textContent = 'Загружаю армии государства…';
+      else if (army)
+        armyNote.textContent =
+          `Выбрана армия: ${army.name}. Доступно к потерям: ${limit.toLocaleString('ru-RU')} ` +
+          `чел. (пехота и кавалерия).`;
+      else armyNote.textContent = 'Армия не выбрана — будет списано только население государства.';
     };
-    select.addEventListener('change', updateCurrent);
-    updateCurrent();
+    const rebuildArmies = () => {
+      const previous = Number(armySelect.value) || 0;
+      armySelect.innerHTML =
+        '<option value="">Без привязки к армии — общие потери населения</option>' +
+        armies
+          .map(army => {
+            const eligible = Number(army.eligible_count || 0),
+              blocked = eligible <= 0 || Boolean(army.in_pending_battle),
+              suffix = army.in_pending_battle
+                ? ' — в бою, дождитесь расчёта'
+                : eligible <= 0
+                  ? ' — нет пехоты и кавалерии'
+                  : ` — ${eligible.toLocaleString('ru-RU')} чел.`;
+            return (
+              `<option value="${Number(army.id)}"` +
+              `${blocked ? ' disabled' : ''}>${escape(army.name)}${escape(suffix)}</option>`
+            );
+          })
+          .join('');
+      const canKeep = armies.some(
+        army =>
+          Number(army.id) === previous && !army.in_pending_battle && Number(army.eligible_count || 0) > 0,
+      );
+      armySelect.value = canKeep ? String(previous) : '';
+      updateCurrent();
+    };
+    const loadArmies = async () => {
+      const stateId = Number(select.value),
+        token = ++armyRequest;
+      armies = [];
+      armiesLoading = true;
+      rebuildArmies();
+      try {
+        const data = await armyLossApi('armies', stateId);
+        if (token !== armyRequest || !panel.isConnected) return;
+        armies = Array.isArray(data?.armies) ? data.armies : [];
+      } catch (error) {
+        if (token !== armyRequest || !panel.isConnected) return;
+        armies = [];
+        message.textContent = error.message;
+      } finally {
+        if (token === armyRequest) {
+          armiesLoading = false;
+          rebuildArmies();
+        }
+      }
+    };
+    select.addEventListener('change', () => {
+      message.textContent = '';
+      void loadArmies();
+    });
+    armySelect.addEventListener('change', updateCurrent);
+    void loadArmies();
     form.addEventListener('submit', async event => {
       event.preventDefault();
       submit.disabled = true;
       message.textContent = '';
-      const loss = Number(amount.value);
+      const stateId = Number(select.value),
+        formationId = Number(armySelect.value) || null,
+        loss = Number(amount.value);
       try {
-        const updated = await populationLossApi('loss', Number(select.value), loss);
-        states = states.map(state =>
-          Number(state.id) === Number(updated.id)
-            ? {...state, population: Number(updated.population_after)}
-            : state,
-        );
-        amount.value = '';
-        updateCurrent();
-        message.textContent =
-          `${updated.name}: потери ${Number(updated.loss).toLocaleString('ru-RU')} чел., население ` +
-          `${Number(updated.population_before).toLocaleString('ru-RU')} → ` +
-          `${Number(updated.population_after).toLocaleString('ru-RU')}. Затронуто провинций: ` +
-          `${Number(updated.provinces_affected).toLocaleString('ru-RU')}.`;
+        if (formationId) {
+          const updated = await armyLossApi('loss', stateId, formationId, loss);
+          states = states.map(state =>
+            Number(state.id) === Number(updated.state_id)
+              ? {...state, population: Number(updated.population_after)}
+              : state,
+          );
+          const armyIndex = armies.findIndex(army => Number(army.id) === Number(updated.formation_id));
+          if (armyIndex >= 0) {
+            if (updated.army_active)
+              armies[armyIndex] = {
+                ...armies[armyIndex],
+                eligible_count: Number(updated.eligible_after),
+                total_units: Math.max(0, Number(armies[armyIndex].total_units || 0) - loss),
+              };
+            else armies.splice(armyIndex, 1);
+          }
+          amount.value = '';
+          rebuildArmies();
+          message.textContent =
+            `${updated.formation_name}: потери ${Number(updated.loss).toLocaleString('ru-RU')} чел. ` +
+            `${updated.state_name}: население ` +
+            `${Number(updated.population_before).toLocaleString('ru-RU')} → ` +
+            `${Number(updated.population_after).toLocaleString('ru-RU')}. Затронуто провинций: ` +
+            `${Number(updated.provinces_affected).toLocaleString('ru-RU')}.`;
+        } else {
+          const updated = await populationLossApi('loss', stateId, loss);
+          states = states.map(state =>
+            Number(state.id) === Number(updated.id)
+              ? {...state, population: Number(updated.population_after)}
+              : state,
+          );
+          amount.value = '';
+          updateCurrent();
+          message.textContent =
+            `${updated.name}: потери ${Number(updated.loss).toLocaleString('ru-RU')} чел., население ` +
+            `${Number(updated.population_before).toLocaleString('ru-RU')} → ` +
+            `${Number(updated.population_after).toLocaleString('ru-RU')}. Затронуто провинций: ` +
+            `${Number(updated.provinces_affected).toLocaleString('ru-RU')}.`;
+        }
         window.dispatchEvent(new Event('state:resources-changed'));
         window.dispatchEvent(new Event('map:refresh'));
       } catch (error) {
@@ -881,7 +980,7 @@ export {
   renderAdminColonizationModifiers,
   renderAdminGlobalModifiers,
   renderAdminModifierEditor,
-} from './admin-modifiers-ui.js?v=neutral-battles-20261221b';
+} from './admin-modifiers-ui.js?v=army-losses-20261221';
 
 export {
   deleteStateFromMaster,
@@ -892,4 +991,4 @@ export {
   renderJudgeStatistics,
   renderRegistrationSettings,
   renderUnownedStates,
-} from './admin-users-ui.js?v=neutral-battles-20261221b';
+} from './admin-users-ui.js?v=army-losses-20261221';

@@ -1,7 +1,7 @@
 // Список государств и оболочка страниц государства; открывает renderStateDetails.
-import {renderStateDetails} from './state-ui.js?v=neutral-battles-20261221b';
+import {renderStateDetails} from './state-ui.js?v=army-losses-20261221';
 import {PRINCIPLES} from './state-principles.js';
-import {governmentFormPreviewApi} from './supabase-api.js?v=neutral-battles-20261221b';
+import {governmentFormPreviewApi} from './supabase-api.js?v=army-losses-20261221';
 import {
   $,
   STATE_SECTIONS,
@@ -11,7 +11,7 @@ import {
   showStatus,
   ui,
   uiActions,
-} from './ui-core.js?v=neutral-battles-20261221b';
+} from './ui-core.js?v=army-losses-20261221';
 
 export function renderPlayerStateSection(host, tab, quiet = false) {
   if (!ui.user) {

@@ -8,7 +8,7 @@ import {
   showStatus,
   stateProvinceProjectionApi,
   ui,
-} from './ui-core.js?v=neutral-battles-20261221b';
+} from './ui-core.js?v=army-losses-20261221';
 
 window.addEventListener('state:resources-changed', () => {
   ui.economyFinanceCache.clear();
@@ -761,4 +761,4 @@ export {
   economyConfigMarkup,
   loadTaxEditor,
   renderEconomyConstants,
-} from './economy-config-ui.js?v=neutral-battles-20261221b';
+} from './economy-config-ui.js?v=army-losses-20261221';

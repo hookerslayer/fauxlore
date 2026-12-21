@@ -66,6 +66,12 @@ must(core, 'pendingBattleId: null', 'нет состояния глубокой 
 const ui = read('ui.js');
 must(ui, "import './army-battles-ui.js?v=", 'модуль сражений не подключён к интерфейсу');
 must(ui, "params.get('battle')", 'адрес не сохраняет выбранный бой');
+const advanceStart = ui.indexOf("$('advance-turn').onclick");
+const advanceEnd = ui.indexOf("$('close-drawer').onclick", advanceStart);
+const advance = ui.slice(advanceStart, advanceEnd);
+assert.ok(advanceStart > 0 && advanceEnd > advanceStart, 'Не найден обработчик смены хода');
+must(advance, "emit('map:refresh')",
+  'После расчёта хода карта не перезапрашивает значки, поэтому завершённый бой мог остаться на экране');
 const account = read('account-ui.js');
 must(account, "item?.target_battle_id", 'уведомление не ведёт в сражение');
 must(account, "'ui:open-battle'", 'нет моста перехода из уведомления');

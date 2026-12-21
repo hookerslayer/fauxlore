@@ -6,16 +6,16 @@ import {
   thematicComponents,
   view,
   viewerState,
-} from './viewer-core.js?v=prestige-limit-20261221';
+} from './viewer-core.js?v=battle-icon-expiry-20261221';
 import {
   resetTileCache,
   updateFogVisibility,
   updateLayerColors,
   updateTerrainTypes,
-} from './viewer-gl-ui.js?v=prestige-limit-20261221';
-import {select} from './viewer-input-ui.js?v=prestige-limit-20261221';
+} from './viewer-gl-ui.js?v=battle-icon-expiry-20261221';
+import {select} from './viewer-input-ui.js?v=battle-icon-expiry-20261221';
 import {isOlderMapRevision} from './projection-sync.js?v=auto-recovery-20261031';
-import {api} from './ui.js?v=prestige-limit-20261221';
+import {api} from './ui.js?v=battle-icon-expiry-20261221';
 
 export function buildProvinceMap(data) {
   const slotMap = data.resource_slots || {};

@@ -6,10 +6,10 @@ import {
   clearSelectionInlines,
   emit,
   ui,
-} from './ui-core.js?v=prestige-limit-20261221';
-import {loadColonizationMilitary, addFortBuildButton} from './army-ui.js?v=prestige-limit-20261221';
-import {syncLegendWithSelection} from './map-ui.js?v=prestige-limit-20261221';
-import {colonizationApi, conquestApi, militaryApi} from './supabase-api.js?v=prestige-limit-20261221';
+} from './ui-core.js?v=battle-icon-expiry-20261221';
+import {loadColonizationMilitary, addFortBuildButton} from './army-ui.js?v=battle-icon-expiry-20261221';
+import {syncLegendWithSelection} from './map-ui.js?v=battle-icon-expiry-20261221';
+import {colonizationApi, conquestApi, militaryApi} from './supabase-api.js?v=battle-icon-expiry-20261221';
 
 window.addEventListener('map:selection-changed', e => {
   ui.selectedProvince = e.detail || null;

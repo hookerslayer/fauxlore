@@ -6,14 +6,14 @@ import {
   modifierTypes,
   resourceModifierPayload,
   resourceModifiers,
-} from './modifier-catalog.js?v=prestige-limit-20261221';
+} from './modifier-catalog.js?v=battle-icon-expiry-20261221';
 import {
   adminColonizationModifiersApi,
   adminGlobalModifiersApi,
   adminModifiersApi,
   instantModifierApi,
-} from './supabase-api.js?v=prestige-limit-20261221';
-import {emit, escape, showStatus, ui} from './ui-core.js?v=prestige-limit-20261221';
+} from './supabase-api.js?v=battle-icon-expiry-20261221';
+import {emit, escape, showStatus, ui} from './ui-core.js?v=battle-icon-expiry-20261221';
 
 export async function renderAdminGlobalModifiers(panel) {
   if (!panel) return;

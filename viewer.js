@@ -11,19 +11,19 @@ import {
   view,
   viewerActions,
   viewerState,
-} from './viewer-core.js?v=prestige-limit-20261221';
+} from './viewer-core.js?v=battle-icon-expiry-20261221';
 import {
   buildProvinceMap,
   installMapData,
   syncMapInBackground,
-} from './viewer-data-ui.js?v=prestige-limit-20261221';
-import {draw} from './viewer-draw-ui.js?v=prestige-limit-20261221';
+} from './viewer-data-ui.js?v=battle-icon-expiry-20261221';
+import {draw} from './viewer-draw-ui.js?v=battle-icon-expiry-20261221';
 import {
   setupGL,
   updateLayerColors,
   updateNeutralFlags,
   updateTerrainTypes,
-} from './viewer-gl-ui.js?v=prestige-limit-20261221';
+} from './viewer-gl-ui.js?v=battle-icon-expiry-20261221';
 import {
   clampView,
   clearSelection,
@@ -38,15 +38,15 @@ import {
   snapshotGesture,
   toolResult,
   zoom,
-} from './viewer-input-ui.js?v=prestige-limit-20261221';
+} from './viewer-input-ui.js?v=battle-icon-expiry-20261221';
 import {
   refreshMapMilitary,
   requestMovementPreview,
   scheduleMilitaryRefresh,
-} from './viewer-military-ui.js?v=prestige-limit-20261221';
-import {refreshLocalEvents} from './viewer-overlays-ui.js?v=prestige-limit-20261221';
-import {closeLocalEvent} from './local-events.js?v=prestige-limit-20261221';
-import {api, hydrateUI, initUI, isAdmin, loadInitialMap} from './ui.js?v=prestige-limit-20261221';
+} from './viewer-military-ui.js?v=battle-icon-expiry-20261221';
+import {refreshLocalEvents} from './viewer-overlays-ui.js?v=battle-icon-expiry-20261221';
+import {closeLocalEvent} from './local-events.js?v=battle-icon-expiry-20261221';
+import {api, hydrateUI, initUI, isAdmin, loadInitialMap} from './ui.js?v=battle-icon-expiry-20261221';
 
 Object.assign(viewerActions, {draw});
 

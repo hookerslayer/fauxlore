@@ -29,6 +29,8 @@ declare
   v_prev text;
   v_roll1 smallint;
   v_roll2 smallint;
+  v_cal_year integer;
+  v_cal_turn integer;
 begin
   -- 1. Профили, взаимодействия, артиллерия и территория.
   select count(*) into v_int1
@@ -253,6 +255,26 @@ begin
                   and x->>'outcome'='defeat') then
       raise exception 'API списка не содержит бой государства: %',j;
     end if;
+    -- Завершённый значок остаётся на один ход после расчёта, а запись в
+    -- списке сражений не зависит от срока показа значка.
+    select year,turn into v_cal_year,v_cal_turn from fauxlore.game_calendar where singleton;
+    perform set_config('session_replication_role','replica',true);
+    update fauxlore.game_calendar set year=v_cal_year+1,turn=v_cal_turn+1 where singleton;
+    j:=public.military_battle_map_api();
+    if not exists(select 1 from jsonb_array_elements(j->'battles') x where (x->>'id')::bigint=v_battle) then
+      raise exception 'Значок завершённого боя исчез раньше следующей смены хода: %',j;
+    end if;
+    update fauxlore.game_calendar set year=v_cal_year+2,turn=v_cal_turn+2 where singleton;
+    j:=public.military_battle_map_api();
+    if exists(select 1 from jsonb_array_elements(j->'battles') x where (x->>'id')::bigint=v_battle) then
+      raise exception 'Завершённый значок остался на карте после следующей смены хода: %',j;
+    end if;
+    j:=public.military_battle_report_api('list',null,jsonb_build_object('state_id',f2.state_id));
+    if not exists(select 1 from jsonb_array_elements(j->'battles') x where (x->>'id')::bigint=v_battle) then
+      raise exception 'Запись сражения исчезла из списка вместе со значком: %',j;
+    end if;
+    update fauxlore.game_calendar set year=v_cal_year,turn=v_cal_turn where singleton;
+    perform set_config('session_replication_role','origin',true);
     j:=public.military_loss_history_api('history',f2.id,'{}'::jsonb);
     if not exists(select 1 from jsonb_array_elements(j->'rows') x
                   where x->>'source'='battle' and (x->>'battle_id')::bigint=v_battle

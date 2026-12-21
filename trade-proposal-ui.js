@@ -1,6 +1,6 @@
 // Форма торгового предложения, выбор товаров и выбор маршрута на карте.
-import {hasAuthenticatedSession} from './supabase-api.js?v=prestige-limit-20261221';
-import {api, escape, showStatus, ui, uiActions} from './ui-core.js?v=prestige-limit-20261221';
+import {hasAuthenticatedSession} from './supabase-api.js?v=battle-icon-expiry-20261221';
+import {api, escape, showStatus, ui, uiActions} from './ui-core.js?v=battle-icon-expiry-20261221';
 
 export function tradeTermsText(goods, gold) {
   const parts = (goods || []).map(item => `${escape(item.name)} — ${Number(item.quantity).toLocaleString('ru-RU')}`);

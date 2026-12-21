@@ -1,7 +1,7 @@
 // Список государств и оболочка страниц государства; открывает renderStateDetails.
-import {renderStateDetails} from './state-ui.js?v=prestige-limit-20261221';
+import {renderStateDetails} from './state-ui.js?v=battle-icon-expiry-20261221';
 import {PRINCIPLES} from './state-principles.js';
-import {governmentFormPreviewApi} from './supabase-api.js?v=prestige-limit-20261221';
+import {governmentFormPreviewApi} from './supabase-api.js?v=battle-icon-expiry-20261221';
 import {
   $,
   STATE_SECTIONS,
@@ -11,7 +11,7 @@ import {
   showStatus,
   ui,
   uiActions,
-} from './ui-core.js?v=prestige-limit-20261221';
+} from './ui-core.js?v=battle-icon-expiry-20261221';
 
 export function renderPlayerStateSection(host, tab, quiet = false) {
   if (!ui.user) {

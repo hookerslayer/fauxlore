@@ -1,9 +1,9 @@
 // Оркестратор кадра: один requestAnimationFrame-проход.
-import {canvas, gl, view, viewerState} from './viewer-core.js?v=prestige-limit-20261221';
-import {ensureVisibleTiles, uniforms, updateTileCapacity} from './viewer-gl-ui.js?v=prestige-limit-20261221';
-import {updateScale} from './viewer-input-ui.js?v=prestige-limit-20261221';
-import {drawLabels} from './viewer-labels-ui.js?v=prestige-limit-20261221';
-import {drawMeasurements} from './viewer-overlays-ui.js?v=prestige-limit-20261221';
+import {canvas, gl, view, viewerState} from './viewer-core.js?v=battle-icon-expiry-20261221';
+import {ensureVisibleTiles, uniforms, updateTileCapacity} from './viewer-gl-ui.js?v=battle-icon-expiry-20261221';
+import {updateScale} from './viewer-input-ui.js?v=battle-icon-expiry-20261221';
+import {drawLabels} from './viewer-labels-ui.js?v=battle-icon-expiry-20261221';
+import {drawMeasurements} from './viewer-overlays-ui.js?v=battle-icon-expiry-20261221';
 
 export function draw() {
   viewerState.frame = 0;

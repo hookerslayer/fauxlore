@@ -1,14 +1,14 @@
 // Учётная запись: вход, профиль, анкета государства и уведомления.
-import {ensureJudgeAccess, updateMasterEntry} from './admin-ui.js?v=prestige-limit-20261221';
-import {loadColonizationMilitary} from './army-ui.js?v=prestige-limit-20261221';
-import {closeDrawer} from './map-ui.js?v=prestige-limit-20261221';
+import {ensureJudgeAccess, updateMasterEntry} from './admin-ui.js?v=battle-icon-expiry-20261221';
+import {loadColonizationMilitary} from './army-ui.js?v=battle-icon-expiry-20261221';
+import {closeDrawer} from './map-ui.js?v=battle-icon-expiry-20261221';
 import {PRINCIPLES} from './state-principles.js';
 import {
   governmentFormPreviewApi,
   militaryApi,
   playerContactsApi,
   supabaseLogin,
-} from './supabase-api.js?v=prestige-limit-20261221';
+} from './supabase-api.js?v=battle-icon-expiry-20261221';
 import {
   $,
   LAYERS,
@@ -21,8 +21,8 @@ import {
   settings,
   showStatus,
   ui,
-} from './ui-core.js?v=prestige-limit-20261221';
-import {uiActions} from './ui-core.js?v=prestige-limit-20261221';
+} from './ui-core.js?v=battle-icon-expiry-20261221';
+import {uiActions} from './ui-core.js?v=battle-icon-expiry-20261221';
 
 export async function refreshHeaderResources() {
   const token = ++ui.headerResourceToken,

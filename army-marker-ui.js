@@ -3,10 +3,10 @@ import {
   closeMarkerPopover,
   openFortDialog,
   positionMarkerPopover,
-} from './army-ui.js?v=raid-button-20261222';
-import {mountSiegePanel} from './army-siege-ui.js?v=raid-button-20261222';
-import {updateMarkerAdminList} from './admin-map-ui.js?v=raid-button-20261222';
-import {garrisonApi} from './supabase-api.js?v=raid-button-20261222';
+} from './army-ui.js?v=battle-admin-20261222';
+import {mountSiegePanel} from './army-siege-ui.js?v=battle-admin-20261222';
+import {updateMarkerAdminList} from './admin-map-ui.js?v=battle-admin-20261222';
+import {garrisonApi} from './supabase-api.js?v=battle-admin-20261222';
 import {
   $,
   MARKERS,
@@ -16,7 +16,7 @@ import {
   isAdmin,
   showStatus,
   ui,
-} from './ui-core.js?v=raid-button-20261222';
+} from './ui-core.js?v=battle-admin-20261222';
 
 window.addEventListener('map:marker-selected', event => {
   closeMarkerPopover();

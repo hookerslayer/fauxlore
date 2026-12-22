@@ -1,7 +1,7 @@
 // Сражения: карточка боя на карте, список «Сражения» и полный отчёт.
 // Все игровые значения приходят готовыми с сервера; модуль только показывает их.
-import {militaryBattleReportApi} from './supabase-api.js?v=raid-button-20261222';
-import {escape, pluralRu, showStatus, ui, uiActions} from './ui-core.js?v=raid-button-20261222';
+import {militaryBattleAdminApi, militaryBattleReportApi} from './supabase-api.js?v=battle-admin-20261222';
+import {emit, escape, pluralRu, showStatus, ui, uiActions} from './ui-core.js?v=battle-admin-20261222';
 
 const fmt = (value, digits = 0) =>
   Number(value || 0).toLocaleString('ru-RU', {maximumFractionDigits: digits});
@@ -218,6 +218,89 @@ function lossesMarkup(report) {
   );
 }
 
+function coefficientInputValue(value) {
+  const number = Number(value);
+  return Number.isFinite(number) ? String(number) : '1';
+}
+
+export function battleAdminMarkup(report) {
+  if (!isAdminView()) return '';
+  if (report.status !== 'pending' && report.status !== 'needs_admin') return '';
+  const id = Number(report.id);
+  const attacker = escape(coefficientInputValue(report.attacker_power_coefficient));
+  const defender = escape(coefficientInputValue(report.defender_power_coefficient));
+  const attackerLabel = escape(report.attacker_state_name || '—');
+  const defenderLabel = escape(report.defender_state_name || '—');
+  const resolveBlock =
+    report.status === 'pending'
+      ? `<div class="battle-admin-resolve"><button type="button" class="danger-button" data-battle-resolve>` +
+        `Завершить расчёт сейчас</button><p class="hint">Штатный расчёт выполнится сразу, до конца хода: ` +
+        `раунды, потери, отступление, судьба командиров и списание людей в население.</p></div>`
+      : `<p class="hint">Сражение ожидает определения сторон и в авторасчёт не входит. ` +
+        `Коэффициенты сохранятся до решения конфликта.</p>`;
+  return (
+    `<section class="battle-admin-panel" data-battle-admin><h4>Управление расчётом</h4>` +
+    `<p class="hint">Доп. коэффициент перевеса — от 0,1 до 2. Он умножает боевой вклад стороны ` +
+    `в каждом раунде; 1 или пустое поле — без изменений.</p>` +
+    `<form class="battle-admin-coefficients" data-battle-coefficients>` +
+    `<label for="battle-coeff-attacker-${id}">Атакующий · ${attackerLabel}</label>` +
+    `<input id="battle-coeff-attacker-${id}" name="attacker_power_coefficient" type="number" ` +
+    `min="0.1" max="2" step="0.01" inputmode="decimal" value="${attacker}">` +
+    `<label for="battle-coeff-defender-${id}">Защитник · ${defenderLabel}</label>` +
+    `<input id="battle-coeff-defender-${id}" name="defender_power_coefficient" type="number" ` +
+    `min="0.1" max="2" step="0.01" inputmode="decimal" value="${defender}">` +
+    `<button type="submit">Сохранить коэффициенты</button></form>${resolveBlock}</section>`
+  );
+}
+
+function bindBattleAdminActions(scope, report, onChange) {
+  const form = scope.querySelector('[data-battle-coefficients]');
+  if (form) {
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      const submit = form.querySelector('button[type="submit"]');
+      const payload = {
+        attacker_power_coefficient:
+          form.querySelector('[name="attacker_power_coefficient"]')?.value ?? '',
+        defender_power_coefficient:
+          form.querySelector('[name="defender_power_coefficient"]')?.value ?? '',
+      };
+      if (submit) submit.disabled = true;
+      try {
+        await militaryBattleAdminApi('set_coefficients', Number(report.id), payload);
+        showStatus('Доп. коэффициенты перевеса сохранены', 4000);
+        await onChange?.();
+      } catch (error) {
+        if (submit) submit.disabled = false;
+        showStatus(error.message, 5000);
+      }
+    });
+  }
+  const resolveButton = scope.querySelector('[data-battle-resolve]');
+  if (resolveButton) {
+    resolveButton.addEventListener('click', async () => {
+      if (
+        !confirm(
+          `Завершить расчёт боя за «${report.province_name || '—'}» сейчас, до конца хода? ` +
+            'Будут применены раунды, потери, отступление и судьба командиров. Отменить нельзя.',
+        )
+      )
+        return;
+      resolveButton.disabled = true;
+      try {
+        await militaryBattleAdminApi('resolve', Number(report.id));
+        showStatus('Сражение рассчитано досрочно', 4000);
+        emit('map:refresh');
+        emit('state:resources-changed');
+        await onChange?.();
+      } catch (error) {
+        resolveButton.disabled = false;
+        showStatus(error.message, 5000);
+      }
+    });
+  }
+}
+
 export function mapPopoverMarkup(report, stateId) {
   const participants = report.participants || [];
   const resolved = report.status === 'resolved';
@@ -245,6 +328,7 @@ export function mapPopoverMarkup(report, stateId) {
     `<div class="battle-map-sides">${sideMarkup(report, 'attacker', {compact: true})}` +
     `${sideMarkup(report, 'defender', {compact: true})}</div>` +
     `${result}${notice ? `<p class="battle-map-notice">${escape(notice)}</p>` : ''}` +
+    `${battleAdminMarkup(report)}` +
     `<div class="military-map-actions"><button type="button" data-battle-open class="primary">` +
     `${resolved ? 'Открыть отчёт' : 'Открыть бой'}</button></div></div>`
   );
@@ -262,6 +346,26 @@ function closeBattlePopover() {
   }
 }
 
+function paintBattleMapCard(box, report, screenX, screenY) {
+  box.innerHTML = mapPopoverMarkup(report, battleStateForUser(report));
+  box.querySelector('[data-battle-close]').onclick = closeBattlePopover;
+  box.querySelector('[data-battle-open]').onclick = () => {
+    const stateId = battleStateForUser(report);
+    closeBattlePopover();
+    void openBattleReport(report.id, {stateId});
+  };
+  bindBattleAdminActions(box, report, async () => {
+    let fresh;
+    try {
+      fresh = await militaryBattleReportApi('report', Number(report.id));
+    } catch (error) {
+      showStatus(error.message, 5000);
+      return;
+    }
+    if (fresh && box.isConnected) paintBattleMapCard(box, fresh, screenX, screenY);
+  });
+}
+
 async function openBattleMapCard(battle, screenX, screenY) {
   let report;
   try {
@@ -274,18 +378,12 @@ async function openBattleMapCard(battle, screenX, screenY) {
   const opener = document.activeElement?.isConnected ? document.activeElement : null;
   window.dispatchEvent(new Event('map:close-military-popup'));
   battlePopoverReturnFocus = opener;
-  const stateId = battleStateForUser(report);
   const box = document.createElement('section');
   box.className = 'surface military-map-popover battle-map-popover';
   box.setAttribute('role', 'dialog');
   box.setAttribute('aria-label', 'Сражение');
-  box.innerHTML = mapPopoverMarkup(report, stateId);
   document.body.append(box);
-  box.querySelector('[data-battle-close]').onclick = closeBattlePopover;
-  box.querySelector('[data-battle-open]').onclick = () => {
-    closeBattlePopover();
-    void openBattleReport(report.id, {stateId});
-  };
+  paintBattleMapCard(box, report, screenX, screenY);
   if (matchMedia('(max-width:767px)').matches) {
     box.style.left = '8px';
     box.style.right = '8px';
@@ -425,6 +523,7 @@ export function renderBattleReportMarkup(report, stateId) {
     `${escape(terrainText(report))}</p><h4>${escape(title)} · ${escape(period(report))}</h4>` +
     `<p>${statusBadge(report.status)}${winner}</p>` +
     `${resolved ? `<p class="hint">${retreatText(report)}</p>` : ''}</div></header>` +
+    `${battleAdminMarkup(report)}` +
     `<div class="battle-report-sides">${sideMarkup(report, 'attacker')}${sideMarkup(report, 'defender')}</div>` +
     `<p class="battle-report-note">В отчёте — только прямые боевые потери. ` +
     `В «Истории потерь» бой и истощение показаны вместе.</p>` +
@@ -496,6 +595,21 @@ export async function renderBattlesPanel(host, {stateId, notify, initialBattleId
     });
   };
 
+  const paintDetail = report => {
+    if (!host.isConnected) return;
+    host.innerHTML = renderBattleReportMarkup(report, sid);
+    host.querySelector('[data-battles-back]')?.addEventListener('click', () => backToList());
+    host.querySelector('[data-battle-show-map]')?.addEventListener('click', () => {
+      uiActions.showMap();
+      const focus = () => window.dispatchEvent(new CustomEvent('map:focus', {
+        detail: {provinces: [Number(report.province_id)], layer: 'military'},
+      }));
+      focus();
+      setTimeout(focus, 400);
+    });
+    bindBattleAdminActions(host, report, () => renderDetailView(Number(report.id)));
+  };
+
   const renderDetailView = async id => {
     host.innerHTML = '<p class="hint" role="status">Загружаю отчёт…</p>';
     let report;
@@ -511,16 +625,7 @@ export async function renderBattlesPanel(host, {stateId, notify, initialBattleId
       return;
     }
     if (!host.isConnected) return;
-    host.innerHTML = renderBattleReportMarkup(report, sid);
-    host.querySelector('[data-battles-back]')?.addEventListener('click', () => backToList());
-    host.querySelector('[data-battle-show-map]')?.addEventListener('click', () => {
-      uiActions.showMap();
-      const focus = () => window.dispatchEvent(new CustomEvent('map:focus', {
-        detail: {provinces: [Number(report.province_id)], layer: 'military'},
-      }));
-      focus();
-      setTimeout(focus, 400);
-    });
+    paintDetail(report);
   };
 
   const backToList = async () => {

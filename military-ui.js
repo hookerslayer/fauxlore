@@ -1,9 +1,9 @@
-import {militaryApi,militaryOrderApi,militarySplitApi,militaryTransportApi,militiaApi,garrisonApi,cityMercenariesApi,militaryBattleStateApi} from './supabase-api.js?v=raid-button-20261222';
+import {militaryApi,militaryOrderApi,militarySplitApi,militaryTransportApi,militiaApi,garrisonApi,cityMercenariesApi,militaryBattleStateApi} from './supabase-api.js?v=battle-admin-20261222';
 import {makeSortable,filterRows} from './table-tools.js?v=conquest-20261110f';
-import {renderGarrisonPanel} from './garrison-ui.js?v=raid-button-20261222';
-import {openExhaustionHistory} from './army-exhaustion-ui.js?v=raid-button-20261222';
-import {renderBattlesPanel} from './army-battles-ui.js?v=raid-button-20261222';
-import {ui} from './ui-core.js?v=raid-button-20261222';
+import {renderGarrisonPanel} from './garrison-ui.js?v=battle-admin-20261222';
+import {openExhaustionHistory} from './army-exhaustion-ui.js?v=battle-admin-20261222';
+import {renderBattlesPanel} from './army-battles-ui.js?v=battle-admin-20261222';
+import {ui} from './ui-core.js?v=battle-admin-20261222';
 
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=value=>Math.floor(Number(value)||0).toLocaleString('ru-RU');

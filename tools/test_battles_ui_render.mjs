@@ -113,6 +113,38 @@ assert.ok(!pendingHtml.includes('не было боеспособных част
 const neutralReport = {...report, attacker_state_id: null, defender_state_id: 2, attacker_state_name: 'Нейтральные силы'};
 ui.user = {role: 'admin', state_ids: []};
 assert.equal(m.battleStateForUser(neutralReport), 2, 'администратор должен открыть бой через государство-защитника');
+const adminPending = {
+  ...report,
+  status: 'pending',
+  rounds: [],
+  attacker_power_coefficient: 1.25,
+  defender_power_coefficient: 0.8,
+};
+const adminPendingHtml = m.renderBattleReportMarkup(adminPending, 1);
+for (const needle of ['data-battle-admin', 'data-battle-coefficients', 'data-battle-resolve',
+  'Доп. коэффициент перевеса', 'Завершить расчёт сейчас', 'Сохранить коэффициенты',
+  'name="attacker_power_coefficient"', 'name="defender_power_coefficient"',
+  'min="0.1"', 'max="2"', 'value="1.25"', 'value="0.8"'])
+  assert.ok(adminPendingHtml.includes(needle), `в административной карточке нет ${needle}`);
+assert.ok(adminPendingHtml.indexOf('data-battle-admin') < adminPendingHtml.indexOf('battle-report-sides'),
+  'блок управления расчётом должен быть в карточке до сторон');
+const adminDefaultsHtml = m.renderBattleReportMarkup(
+  {...adminPending, attacker_power_coefficient: undefined, defender_power_coefficient: undefined},
+  1,
+);
+assert.equal((adminDefaultsHtml.match(/value="1"/g) || []).length, 2,
+  'коэффициент по умолчанию в полях должен быть равен 1');
+const adminResolvedHtml = m.renderBattleReportMarkup(report, 1);
+assert.ok(!adminResolvedHtml.includes('data-battle-admin'), 'завершённый бой не должен показывать управление расчётом');
+const adminNeedsHtml = m.renderBattleReportMarkup({...adminPending, status: 'needs_admin'}, 1);
+assert.ok(adminNeedsHtml.includes('data-battle-coefficients'), 'коэффициенты доступны до определения сторон');
+assert.ok(!adminNeedsHtml.includes('data-battle-resolve'), 'бой needs_admin нельзя завершить автоматическим расчётом');
+const adminMapHtml = m.mapPopoverMarkup(adminPending, 1);
+for (const needle of ['data-battle-admin', 'data-battle-coefficients', 'data-battle-resolve'])
+  assert.ok(adminMapHtml.includes(needle), `в короткой карточке администратора нет ${needle}`);
 ui.user = {role: 'player', state_ids: [2]};
 assert.equal(m.battleStateForUser(neutralReport), 2, 'игрок-защитник должен открыть бой с нейтралами');
+const playerHtml = m.renderBattleReportMarkup(adminPending, 2);
+assert.ok(!playerHtml.includes('data-battle-admin'), 'игрок не должен видеть административное управление');
+assert.ok(!playerHtml.includes('data-battle-resolve'), 'игрок не должен видеть кнопку досрочного расчёта');
 console.log('PASS: server-shaped report renders escaped HTML, rounds, dice and actions');

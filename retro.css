@@ -388,6 +388,16 @@ body.retro-ui .battle-report h4{margin:10px 0 4px;color:#fabd2f}
 .battle-explainer{padding:8px 10px;border:1px solid var(--ui-border);background:#2c2a29}
 .battle-explainer summary{cursor:pointer;color:#fabd2f;font-weight:700}
 body.retro-ui .battle-explainer p{margin:6px 0 0}
+.battle-admin-panel{display:grid;gap:8px;padding:10px 12px;border:1px solid #fabd2f66;background:#fabd2f10}
+.battle-admin-panel h4{margin:0;color:#fabd2f;font-size:15px}
+.battle-admin-panel p{margin:0}
+.battle-admin-coefficients{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 10px;align-items:center}
+.battle-admin-coefficients label{font-size:12px;color:var(--ui-muted)}
+.battle-admin-coefficients input{width:100%}
+.battle-admin-coefficients button{grid-column:1/-1;justify-self:start}
+.battle-admin-resolve{display:grid;gap:5px}
+.battle-admin-resolve button{justify-self:start}
+.battle-admin-panel .hint{margin:0!important}
 .battle-list-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:10px}
 .battle-list-head h4{margin:0}
 .battle-filters{display:flex;gap:4px;flex-wrap:wrap}
@@ -404,6 +414,7 @@ body.retro-ui .battle-list-table th,body.retro-ui .battle-losses-table th{font-s
 }
 @media(max-width:760px){
   .battle-report-sides,.battle-round-sides{grid-template-columns:1fr}
+  .battle-admin-coefficients{grid-template-columns:1fr}
   .battle-report-head h4{font-size:16px}
   .battle-list-table thead,.battle-losses-table thead{display:none}
   .battle-list-table,.battle-list-table tbody,.battle-list-table tr,.battle-list-table td,

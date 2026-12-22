@@ -6,14 +6,14 @@ import {
   modifierTypes,
   resourceModifierPayload,
   resourceModifiers,
-} from './modifier-catalog.js?v=raid-button-20261222';
+} from './modifier-catalog.js?v=battle-admin-20261222';
 import {
   adminColonizationModifiersApi,
   adminGlobalModifiersApi,
   adminModifiersApi,
   instantModifierApi,
-} from './supabase-api.js?v=raid-button-20261222';
-import {emit, escape, showStatus, ui} from './ui-core.js?v=raid-button-20261222';
+} from './supabase-api.js?v=battle-admin-20261222';
+import {emit, escape, showStatus, ui} from './ui-core.js?v=battle-admin-20261222';
 
 export async function renderAdminGlobalModifiers(panel) {
   if (!panel) return;

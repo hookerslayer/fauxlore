@@ -1,4 +1,4 @@
-const RULES_URL = new URL('./docs/fauxlore.md?v=raid-button-20261222', import.meta.url);
+const RULES_URL = new URL('./docs/fauxlore.md?v=battle-admin-20261222', import.meta.url);
 const LIBRARIES = [
   ['marked', 'assets/vendor/marked.umd.js'],
   ['DOMPurify', 'assets/vendor/purify.min.js']

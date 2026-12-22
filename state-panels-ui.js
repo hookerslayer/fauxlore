@@ -5,8 +5,8 @@ import {
   stateRankingsApi,
   turnLimitsApi,
   turnReportApi,
-} from './supabase-api.js?v=raid-button-20261222';
-import {api, escape, readImageData, showStatus, ui} from './ui-core.js?v=raid-button-20261222';
+} from './supabase-api.js?v=battle-admin-20261222';
+import {api, escape, readImageData, showStatus, ui} from './ui-core.js?v=battle-admin-20261222';
 
 export async function renderTurnLimits(host, stateId) {
   if (!host) return;

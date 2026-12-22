@@ -1,5 +1,5 @@
 // Раздел «Торговля»: торговый обзор, предложения, договоры и выбор маршрута.
-import {tradeRouteNames, tradeTermsText} from './trade-proposal-ui.js?v=raid-button-20261222';
+import {tradeRouteNames, tradeTermsText} from './trade-proposal-ui.js?v=battle-admin-20261222';
 import {filterRows, makeSortable} from './table-tools.js?v=conquest-20261110f';
 import {
   api,
@@ -8,7 +8,7 @@ import {
   showStatus,
   stateProvinceProjectionApi,
   ui,
-} from './ui-core.js?v=raid-button-20261222';
+} from './ui-core.js?v=battle-admin-20261222';
 
 export async function renderTradeDashboard(host, stateId, productionRows = [], stateName = '') {
   host.innerHTML = '<p class="hint">Загружаю торговлю…</p>';
@@ -617,4 +617,4 @@ export {
   tradeGoodRows,
   tradeRouteNames,
   tradeTermsText,
-} from './trade-proposal-ui.js?v=raid-button-20261222';
+} from './trade-proposal-ui.js?v=battle-admin-20261222';

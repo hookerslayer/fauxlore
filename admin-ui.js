@@ -4,7 +4,7 @@ import {
   renderAdminColonizationModifiers,
   renderAdminGlobalModifiers,
   renderAdminModifierEditor,
-} from './admin-modifiers-ui.js?v=raid-button-20261222';
+} from './admin-modifiers-ui.js?v=battle-admin-20261222';
 import {
   renderAdminApplications,
   renderAdminUsers,
@@ -12,12 +12,12 @@ import {
   renderJudgeStatistics,
   renderRegistrationSettings,
   renderUnownedStates,
-} from './admin-users-ui.js?v=raid-button-20261222';
-import {renderAdminRollback} from './admin-rollback-ui.js?v=raid-button-20261222';
-import {renderLocalEventAdmin} from './local-events.js?v=raid-button-20261222';
-import {togglePanel} from './map-ui.js?v=raid-button-20261222';
-import {renderMilitaryAdminQueue} from './military-ui.js?v=raid-button-20261222';
-import {renderNeutralForces} from './neutral-forces-ui.js?v=raid-button-20261222';
+} from './admin-users-ui.js?v=battle-admin-20261222';
+import {renderAdminRollback} from './admin-rollback-ui.js?v=battle-admin-20261222';
+import {renderLocalEventAdmin} from './local-events.js?v=battle-admin-20261222';
+import {togglePanel} from './map-ui.js?v=battle-admin-20261222';
+import {renderMilitaryAdminQueue} from './military-ui.js?v=battle-admin-20261222';
+import {renderNeutralForces} from './neutral-forces-ui.js?v=battle-admin-20261222';
 import {
   adminMercenariesApi,
   adminModifiersApi,
@@ -26,8 +26,8 @@ import {
   militaryOrderApi,
   populationLossApi,
   armyLossApi,
-} from './supabase-api.js?v=raid-button-20261222';
-import {$, api, emit, escape, showStatus, ui, uiActions} from './ui-core.js?v=raid-button-20261222';
+} from './supabase-api.js?v=battle-admin-20261222';
+import {$, api, emit, escape, showStatus, ui, uiActions} from './ui-core.js?v=battle-admin-20261222';
 
 export const MASTER_TABS_ADMIN = [
   ['applications', 'Анкеты'],
@@ -980,7 +980,7 @@ export {
   renderAdminColonizationModifiers,
   renderAdminGlobalModifiers,
   renderAdminModifierEditor,
-} from './admin-modifiers-ui.js?v=raid-button-20261222';
+} from './admin-modifiers-ui.js?v=battle-admin-20261222';
 
 export {
   deleteStateFromMaster,
@@ -991,4 +991,4 @@ export {
   renderJudgeStatistics,
   renderRegistrationSettings,
   renderUnownedStates,
-} from './admin-users-ui.js?v=raid-button-20261222';
+} from './admin-users-ui.js?v=battle-admin-20261222';

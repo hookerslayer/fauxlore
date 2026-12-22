@@ -12,15 +12,24 @@ for (const rpc of [
   'military_battle_map_api',
   'military_battle_state_api',
   'military_battle_report_api',
+  'military_battle_admin_api',
   'military_loss_history_api',
 ]) {
   must(client, `'${rpc}'`, `RPC ${rpc} не разрешён в vps-postgrest-client.js`);
   must(bridge, `'${rpc}'`, `RPC ${rpc} не разрешён в серверном мосте`);
 }
-for (const fn of ['militaryBattleMapApi', 'militaryBattleStateApi', 'militaryBattleReportApi', 'militaryLossHistoryApi']) {
+for (const fn of [
+  'militaryBattleMapApi',
+  'militaryBattleStateApi',
+  'militaryBattleReportApi',
+  'militaryBattleAdminApi',
+  'militaryLossHistoryApi',
+]) {
   must(api, `export async function ${fn}`, `нет клиентской обёртки ${fn}`);
 }
 must(api, 'db.rpc(\'military_battle_report_api\',{action,battle_key:battleId,payload})', 'неверные аргументы отчёта');
+must(api, 'db.rpc(\'military_battle_admin_api\',{action,battle_key:battleId,payload})',
+  'неверные аргументы административного действия сражения');
 must(api, 'db.rpc(\'military_loss_history_api\',{action:\'history\',formation_key:formationId,payload})',
   'неверные аргументы истории потерь');
 must(api, 'db.rpc(\'military_battle_map_api\')', 'карта не вызывает компактный RPC сражений');
@@ -35,6 +44,11 @@ must(battle, 'retreat_province_name', 'отчёт не показывает на
 must(battle, 'battle-die', 'нет кубиков раундов');
 must(battle, 'aria-label=', 'нет доступных подписей у визуальных данных');
 must(battle, 'map:battle-selected', 'карта не передаёт выбор боя');
+for (const needle of ['battleAdminMarkup', 'data-battle-admin', 'data-battle-coefficients',
+  'data-battle-resolve', "militaryBattleAdminApi('set_coefficients'", "militaryBattleAdminApi('resolve'"])
+  must(battle, needle, `нет административного управления сражением: ${needle}`);
+for (const phrase of ['Доп. коэффициент перевеса', 'Завершить расчёт сейчас', 'Сохранить коэффициенты'])
+  must(battle, phrase, `в административной карточке боя нет подписи: ${phrase}`);
 for (const phrase of ['Победа', 'Поражение', 'Ожидает расчёта', 'Нужно определить стороны', 'Прямые людские потери'])
   must(battle, phrase, `в отчёте нет обязательной подписи: ${phrase}`);
 
@@ -80,7 +94,8 @@ must(history, 'militaryLossHistoryApi(', 'история не читает бо�
 must(history, 'data-loss-battle', 'нет перехода из истории потерь в отчёт');
 
 const css = read('retro.css');
-for (const cls of ['.battle-status', '.battle-die', '.battle-report-sides', '.battle-list-table', '.battle-round-sides'])
+for (const cls of ['.battle-status', '.battle-die', '.battle-report-sides', '.battle-list-table', '.battle-round-sides',
+  '.battle-admin-panel', '.battle-admin-coefficients'])
   must(css, cls, `нет стиля ${cls}`);
 must(css, '@media(max-width:760px)', 'нет мобильной раскладки сражений');
 console.log('PASS: UI сражений подключён: карта, список, отчёт, кубики, история и уведомления');

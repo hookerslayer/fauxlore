@@ -27,7 +27,7 @@ async function client() {
   if (!clientPromise) clientPromise = (async () => {
     const config = window.FAUXLORE_CONFIG;
     if (config?.backend === 'vps-postgrest') {
-      const {createPostgrestClient} = await import('./vps-postgrest-client.js?v=raid-button-20261222');
+      const {createPostgrestClient} = await import('./vps-postgrest-client.js?v=battle-admin-20261222');
       return createPostgrestClient();
     }
     if (config?.backend === 'vps-preview') {
@@ -226,6 +226,13 @@ export async function militaryBattleReportApi(action, battleId = null, payload =
   const db = await client();
   const {data,error} = await db.rpc('military_battle_report_api',{action,battle_key:battleId,payload});
   if(error) throw new Error(error.message || 'Не удалось загрузить отчёт о сражении');
+  return data;
+}
+
+export async function militaryBattleAdminApi(action, battleId = null, payload = {}) {
+  const db = await client();
+  const {data,error} = await db.rpc('military_battle_admin_api',{action,battle_key:battleId,payload});
+  if(error) throw new Error(error.message || 'Не удалось выполнить действие администратора сражений');
   return data;
 }
 

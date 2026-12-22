@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict IHyIbyflF1z86UNWKujn9doVoGAGgV9EnxiqZIwnEylNZPcrxWdqronh7KFe6ba
+\restrict uuejuHtG4frsqaiZRMxHfupUJVCoXcSc8xggG1uBa4HyTn9HnOUU1SsBNkLzfWl
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -7846,6 +7846,33 @@ end $$;
 
 
 --
+-- Name: military_battle_parse_coefficient(jsonb); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.military_battle_parse_coefficient(p_value jsonb) RETURNS numeric
+    LANGUAGE plpgsql IMMUTABLE
+    SET search_path TO ''
+    AS $$
+declare v numeric;
+begin
+  if p_value is null or jsonb_typeof(p_value)='null' then return 1; end if;
+  if jsonb_typeof(p_value) not in ('string','number') then
+    raise sqlstate '22023' using message='Коэффициент перевеса должен быть числом от 0,1 до 2';
+  end if;
+  if btrim(p_value #>> '{}')='' then return 1; end if;
+  begin
+    v:=btrim(p_value #>> '{}')::numeric;
+  exception when others then
+    raise sqlstate '22023' using message='Коэффициент перевеса должен быть числом от 0,1 до 2';
+  end;
+  if v is null or v<0.1 or v>2 then
+    raise sqlstate '22023' using message='Коэффициент перевеса должен быть от 0,1 до 2';
+  end if;
+  return round(v,3);
+end $$;
+
+
+--
 -- Name: military_battle_resolve_one(bigint); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
@@ -7857,6 +7884,7 @@ declare
   b fauxlore.military_battles; prm fauxlore.military_battle_parameters;
   v_prev text; v_round integer; v_max integer; v_rounds_done integer:=0;
   v_landform text; v_relief text; v_weather_mult numeric; v_open_sea boolean; v_assault numeric;
+  v_coeff_a numeric:=1; v_coeff_b numeric:=1;
   v_morale_a numeric:=100; v_morale_b numeric:=100;
   v_eff_a numeric; v_eff_b numeric; v_die_a smallint; v_die_b smallint;
   v_luck_a numeric; v_luck_b numeric; v_share_a numeric; v_share_b numeric;
@@ -7873,6 +7901,9 @@ begin
   select * into b from fauxlore.military_battles where id=p_battle_id for update;
   if not found or b.status<>'pending' then return 0; end if;
   if b.attacker_state_id is null and b.defender_state_id is null then return 0; end if;
+  -- Доп. коэффициент перевеса стороны (0,1..2); не задан — 1, без влияния.
+  v_coeff_a:=coalesce(b.attacker_power_coefficient,1);
+  v_coeff_b:=coalesce(b.defender_power_coefficient,1);
   v_prev:=coalesce(current_setting('fauxlore.battle_internal',true),'');
   perform set_config('fauxlore.battle_internal','1',true);
   perform pg_advisory_xact_lock(hashtextextended('fauxlore:military_battle',0));
@@ -7982,6 +8013,7 @@ begin
     (formation_id,unit_id,side,unit_name,archetype,qty,power,loss_weight,anti_cavalry_bonus,round_power)
   select mf.formation_id,fu.unit_id,mf.side,u.name,cp.archetype,fu.quantity,
     cp.power*mf.readiness*mf.commander_bonus*
+      (case when mf.side='attacker' then v_coeff_a else v_coeff_b end)*
       (case when mf.side='attacker' and mf.domain='land' then 1-v_assault else 1 end)*
       (case when mf.domain='land'
         then fauxlore.military_battle_local_terrain_multiplier(v_landform,v_relief,cp.archetype)
@@ -19230,6 +19262,93 @@ end $$;
 
 
 --
+-- Name: military_battle_admin_api(text, bigint, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.military_battle_admin_api(action text, battle_key bigint DEFAULT NULL::bigint, payload jsonb DEFAULT '{}'::jsonb) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  actor fauxlore.accounts;
+  b fauxlore.military_battles;
+  v_payload jsonb:=coalesce(payload,'{}'::jsonb);
+  v_att numeric; v_def numeric;
+  v_prev text; v_count integer;
+  rec record;
+begin
+  actor:=fauxlore.current_account();
+  if actor.id is null or actor.role is distinct from 'admin' then
+    raise sqlstate '42501' using message='Нужна роль администратора';
+  end if;
+  if action is null or action not in ('set_coefficients','resolve') then
+    raise sqlstate '22023' using message='Неизвестное действие администратора сражений';
+  end if;
+  if jsonb_typeof(v_payload)<>'object' then
+    raise sqlstate '22023' using message='Некорректные параметры действия';
+  end if;
+  if battle_key is null then raise sqlstate '22023' using message='Не указан бой'; end if;
+  -- Тот же порядок блокировок, что у закрытия хода: календарь, затем военный advisory-lock.
+  perform 1 from fauxlore.game_calendar where singleton for update;
+  perform pg_advisory_xact_lock(hashtextextended('fauxlore:military_battle',0));
+  select * into b from fauxlore.military_battles where id=battle_key for update;
+  if not found then raise sqlstate 'P0002' using message='Сражение не найдено'; end if;
+
+  if action='set_coefficients' then
+    if b.status not in ('pending','needs_admin') then
+      raise sqlstate '55000' using message='Коэффициенты можно менять только до расчёта сражения';
+    end if;
+    v_att:=b.attacker_power_coefficient;
+    v_def:=b.defender_power_coefficient;
+    if v_payload ? 'attacker_power_coefficient' then
+      v_att:=fauxlore.military_battle_parse_coefficient(v_payload->'attacker_power_coefficient');
+    end if;
+    if v_payload ? 'defender_power_coefficient' then
+      v_def:=fauxlore.military_battle_parse_coefficient(v_payload->'defender_power_coefficient');
+    end if;
+    update fauxlore.military_battles
+      set attacker_power_coefficient=v_att,defender_power_coefficient=v_def
+      where id=b.id;
+    return jsonb_build_object('ok',true,'id',b.id,'status',b.status,
+      'attacker_power_coefficient',v_att,'defender_power_coefficient',v_def);
+  end if;
+
+  if b.status='needs_admin' then
+    raise sqlstate '55000' using message='Сражение ожидает определения сторон и не рассчитывается автоматически';
+  end if;
+  if b.status<>'pending' then
+    raise sqlstate '55000' using message='Сражение уже завершено или отменено';
+  end if;
+  v_prev:=coalesce(current_setting('fauxlore.battle_internal',true),'');
+  perform set_config('fauxlore.battle_internal','1',true);
+  v_count:=fauxlore.military_battle_resolve_one(b.id);
+  if v_count<>1 then
+    perform set_config('fauxlore.battle_internal',v_prev,true);
+    raise sqlstate '55000' using message='Сражение не удалось рассчитать';
+  end if;
+  -- Людские потери списываются тем же механизмом, что и в конце хода.
+  for rec in
+    select p.state_id,coalesce(sum((p.losses->>'people_lost')::bigint),0)::bigint total
+    from fauxlore.military_battle_participants p
+    where p.battle_id=b.id
+    group by p.state_id
+  loop
+    if rec.total>0 and exists(
+      select 1 from fauxlore.state_profiles sp where sp.state_id=rec.state_id
+    ) then
+      perform fauxlore.apply_state_population_loss(rec.state_id,rec.total,'Сражение',null);
+    end if;
+  end loop;
+  update fauxlore.military_battles set population_loss_applied=true where id=b.id;
+  perform set_config('fauxlore.battle_internal',v_prev,true);
+  select * into b from fauxlore.military_battles where id=battle_key;
+  return jsonb_build_object('ok',true,'id',b.id,'status',b.status,
+    'winner_state_id',b.winner_state_id,
+    'rounds',(select count(*) from fauxlore.military_battle_rounds r where r.battle_id=b.id));
+end $$;
+
+
+--
 -- Name: military_battle_api(bigint, jsonb); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -19496,6 +19615,8 @@ begin
       'id',b.id,'province_id',b.province_id,
       'province_name',(select p.name from fauxlore.provinces p where p.id=b.province_id),
       'domain',b.domain,'status',b.status,'year',b.year,'turn',b.turn,
+      'attacker_power_coefficient',b.attacker_power_coefficient,
+      'defender_power_coefficient',b.defender_power_coefficient,
       'resolved_year',b.resolved_year,'resolved_turn',b.resolved_turn,
       'retreat_province_id',b.retreat_province_id,
       'retreat_province_name',(select rp.name from fauxlore.provinces rp where rp.id=b.retreat_province_id),
@@ -22498,6 +22619,10 @@ CREATE TABLE fauxlore.military_battles (
     resolved_turn integer,
     population_loss_applied boolean DEFAULT false NOT NULL,
     retreat_province_id integer,
+    attacker_power_coefficient numeric(6,3) DEFAULT 1 NOT NULL,
+    defender_power_coefficient numeric(6,3) DEFAULT 1 NOT NULL,
+    CONSTRAINT military_battles_attacker_power_coefficient_check CHECK (((attacker_power_coefficient >= 0.1) AND (attacker_power_coefficient <= (2)::numeric))),
+    CONSTRAINT military_battles_defender_power_coefficient_check CHECK (((defender_power_coefficient >= 0.1) AND (defender_power_coefficient <= (2)::numeric))),
     CONSTRAINT military_battles_domain_check CHECK ((domain = ANY (ARRAY['land'::text, 'naval'::text]))),
     CONSTRAINT military_battles_participants_check CHECK ((jsonb_typeof(participants) = 'array'::text)),
     CONSTRAINT military_battles_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'needs_admin'::text, 'resolved'::text, 'cancelled'::text])))
@@ -31666,6 +31791,13 @@ REVOKE ALL ON FUNCTION fauxlore.military_battle_naval_retreat(p_battle_id bigint
 
 
 --
+-- Name: FUNCTION military_battle_parse_coefficient(p_value jsonb); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.military_battle_parse_coefficient(p_value jsonb) FROM PUBLIC;
+
+
+--
 -- Name: FUNCTION military_battle_resolve_one(p_battle_id bigint); Type: ACL; Schema: fauxlore; Owner: -
 --
 
@@ -33197,6 +33329,14 @@ GRANT ALL ON FUNCTION public.military_api(action text, target_state integer, pay
 
 
 --
+-- Name: FUNCTION military_battle_admin_api(action text, battle_key bigint, payload jsonb); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.military_battle_admin_api(action text, battle_key bigint, payload jsonb) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.military_battle_admin_api(action text, battle_key bigint, payload jsonb) TO authenticated;
+
+
+--
 -- Name: FUNCTION military_battle_api(battle_key bigint, payload jsonb); Type: ACL; Schema: public; Owner: -
 --
 
@@ -33535,5 +33675,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict IHyIbyflF1z86UNWKujn9doVoGAGgV9EnxiqZIwnEylNZPcrxWdqronh7KFe6ba
+\unrestrict uuejuHtG4frsqaiZRMxHfupUJVCoXcSc8xggG1uBa4HyTn9HnOUU1SsBNkLzfWl
 

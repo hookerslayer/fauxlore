@@ -23,7 +23,7 @@
 - Проверки: `node tools/test_yandex_metrika.mjs` — PASS; полный JS-прогон — **36/36**; `python -m unittest tools.test_site_build` — OK (1 тест); `tools/validate_release.mjs` — OK (141 файл, 58 JS, 92 модификатора). В headless Edge production-страница открылась с заголовком «Sixième Terre», `typeof window.ym === 'function'`; `GET https://mc.yandex.ru/metrika/tag.js?id=115267559` и `GET https://mc.yandex.ru/watch/115267559/1?...` вернули HTTP 200, исключений и сетевых ошибок Метрики нет.
 - Миграций БД нет. Публичная запись changelog не добавлялась: игровые правила, механики и баланс не менялись. SQL-тесты не запускались, поскольку серверный код и схема не менялись.
 - Релиз: `yandex-metrika-20261222` (141 файл, 58 JS, 92 модификатора), `validate_release.mjs` — OK; выложен в `/opt/fauxlore/releases/yandex-metrika-20261222`, права 755/644, nginx переключён после `nginx -t`. Бэкап конфига nginx: `/opt/fauxlore/nginx-configs/fauxlore-20261222T070425Z-pre-yandex-metrika.conf`. Production отдаёт `index.html`, побайтно совпадающий со сборкой (10 483 байта), теги `viewer.js`, `ui.js`, `viewer.css` и `/api/health` отвечают HTTP 200.
-- Коммит: будет указан в отдельной записи после фиксации.
+- Коммит: `3fb3833` (`feat: add Yandex Metrika to production entry`).
 
 ## 2026.12.21.10 — 2026-12-21
 

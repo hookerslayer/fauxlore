@@ -1,4 +1,4 @@
-const RULES_URL = new URL('./docs/fauxlore.md?v=battle-icon-expiry-20261221', import.meta.url);
+const RULES_URL = new URL('./docs/fauxlore.md?v=yandex-metrika-20261222', import.meta.url);
 const LIBRARIES = [
   ['marked', 'assets/vendor/marked.umd.js'],
   ['DOMPurify', 'assets/vendor/purify.min.js']

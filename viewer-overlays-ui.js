@@ -1,7 +1,7 @@
 // Отрисовка локальных событий, торговых путей, маршрута армии и измерений.
-import {ctx, schedule, view, viewerState} from './viewer-core.js?v=battle-icon-expiry-20261221';
-import {closeLocalEvent, positionLocalEvent} from './local-events.js?v=battle-icon-expiry-20261221';
-import {localEventsApi} from './supabase-api.js?v=battle-icon-expiry-20261221';
+import {ctx, schedule, view, viewerState} from './viewer-core.js?v=yandex-metrika-20261222';
+import {closeLocalEvent, positionLocalEvent} from './local-events.js?v=yandex-metrika-20261222';
+import {localEventsApi} from './supabase-api.js?v=yandex-metrika-20261222';
 
 export async function refreshLocalEvents() {
   const request = ++viewerState.localEventRequest;

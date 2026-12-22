@@ -11,6 +11,20 @@
 - Запись добавляется до коммита; изменение без записи не считается завершённым.
 - История до создания журнала остаётся в Git; журнал ведётся начиная с версии `2026.11.29.1`.
 
+## 2026.12.22.1 — 2026-12-22
+
+### Счётчик Яндекс Метрики № 115267559 на входе приложения
+
+- Тип: клиентская аналитика, статическая разметка релиза. Игровые механики, расчёты, API и БД не менялись.
+- В `vps/production-index.html` сразу после открывающего тега `<body>` добавлен выданный код счётчика: асинхронная загрузка `https://mc.yandex.ru/metrika/tag.js?id=115267559`, инициализация `ym(115267559, 'init', {ssr:true, webvisor:true, clickmap:true, ecommerce:"dataLayer", referrer: document.referrer, url: location.href, accurateTrackBounce:true, trackLinks:true})` и резервный пиксель `https://mc.yandex.ru/watch/115267559` в `noscript`. Код расположен до разметки приложения и его скриптов, поэтому подключается на входной странице SPA.
+- `vps/production-index.html` — исходник, который сборка копирует в `index.html` релиза. Корневой `index.html` остаётся редиректом GitHub Pages и счётчик не получает. Серверная логика и игровые данные не затронуты: это браузерная аналитика.
+- Версии `?v=` в 43 клиентских JS-модулях и входной странице подняты с `battle-icon-expiry-20261221` до тега релиза `yandex-metrika-20261222`, чтобы браузер запросил актуальные ресурсы.
+- Документация: `PROJECT_MAP.md`, `ARCHITECTURE.md`. Новый guard `tools/test_yandex_metrika.mjs` проверяет место подключения, номер счётчика, параметры инициализации и резервный пиксель.
+- Проверки: `node tools/test_yandex_metrika.mjs` — PASS; полный JS-прогон — **36/36**; `python -m unittest tools.test_site_build` — OK (1 тест); `tools/validate_release.mjs` — OK (141 файл, 58 JS, 92 модификатора). В headless Edge production-страница открылась с заголовком «Sixième Terre», `typeof window.ym === 'function'`; `GET https://mc.yandex.ru/metrika/tag.js?id=115267559` и `GET https://mc.yandex.ru/watch/115267559/1?...` вернули HTTP 200, исключений и сетевых ошибок Метрики нет.
+- Миграций БД нет. Публичная запись changelog не добавлялась: игровые правила, механики и баланс не менялись. SQL-тесты не запускались, поскольку серверный код и схема не менялись.
+- Релиз: `yandex-metrika-20261222` (141 файл, 58 JS, 92 модификатора), `validate_release.mjs` — OK; выложен в `/opt/fauxlore/releases/yandex-metrika-20261222`, права 755/644, nginx переключён после `nginx -t`. Бэкап конфига nginx: `/opt/fauxlore/nginx-configs/fauxlore-20261222T070425Z-pre-yandex-metrika.conf`. Production отдаёт `index.html`, побайтно совпадающий со сборкой (10 483 байта), теги `viewer.js`, `ui.js`, `viewer.css` и `/api/health` отвечают HTTP 200.
+- Коммит: будет указан в отдельной записи после фиксации.
+
 ## 2026.12.21.10 — 2026-12-21
 
 ### Значок завершённого боя исчезает после следующей смены хода

@@ -6,7 +6,7 @@ import {
   provinceProjectionApi as requestProvinceProjection,
   stateProvinceProjectionApi as requestStateProjection,
   supabaseApi,
-} from './supabase-api.js?v=battle-icon-expiry-20261221';
+} from './supabase-api.js?v=yandex-metrika-20261222';
 
 export const uiActions = Object.create(null);
 

@@ -11,7 +11,7 @@ import {
   TERRAIN_FIELD_CONFIG,
   $,
   ui,
-} from './ui-core.js?v=battle-icon-expiry-20261221';
+} from './ui-core.js?v=yandex-metrika-20261222';
 
 export const TRADE_STATUS_VALUES = [
   'Отсутствует',

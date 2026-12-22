@@ -42,6 +42,11 @@ nginx (443/80). DNS-зону обслуживает Cloudflare, но A-запи�
 
 - `vps/production-index.html` подключает `viewer.js`, который создаёт карту и вызывает
   `initUI`/`hydrateUI` из `ui.js`.
+- В начале `body` `vps/production-index.html` размещён счётчик Яндекс Метрики № `115267559`:
+  основной асинхронный скрипт `mc.yandex.ru/metrika/tag.js` с инициализацией
+  (`ssr`, `webvisor`, `clickmap`, `ecommerce: "dataLayer"`, `accurateTrackBounce`, `trackLinks`)
+  и резервный пиксель `mc.yandex.ru/watch/115267559` внутри `noscript`. Это клиентская
+  аналитика браузера; серверный код и игровые данные она не изменяет.
 - `viewer.js` — точка входа карты: подписки на события и запуск `init()`. Состояние карты
   лежит в `viewer-core.js` (`viewerState`), а отрисовка, подписи, оверлеи, ввод, военные данные
   и загрузка снимка разнесены по `viewer-*-ui.js`; мост `viewerActions.draw` регистрирует

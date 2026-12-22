@@ -4,14 +4,14 @@ import {
   schedule,
   tintedMilitaryIconCache,
   viewerState,
-} from './viewer-core.js?v=battle-icon-expiry-20261221';
-import {updateFogVisibility} from './viewer-gl-ui.js?v=battle-icon-expiry-20261221';
+} from './viewer-core.js?v=yandex-metrika-20261222';
+import {updateFogVisibility} from './viewer-gl-ui.js?v=yandex-metrika-20261222';
 import {
   militaryBattleMapApi,
   militaryExhaustionApi,
   militaryMapApi,
   militaryOrderApi,
-} from './supabase-api.js?v=battle-icon-expiry-20261221';
+} from './supabase-api.js?v=yandex-metrika-20261222';
 
 export function tintedMilitaryIcon(type, color) {
   const source = militaryTokenIcons[type];

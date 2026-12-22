@@ -1,7 +1,7 @@
 // Армия на карте: выбор формирования, сведения о нём и построение маршрута движения.
-import {militaryApi, militaryOrderApi, militarySplitApi} from './supabase-api.js?v=battle-icon-expiry-20261221';
-import {emit, escape, showStatus, ui} from './ui-core.js?v=battle-icon-expiry-20261221';
-import {openExhaustionHistory} from './army-exhaustion-ui.js?v=battle-icon-expiry-20261221';
+import {militaryApi, militaryOrderApi, militarySplitApi} from './supabase-api.js?v=yandex-metrika-20261222';
+import {emit, escape, showStatus, ui} from './ui-core.js?v=yandex-metrika-20261222';
+import {openExhaustionHistory} from './army-exhaustion-ui.js?v=yandex-metrika-20261222';
 
 export function closeMilitaryMapPopover() {
   ui.militaryMapPopover?.remove();

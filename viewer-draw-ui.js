@@ -1,9 +1,9 @@
 // Оркестратор кадра: один requestAnimationFrame-проход.
-import {canvas, gl, view, viewerState} from './viewer-core.js?v=battle-icon-expiry-20261221';
-import {ensureVisibleTiles, uniforms, updateTileCapacity} from './viewer-gl-ui.js?v=battle-icon-expiry-20261221';
-import {updateScale} from './viewer-input-ui.js?v=battle-icon-expiry-20261221';
-import {drawLabels} from './viewer-labels-ui.js?v=battle-icon-expiry-20261221';
-import {drawMeasurements} from './viewer-overlays-ui.js?v=battle-icon-expiry-20261221';
+import {canvas, gl, view, viewerState} from './viewer-core.js?v=yandex-metrika-20261222';
+import {ensureVisibleTiles, uniforms, updateTileCapacity} from './viewer-gl-ui.js?v=yandex-metrika-20261222';
+import {updateScale} from './viewer-input-ui.js?v=yandex-metrika-20261222';
+import {drawLabels} from './viewer-labels-ui.js?v=yandex-metrika-20261222';
+import {drawMeasurements} from './viewer-overlays-ui.js?v=yandex-metrika-20261222';
 
 export function draw() {
   viewerState.frame = 0;

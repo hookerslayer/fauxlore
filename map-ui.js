@@ -16,8 +16,8 @@ import {
   group,
   PANELS,
   ui,
-} from './ui-core.js?v=battle-icon-expiry-20261221';
-import {armyBudgetMarkup} from './army-ui.js?v=battle-icon-expiry-20261221';
+} from './ui-core.js?v=yandex-metrika-20261222';
+import {armyBudgetMarkup} from './army-ui.js?v=yandex-metrika-20261222';
 import {
   TRADE_STATUS_VALUES,
   ADMIN_TOOLS,
@@ -25,7 +25,7 @@ import {
   markerCreateMarkup,
   updateMarkerAdminList,
   bulkRulesMarkup,
-} from './admin-map-ui.js?v=battle-icon-expiry-20261221';
+} from './admin-map-ui.js?v=yandex-metrika-20261222';
 
 export function updateDockState() {
   document.querySelectorAll('.dock-button').forEach(b => {

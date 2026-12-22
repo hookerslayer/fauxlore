@@ -1,5 +1,5 @@
 // Общее состояние карты, DOM-хелперы, GL-объекты, константы и контекстные кэши.
-import {settings} from './ui.js?v=battle-icon-expiry-20261221';
+import {settings} from './ui.js?v=yandex-metrika-20261222';
 
 export const viewerActions = Object.create(null);
 

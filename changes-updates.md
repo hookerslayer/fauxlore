@@ -24,7 +24,7 @@
 - Документация: `PROJECT_MAP.md`, `ARCHITECTURE.md`, `docs/deployment_checklist.md`.
 - Миграций БД нет. Публичная запись changelog не добавлялась: правила, механики и баланс набегов не менялись, исправлено только отображение кнопки.
 - Релиз: `raid-button-20261222` (141 файл, 58 JS, 92 модификатора), `validate_release.mjs` — OK; выложен в `/opt/fauxlore/releases/raid-button-20261222`, права 755/644, nginx переключён после `nginx -t`. Бэкап конфига nginx: `/opt/fauxlore/nginx-configs/fauxlore-20261222T101944Z-pre-raid-button.conf`. Production отдаёт `index.html` с тегом `raid-button-20261222`; `ui-core.js` и `map-actions-ui.js` отвечают HTTP 200 и совпадают с локальной сборкой по MD5, в `ui-core.js` есть перенесённый обработчик, в `map-actions-ui.js` нет `selectionActionRevision++`.
-- Коммит: будет указан в отдельной записи после фиксации.
+- Коммит: `50bf9c4` (`fix: restore raid button after modular selection order`).
 
 ## 2026.12.22.1 — 2026-12-22
 

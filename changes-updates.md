@@ -27,7 +27,7 @@
 - Бэкап БД: `/var/backups/fauxlore/fauxlore_production_candidate-20261222T123217Z-pre-battle-multi-side.dump` (`pg_restore --list` — OK). Миграции применены к live `fauxlore_production_candidate` через `psql --single-transaction -v ON_ERROR_STOP=1`; живая схема проверена (`third_power_coefficient`, `winner_side`, side CHECK с `third`, `retreats`, `rounds.sides`).
 - Все клиентские `?v=`-теги и `vps/production-index.html` переведены с `battle-admin-20261222` на `battle-sides-20261222`.
 - Релиз: `battle-sides-20261222` (141 файл, 58 JS, 92 модификатора), `validate_release.mjs` — OK; выложен в `/opt/fauxlore/releases/battle-sides-20261222`, права 755/644; nginx переключён после `nginx -t`; бэкап конфига `/opt/fauxlore/nginx-configs/fauxlore-20261222T123307Z-pre-battle-sides.conf`. Production отдаёт `index.html` с тегом `battle-sides-20261222`, `army-battles-ui.js` с `data-battle-side-form`/`assign_sides`, `retro.css` с `battle-round-third` и `--battle-side-count`; обновлённые правила — `docs/fauxlore.md`; `military_battle_admin_api` без сессии — 401, `/api/health` — 200.
-- Коммит: будет указан в отдельной записи после фиксации.
+- Коммит: `c6b4371` (`feat: add multi-side battles and admin side assignment`).
 
 ## 2026.12.22.3 — 2026-12-22
 

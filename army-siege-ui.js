@@ -1,7 +1,7 @@
 // Осада: панель активной осады и запуск новой из карточки маркера.
-import {closeMarkerPopover} from './army-ui.js?v=yandex-metrika-20261222';
-import {militaryApi} from './supabase-api.js?v=yandex-metrika-20261222';
-import {api, escape, isAdmin, showStatus, ui} from './ui-core.js?v=yandex-metrika-20261222';
+import {closeMarkerPopover} from './army-ui.js?v=raid-button-20261222';
+import {militaryApi} from './supabase-api.js?v=raid-button-20261222';
+import {api, escape, isAdmin, showStatus, ui} from './ui-core.js?v=raid-button-20261222';
 
 export async function mountSiegePanel(content, marker) {
   if (!['fortress', 'capital', 'city'].includes(marker.type)) return;

@@ -1,4 +1,4 @@
-import {localEventsApi} from './supabase-api.js?v=yandex-metrika-20261222';
+import {localEventsApi} from './supabase-api.js?v=raid-button-20261222';
 
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const localKeys=new Set(['tax_efficiency','production','trade_influence','population_growth','recruit_growth','recruit_limit','development']);

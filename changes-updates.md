@@ -11,6 +11,21 @@
 - Запись добавляется до коммита; изменение без записи не считается завершённым.
 - История до создания журнала остаётся в Git; журнал ведётся начиная с версии `2026.11.29.1`.
 
+## 2026.12.22.2 — 2026-12-22
+
+### Возвращена кнопка «Разграбить» у армий в провинциях
+
+- Тип: исправление клиентского интерфейса. Серверные расчёты, правила набегов, схема БД и API не менялись.
+- Причина: после разбиения `ui.js` на модули состояние выбора (`ui.selectedProvince`, `ui.selectionActionRevision`) обновлялось в обработчике `map:selection-changed` из `map-actions-ui.js`, который регистрируется позже, чем `army-ui.js` (его раньше подключает цепочка `ui.js → army-marker-ui.js → army-siege-ui.js → army-ui.js`). `renderSelectedRaid` при событии получал ещё старую ревизию и после `await loadColonizationMilitary(...)` отбрасывал результат проверкой `revision !== ui.selectionActionRevision`.
+- На живой БД проверено: государство Ансиенте (`state_id=13`) — у «Первой армии Ансиенте» (`id=73`) `domain='land'`, `active=true`, `province_id=658`, `transported_by is null`; провинция 658 сухопутная и нейтральная (`province_values.category_id` не задан). Данные и серверный снимок были корректны, кнопку скрывала клиентская проверка ревизии.
+- Исправлено: обновление `ui.selectedProvince` и `ui.selectionActionRevision` перенесено в `ui-core.js` — ядро вычисляется раньше доменных модулей, поэтому все обработчики `map:selection-changed` видят актуальное состояние выбора. Дубль из `map-actions-ui.js` удалён; очистка встроенных форм осталась там же.
+- Тесты: новый `tools/test_raid_selection_order.mjs` воспроизводит порядок вычисления `ui-core → army-ui → map-actions-ui` и событие выбора: до исправления кнопка не появлялась, после — появляется для армии в нейтральной провинции 658, а при выборе провинции без армии исчезает. Точечно: `test_ui_modules.mjs`, `test_raid_selection_order.mjs`, `test_yandex_metrika.mjs`, `test_battles_ui_render.mjs` — PASS. Полный JS-прогон — **37/37**; `python -m unittest test_site_build` (из `tools`) — OK.
+- Версии `?v=` в 43 клиентских JS-модулях и `vps/production-index.html` подняты с `yandex-metrika-20261222` до тега релиза `raid-button-20261222`.
+- Документация: `PROJECT_MAP.md`, `ARCHITECTURE.md`, `docs/deployment_checklist.md`.
+- Миграций БД нет. Публичная запись changelog не добавлялась: правила, механики и баланс набегов не менялись, исправлено только отображение кнопки.
+- Релиз: `raid-button-20261222` (141 файл, 58 JS, 92 модификатора), `validate_release.mjs` — OK; выложен в `/opt/fauxlore/releases/raid-button-20261222`, права 755/644, nginx переключён после `nginx -t`. Бэкап конфига nginx: `/opt/fauxlore/nginx-configs/fauxlore-20261222T101944Z-pre-raid-button.conf`. Production отдаёт `index.html` с тегом `raid-button-20261222`; `ui-core.js` и `map-actions-ui.js` отвечают HTTP 200 и совпадают с локальной сборкой по MD5, в `ui-core.js` есть перенесённый обработчик, в `map-actions-ui.js` нет `selectionActionRevision++`.
+- Коммит: будет указан в отдельной записи после фиксации.
+
 ## 2026.12.22.1 — 2026-12-22
 
 ### Счётчик Яндекс Метрики № 115267559 на входе приложения

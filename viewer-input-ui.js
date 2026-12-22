@@ -15,8 +15,8 @@ import {
   status,
   view,
   viewerState,
-} from './viewer-core.js?v=yandex-metrika-20261222';
-import {neutralMarkersInProvince, uniforms} from './viewer-gl-ui.js?v=yandex-metrika-20261222';
+} from './viewer-core.js?v=raid-button-20261222';
+import {neutralMarkersInProvince, uniforms} from './viewer-gl-ui.js?v=raid-button-20261222';
 import {
   emitSelectedGarrisonInfo,
   pickBattle,
@@ -24,11 +24,11 @@ import {
   pickMilitary,
   refreshMapMilitary,
   requestMovementPreview,
-} from './viewer-military-ui.js?v=yandex-metrika-20261222';
-import {closeLocalEvent, showLocalEvent} from './local-events.js?v=yandex-metrika-20261222';
+} from './viewer-military-ui.js?v=raid-button-20261222';
+import {closeLocalEvent, showLocalEvent} from './local-events.js?v=raid-button-20261222';
 import {distance, niceLength, polygonArea, simplePolygon} from './map-tools.js';
 import {scheduleAutomaticRetry} from './projection-sync.js?v=auto-recovery-20261031';
-import {militaryOrderApi, upgradeProvinceCityApi} from './supabase-api.js?v=yandex-metrika-20261222';
+import {militaryOrderApi, upgradeProvinceCityApi} from './supabase-api.js?v=raid-button-20261222';
 import {
   TERRAIN_FIELD_CONFIG,
   api,
@@ -38,7 +38,7 @@ import {
   isAdmin,
   isAdminEditing,
   isAdminPainting,
-} from './ui.js?v=yandex-metrika-20261222';
+} from './ui.js?v=raid-button-20261222';
 
 export function updateScale() {
   const length = niceLength(140 / view.scale),

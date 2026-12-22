@@ -10,14 +10,14 @@ import {
   thematicComponents,
   view,
   viewerState,
-} from './viewer-core.js?v=yandex-metrika-20261222';
-import {pickProvinceId} from './viewer-input-ui.js?v=yandex-metrika-20261222';
-import {tintedMilitaryIcon} from './viewer-military-ui.js?v=yandex-metrika-20261222';
+} from './viewer-core.js?v=raid-button-20261222';
+import {pickProvinceId} from './viewer-input-ui.js?v=raid-button-20261222';
+import {tintedMilitaryIcon} from './viewer-military-ui.js?v=raid-button-20261222';
 import {
   drawLocalEvents,
   drawMilitaryRoute,
   drawTradeRoutes,
-} from './viewer-overlays-ui.js?v=yandex-metrika-20261222';
+} from './viewer-overlays-ui.js?v=raid-button-20261222';
 
 export function getThematicComponents(layer) {
   if (thematicComponents.has(layer)) return thematicComponents.get(layer);

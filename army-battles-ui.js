@@ -1,7 +1,7 @@
 // Сражения: карточка боя на карте, список «Сражения» и полный отчёт.
 // Все игровые значения приходят готовыми с сервера; модуль только показывает их.
-import {militaryBattleReportApi} from './supabase-api.js?v=yandex-metrika-20261222';
-import {escape, pluralRu, showStatus, ui, uiActions} from './ui-core.js?v=yandex-metrika-20261222';
+import {militaryBattleReportApi} from './supabase-api.js?v=raid-button-20261222';
+import {escape, pluralRu, showStatus, ui, uiActions} from './ui-core.js?v=raid-button-20261222';
 
 const fmt = (value, digits = 0) =>
   Number(value || 0).toLocaleString('ru-RU', {maximumFractionDigits: digits});

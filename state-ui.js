@@ -1,25 +1,25 @@
 // Страницы государства: обзор, провинции, династия, модификаторы, журнал,
 // рейтинг и производство. Вкладки экономики, торговли и дипломатии — в своих модулях.
-import {renderStateModifierTab} from './state-modifiers-ui.js?v=yandex-metrika-20261222';
+import {renderStateModifierTab} from './state-modifiers-ui.js?v=raid-button-20261222';
 import {
   bindStateEmblem,
   renderColonizationMissions,
   renderStateJournal,
   renderStateRatings,
   renderTurnLimits,
-} from './state-panels-ui.js?v=yandex-metrika-20261222';
-import {renderDynasticDiplomacy} from './diplomacy-ui.js?v=yandex-metrika-20261222';
+} from './state-panels-ui.js?v=raid-button-20261222';
+import {renderDynasticDiplomacy} from './diplomacy-ui.js?v=raid-button-20261222';
 import {
   loadStateFinances,
   loadTaxEditor,
   productionTableHtml,
   renderStateEconomy,
-} from './economy-ui.js?v=yandex-metrika-20261222';
-import {renderMilitaryPanel} from './military-ui.js?v=yandex-metrika-20261222';
-import {renderStateDynastyTab} from './state-dynasty-ui.js?v=yandex-metrika-20261222';
-import {bindProvinceNameEditor} from './state-province-names-ui.js?v=yandex-metrika-20261222';
-import {stateDevelopmentGrowthApi} from './supabase-api.js?v=yandex-metrika-20261222';
-import {renderTradeDashboard} from './trade-ui.js?v=yandex-metrika-20261222';
+} from './economy-ui.js?v=raid-button-20261222';
+import {renderMilitaryPanel} from './military-ui.js?v=raid-button-20261222';
+import {renderStateDynastyTab} from './state-dynasty-ui.js?v=raid-button-20261222';
+import {bindProvinceNameEditor} from './state-province-names-ui.js?v=raid-button-20261222';
+import {stateDevelopmentGrowthApi} from './supabase-api.js?v=raid-button-20261222';
+import {renderTradeDashboard} from './trade-ui.js?v=raid-button-20261222';
 import {
   $,
   STATE_SECTIONS,
@@ -32,7 +32,7 @@ import {
   stateProvinceProjectionApi,
   ui,
   uiActions,
-} from './ui-core.js?v=yandex-metrika-20261222';
+} from './ui-core.js?v=raid-button-20261222';
 import {refreshStateView} from './view-state.js?v=quiet-refresh-20261031';
 
 export function renderStateDetails(host, state, tab, provinces, isAdmin, cachedIndicators = null) {
@@ -963,7 +963,7 @@ export function renderStateDetails(host, state, tab, provinces, isAdmin, cachedI
   }
 }
 
-export {renderStateModifierTab} from './state-modifiers-ui.js?v=yandex-metrika-20261222';
+export {renderStateModifierTab} from './state-modifiers-ui.js?v=raid-button-20261222';
 
 export {
   bindStateEmblem,
@@ -971,4 +971,4 @@ export {
   renderStateJournal,
   renderStateRatings,
   renderTurnLimits,
-} from './state-panels-ui.js?v=yandex-metrika-20261222';
+} from './state-panels-ui.js?v=raid-button-20261222';

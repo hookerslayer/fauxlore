@@ -1,12 +1,12 @@
 // Раздел «Дипломатия»: династические предложения, договоры и эмблемы государств.
-import {api, escape, showStatus, ui, uiActions} from './ui-core.js?v=yandex-metrika-20261222';
-import {tradeTermsText, tradeRouteNames, renderTradeProposal} from './trade-ui.js?v=yandex-metrika-20261222';
+import {api, escape, showStatus, ui, uiActions} from './ui-core.js?v=raid-button-20261222';
+import {tradeTermsText, tradeRouteNames, renderTradeProposal} from './trade-ui.js?v=raid-button-20261222';
 import {
   hasAuthenticatedSession,
   militaryApi,
   playerContactsApi,
-} from './supabase-api.js?v=yandex-metrika-20261222';
-import {renderMilitaryContract, renderMilitaryDiplomacy} from './military-ui.js?v=yandex-metrika-20261222';
+} from './supabase-api.js?v=raid-button-20261222';
+import {renderMilitaryContract, renderMilitaryDiplomacy} from './military-ui.js?v=raid-button-20261222';
 
 export function hydrateDiplomacyFlags(root) {
   if (!root) return;

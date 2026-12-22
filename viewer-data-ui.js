@@ -6,16 +6,16 @@ import {
   thematicComponents,
   view,
   viewerState,
-} from './viewer-core.js?v=yandex-metrika-20261222';
+} from './viewer-core.js?v=raid-button-20261222';
 import {
   resetTileCache,
   updateFogVisibility,
   updateLayerColors,
   updateTerrainTypes,
-} from './viewer-gl-ui.js?v=yandex-metrika-20261222';
-import {select} from './viewer-input-ui.js?v=yandex-metrika-20261222';
+} from './viewer-gl-ui.js?v=raid-button-20261222';
+import {select} from './viewer-input-ui.js?v=raid-button-20261222';
 import {isOlderMapRevision} from './projection-sync.js?v=auto-recovery-20261031';
-import {api} from './ui.js?v=yandex-metrika-20261222';
+import {api} from './ui.js?v=raid-button-20261222';
 
 export function buildProvinceMap(data) {
   const slotMap = data.resource_slots || {};

@@ -6,14 +6,12 @@ import {
   clearSelectionInlines,
   emit,
   ui,
-} from './ui-core.js?v=yandex-metrika-20261222';
-import {loadColonizationMilitary, addFortBuildButton} from './army-ui.js?v=yandex-metrika-20261222';
-import {syncLegendWithSelection} from './map-ui.js?v=yandex-metrika-20261222';
-import {colonizationApi, conquestApi, militaryApi} from './supabase-api.js?v=yandex-metrika-20261222';
+} from './ui-core.js?v=raid-button-20261222';
+import {loadColonizationMilitary, addFortBuildButton} from './army-ui.js?v=raid-button-20261222';
+import {syncLegendWithSelection} from './map-ui.js?v=raid-button-20261222';
+import {colonizationApi, conquestApi, militaryApi} from './supabase-api.js?v=raid-button-20261222';
 
-window.addEventListener('map:selection-changed', e => {
-  ui.selectedProvince = e.detail || null;
-  ui.selectionActionRevision++;
+window.addEventListener('map:selection-changed', () => {
   $('raid-inline')?.remove();
   $('conquest-inline')?.remove();
   if (ui.colonizationDraft && Number(ui.colonizationDraft.provinceId) !== Number(ui.selectedProvince?.id)) {

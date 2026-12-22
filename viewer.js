@@ -11,19 +11,19 @@ import {
   view,
   viewerActions,
   viewerState,
-} from './viewer-core.js?v=yandex-metrika-20261222';
+} from './viewer-core.js?v=raid-button-20261222';
 import {
   buildProvinceMap,
   installMapData,
   syncMapInBackground,
-} from './viewer-data-ui.js?v=yandex-metrika-20261222';
-import {draw} from './viewer-draw-ui.js?v=yandex-metrika-20261222';
+} from './viewer-data-ui.js?v=raid-button-20261222';
+import {draw} from './viewer-draw-ui.js?v=raid-button-20261222';
 import {
   setupGL,
   updateLayerColors,
   updateNeutralFlags,
   updateTerrainTypes,
-} from './viewer-gl-ui.js?v=yandex-metrika-20261222';
+} from './viewer-gl-ui.js?v=raid-button-20261222';
 import {
   clampView,
   clearSelection,
@@ -38,15 +38,15 @@ import {
   snapshotGesture,
   toolResult,
   zoom,
-} from './viewer-input-ui.js?v=yandex-metrika-20261222';
+} from './viewer-input-ui.js?v=raid-button-20261222';
 import {
   refreshMapMilitary,
   requestMovementPreview,
   scheduleMilitaryRefresh,
-} from './viewer-military-ui.js?v=yandex-metrika-20261222';
-import {refreshLocalEvents} from './viewer-overlays-ui.js?v=yandex-metrika-20261222';
-import {closeLocalEvent} from './local-events.js?v=yandex-metrika-20261222';
-import {api, hydrateUI, initUI, isAdmin, loadInitialMap} from './ui.js?v=yandex-metrika-20261222';
+} from './viewer-military-ui.js?v=raid-button-20261222';
+import {refreshLocalEvents} from './viewer-overlays-ui.js?v=raid-button-20261222';
+import {closeLocalEvent} from './local-events.js?v=raid-button-20261222';
+import {api, hydrateUI, initUI, isAdmin, loadInitialMap} from './ui.js?v=raid-button-20261222';
 
 Object.assign(viewerActions, {draw});
 

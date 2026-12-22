@@ -1,14 +1,14 @@
 // Учётная запись: вход, профиль, анкета государства и уведомления.
-import {ensureJudgeAccess, updateMasterEntry} from './admin-ui.js?v=yandex-metrika-20261222';
-import {loadColonizationMilitary} from './army-ui.js?v=yandex-metrika-20261222';
-import {closeDrawer} from './map-ui.js?v=yandex-metrika-20261222';
+import {ensureJudgeAccess, updateMasterEntry} from './admin-ui.js?v=raid-button-20261222';
+import {loadColonizationMilitary} from './army-ui.js?v=raid-button-20261222';
+import {closeDrawer} from './map-ui.js?v=raid-button-20261222';
 import {PRINCIPLES} from './state-principles.js';
 import {
   governmentFormPreviewApi,
   militaryApi,
   playerContactsApi,
   supabaseLogin,
-} from './supabase-api.js?v=yandex-metrika-20261222';
+} from './supabase-api.js?v=raid-button-20261222';
 import {
   $,
   LAYERS,
@@ -21,8 +21,8 @@ import {
   settings,
   showStatus,
   ui,
-} from './ui-core.js?v=yandex-metrika-20261222';
-import {uiActions} from './ui-core.js?v=yandex-metrika-20261222';
+} from './ui-core.js?v=raid-button-20261222';
+import {uiActions} from './ui-core.js?v=raid-button-20261222';
 
 export async function refreshHeaderResources() {
   const token = ++ui.headerResourceToken,

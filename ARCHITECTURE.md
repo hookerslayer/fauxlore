@@ -54,7 +54,10 @@ nginx (443/80). DNS-зону обслуживает Cloudflare, но A-запи�
 - `ui.js` — точка входа интерфейса: оболочка, меню, маршрутизация, ретро-каркас, модальные
   окна и инициализация. Публичный API для `viewer.js` реэкспортируется из `ui-core.js`.
 - `ui-core.js` — общее состояние `ui`, DOM-хелперы, `showStatus`, `settings`, `api()` и
-  проекции карты; доменные модули его только импортируют.
+  проекции карты; доменные модули его только импортируют. Ядро само обновляет
+  `ui.selectedProvince` и `ui.selectionActionRevision` по `map:selection-changed`: оно
+  вычисляется раньше доменных модулей, поэтому их асинхронные обработчики (например,
+  `renderSelectedRaid`) видят актуальную ревизию выбора.
 - Учётная запись и уведомления вынесены в `account-ui.js`; разделы — в `economy-ui.js`,
   `economy-config-ui.js`, `trade-ui.js`, `trade-proposal-ui.js`, `diplomacy-ui.js`,
   `army-ui.js`, `army-formations-ui.js`, `army-exhaustion-ui.js`, `army-battles-ui.js`,

@@ -6,7 +6,7 @@ import {
   provinceProjectionApi as requestProvinceProjection,
   stateProvinceProjectionApi as requestStateProjection,
   supabaseApi,
-} from './supabase-api.js?v=yandex-metrika-20261222';
+} from './supabase-api.js?v=raid-button-20261222';
 
 export const uiActions = Object.create(null);
 
@@ -260,6 +260,14 @@ export async function consistentProjection(request) {
     refreshMap: refreshProjectionMap,
   });
 }
+
+// Состояние выбора обновляется в ядре, которое вычисляется раньше доменных
+// модулей: иначе их обработчики map:selection-changed видят прошлую ревизию и
+// отбрасывают свой асинхронный результат как устаревший.
+window.addEventListener('map:selection-changed', e => {
+  ui.selectedProvince = e.detail || null;
+  ui.selectionActionRevision++;
+});
 
 window.addEventListener('state:resources-changed', () => ui.stateProjectionCache.clear());
 

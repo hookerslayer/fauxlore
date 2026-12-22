@@ -5,7 +5,7 @@ import {
   showProjectionPanelError,
   stateProvinceProjectionApi,
   ui,
-} from './ui-core.js?v=battle-admin-20261222';
+} from './ui-core.js?v=battle-sides-20261222';
 
 export async function renderStateModifierTab(host, state, provinces, isAdmin) {
   const target = host.querySelector('[data-state-modifiers]');

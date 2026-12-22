@@ -1,12 +1,13 @@
 // Сражения: карточка боя на карте, список «Сражения» и полный отчёт.
 // Все игровые значения приходят готовыми с сервера; модуль только показывает их.
-import {militaryBattleAdminApi, militaryBattleReportApi} from './supabase-api.js?v=battle-admin-20261222';
-import {emit, escape, pluralRu, showStatus, ui, uiActions} from './ui-core.js?v=battle-admin-20261222';
+import {militaryBattleAdminApi, militaryBattleReportApi} from './supabase-api.js?v=battle-sides-20261222';
+import {emit, escape, pluralRu, showStatus, ui, uiActions} from './ui-core.js?v=battle-sides-20261222';
 
 const fmt = (value, digits = 0) =>
   Number(value || 0).toLocaleString('ru-RU', {maximumFractionDigits: digits});
-const SIDE = {attacker: 'Атакующий', defender: 'Защитник'};
-const SIDE_VERB = {attacker: 'Атакует', defender: 'Обороняет'};
+const SIDE_KEYS = ['attacker', 'defender', 'third'];
+const SIDE = {attacker: 'Атакующий', defender: 'Защитник', third: 'Третья сторона'};
+const SIDE_VERB = {attacker: 'Атакует', defender: 'Обороняет', third: 'Сражается'};
 const STATUS = {
   pending: 'Ожидает расчёта',
   needs_admin: 'Нужно определить стороны',
@@ -29,6 +30,23 @@ const SAFE_COLOR = /^#[0-9a-f]{6}$/i;
 
 const ownStateIds = () => (ui.user?.state_ids || []).map(Number);
 
+function reportSideKeys(report) {
+  return SIDE_KEYS.filter(
+    side =>
+      (report.participants || []).some(p => p.side === side) ||
+      report[`${side}_state_name`] != null ||
+      report[`${side}_state_id`] != null,
+  );
+}
+
+function stateWon(report, stateId) {
+  const id = Number(stateId);
+  if (!Number.isInteger(id) || id <= 0 || report.status !== 'resolved') return false;
+  const side = (report.participants || []).find(p => Number(p.state_id) === id)?.side;
+  if (report.winner_side) return side === report.winner_side;
+  return Number(report.winner_state_id) === id;
+}
+
 function stateColor(stateId) {
   const color = ui.categories.find(c => c.layer === 'states' && Number(c.id) === Number(stateId))?.color;
   return SAFE_COLOR.test(color || '') ? color : '#a89984';
@@ -50,8 +68,18 @@ function statusBadge(status) {
 
 function retreatText(report) {
   if (report.status !== 'resolved') return '';
-  return report.retreat_province_name
-    ? `Отступление: ${escape(report.retreat_province_name)}.`
+  const retreats = Array.isArray(report.retreats) ? report.retreats : [];
+  if (retreats.length > 1)
+    return retreats
+      .map(r =>
+        r.province_name
+          ? `${SIDE[r.side] || 'Сторона'}: отступление в ${escape(r.province_name)}.`
+          : `${SIDE[r.side] || 'Сторона'}: безопасного пути отхода не было — остатки уничтожены.`,
+      )
+      .join(' ');
+  const retreatName = retreats.length === 1 ? retreats[0].province_name : report.retreat_province_name;
+  return retreatName
+    ? `Отступление: ${escape(retreatName)}.`
     : 'Безопасного пути отхода не было: остатки разбитой стороны уничтожены.';
 }
 
@@ -146,13 +174,36 @@ function dieMarkup(value, label) {
   );
 }
 
+function roundSideData(round, side) {
+  const stored = round.sides?.[side];
+  if (stored) return stored;
+  if (side === 'attacker')
+    return {
+      die: round.attacker_die,
+      luck: round.attacker_luck,
+      power: round.attacker_power,
+      losses: round.attacker_losses,
+      morale_after: round.morale_attacker_after,
+    };
+  if (side === 'defender')
+    return {
+      die: round.defender_die,
+      luck: round.defender_luck,
+      power: round.defender_power,
+      losses: round.defender_losses,
+      morale_after: round.morale_defender_after,
+    };
+  return null;
+}
+
 function roundSide(report, round, side) {
-  const attacker = side === 'attacker';
-  const die = Number(attacker ? round.attacker_die : round.defender_die);
-  const luck = Number(attacker ? round.attacker_luck : round.defender_luck);
-  const power = Number(attacker ? round.attacker_power : round.defender_power);
-  const losses = Number(attacker ? round.attacker_losses : round.defender_losses);
-  const morale = Number(attacker ? round.morale_attacker_after : round.morale_defender_after);
+  const data = roundSideData(round, side);
+  if (!data) return '';
+  const die = Number(data.die);
+  const luck = Number(data.luck);
+  const power = Number(data.power);
+  const losses = Number(data.losses);
+  const morale = Number(data.morale_after);
   const label = `${SIDE[side]}, раунд ${round.round_no}: кубик ${die}, множитель ${fmt(luck, 2)}`;
   return (
     `<div class="battle-round-side battle-round-${side}" role="group" aria-label="${escape(label)}">` +
@@ -178,10 +229,14 @@ function roundsMarkup(report) {
     `<div class="battle-rounds">` +
     report.rounds
       .map(
-        round =>
-          `<details class="battle-round" open><summary>Раунд ${fmt(round.round_no)}</summary>` +
-          `<div class="battle-round-sides">${roundSide(report, round, 'attacker')}` +
-          `${roundSide(report, round, 'defender')}</div></details>`,
+        round => {
+          const sides = SIDE_KEYS.filter(side => roundSideData(round, side));
+          return (
+            `<details class="battle-round" open><summary>Раунд ${fmt(round.round_no)}</summary>` +
+            `<div class="battle-round-sides" style="--battle-side-count:${sides.length}">` +
+            `${sides.map(side => roundSide(report, round, side)).join('')}</div></details>`
+          );
+        },
       )
       .join('') +
     `</div>` +
@@ -223,48 +278,100 @@ function coefficientInputValue(value) {
   return Number.isFinite(number) ? String(number) : '1';
 }
 
+function adminSideAssignmentsMarkup(report, id) {
+  const groups = Array.isArray(report.admin_groups) ? report.admin_groups : [];
+  if (!groups.length) return '';
+  const rows = groups
+    .map(group => {
+      const stateId = group.state_id == null ? '' : Number(group.state_id);
+      const key = stateId === '' ? 'neutral' : String(stateId);
+      const options = SIDE_KEYS.map(
+        side =>
+          `<option value="${side}"${group.side === side ? ' selected' : ''}>${SIDE[side]}</option>`,
+      ).join('');
+      const names = (group.formations || [])
+        .map(f => escape(f.formation_name || '—'))
+        .join(', ');
+      return (
+        `<label for="battle-side-${key}-${id}">${escape(group.state_name || '—')}` +
+        `<span class="hint"> ${names}</span></label>` +
+        `<select id="battle-side-${key}-${id}" name="battle-side-${key}" data-battle-group-side ` +
+        `data-state-id="${stateId}"><option value="">— выберите сторону —</option>${options}</select>`
+      );
+    })
+    .join('');
+  return (
+    `<div class="battle-admin-sides" data-battle-sides><h4>Стороны сражения</h4>` +
+    `<p class="hint">Укажите сторону каждому государству и нейтральным силам. ` +
+    `«Третья сторона» воюет отдельно против всех; нужны минимум атакующий и защитник.</p>` +
+    `<form class="battle-admin-side-form" data-battle-side-form>${rows}` +
+    `<button type="submit">Применить стороны</button></form></div>`
+  );
+}
+
 export function battleAdminMarkup(report) {
   if (!isAdminView()) return '';
   if (report.status !== 'pending' && report.status !== 'needs_admin') return '';
   const id = Number(report.id);
-  const attacker = escape(coefficientInputValue(report.attacker_power_coefficient));
-  const defender = escape(coefficientInputValue(report.defender_power_coefficient));
-  const attackerLabel = escape(report.attacker_state_name || '—');
-  const defenderLabel = escape(report.defender_state_name || '—');
+  const sides = reportSideKeys(report);
+  const coefficientFields = sides
+    .map(side => {
+      const title = `${SIDE[side]} · ${escape(report[`${side}_state_name`] || '—')}`;
+      const value = escape(coefficientInputValue(report[`${side}_power_coefficient`]));
+      return (
+        `<label for="battle-coeff-${side}-${id}">${title}</label>` +
+        `<input id="battle-coeff-${side}-${id}" name="${side}_power_coefficient" type="number" ` +
+        `min="0.1" max="2" step="0.01" inputmode="decimal" value="${value}">`
+      );
+    })
+    .join('');
   const resolveBlock =
     report.status === 'pending'
       ? `<div class="battle-admin-resolve"><button type="button" class="danger-button" data-battle-resolve>` +
         `Завершить расчёт сейчас</button><p class="hint">Штатный расчёт выполнится сразу, до конца хода: ` +
         `раунды, потери, отступление, судьба командиров и списание людей в население.</p></div>`
-      : `<p class="hint">Сражение ожидает определения сторон и в авторасчёт не входит. ` +
-        `Коэффициенты сохранятся до решения конфликта.</p>`;
+      : `<p class="hint">Назначьте стороны всем контингентам и нажмите «Применить стороны» — ` +
+        `бой станет ожидающим расчёта.</p>`;
   return (
     `<section class="battle-admin-panel" data-battle-admin><h4>Управление расчётом</h4>` +
+    `${adminSideAssignmentsMarkup(report, id)}` +
     `<p class="hint">Доп. коэффициент перевеса — от 0,1 до 2. Он умножает боевой вклад стороны ` +
     `в каждом раунде; 1 или пустое поле — без изменений.</p>` +
-    `<form class="battle-admin-coefficients" data-battle-coefficients>` +
-    `<label for="battle-coeff-attacker-${id}">Атакующий · ${attackerLabel}</label>` +
-    `<input id="battle-coeff-attacker-${id}" name="attacker_power_coefficient" type="number" ` +
-    `min="0.1" max="2" step="0.01" inputmode="decimal" value="${attacker}">` +
-    `<label for="battle-coeff-defender-${id}">Защитник · ${defenderLabel}</label>` +
-    `<input id="battle-coeff-defender-${id}" name="defender_power_coefficient" type="number" ` +
-    `min="0.1" max="2" step="0.01" inputmode="decimal" value="${defender}">` +
+    `<form class="battle-admin-coefficients" data-battle-coefficients>${coefficientFields}` +
     `<button type="submit">Сохранить коэффициенты</button></form>${resolveBlock}</section>`
   );
 }
 
 function bindBattleAdminActions(scope, report, onChange) {
+  const sideForm = scope.querySelector('[data-battle-side-form]');
+  if (sideForm) {
+    sideForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      const submit = sideForm.querySelector('button[type="submit"]');
+      const assignments = [...sideForm.querySelectorAll('[data-battle-group-side]')].map(select => ({
+        state_id: select.dataset.stateId === '' ? null : Number(select.dataset.stateId),
+        side: select.value,
+      }));
+      if (submit) submit.disabled = true;
+      try {
+        await militaryBattleAdminApi('assign_sides', Number(report.id), {assignments});
+        showStatus('Стороны сражения назначены', 4000);
+        emit('map:refresh');
+        await onChange?.();
+      } catch (error) {
+        if (submit) submit.disabled = false;
+        showStatus(error.message, 5000);
+      }
+    });
+  }
   const form = scope.querySelector('[data-battle-coefficients]');
   if (form) {
     form.addEventListener('submit', async event => {
       event.preventDefault();
       const submit = form.querySelector('button[type="submit"]');
-      const payload = {
-        attacker_power_coefficient:
-          form.querySelector('[name="attacker_power_coefficient"]')?.value ?? '',
-        defender_power_coefficient:
-          form.querySelector('[name="defender_power_coefficient"]')?.value ?? '',
-      };
+      const payload = {};
+      for (const input of form.querySelectorAll('[name$="_power_coefficient"]'))
+        payload[input.name] = input.value ?? '';
       if (submit) submit.disabled = true;
       try {
         await militaryBattleAdminApi('set_coefficients', Number(report.id), payload);
@@ -304,7 +411,8 @@ function bindBattleAdminActions(scope, report, onChange) {
 export function mapPopoverMarkup(report, stateId) {
   const participants = report.participants || [];
   const resolved = report.status === 'resolved';
-  const ownWon = Number(report.winner_state_id) === Number(stateId);
+  const ownWon = stateWon(report, stateId);
+  const sides = reportSideKeys(report);
   let result = '';
   if (resolved) {
     const winner = report.winner_state_name || '—';
@@ -318,15 +426,15 @@ export function mapPopoverMarkup(report, stateId) {
     report.status === 'pending'
       ? 'Расчёт произойдёт при завершении хода. До этого участники не могут двигаться и менять состав.'
       : report.status === 'needs_admin'
-        ? 'Автоматический расчёт приостановлен: в провинции есть третья воюющая сторона.'
+        ? 'Автоматический расчёт приостановлен: администратор должен определить стороны.'
         : '';
   return (
     `<header><h2>Бой за ${escape(report.province_name || '—')}</h2>${statusBadge(report.status)}` +
     `<button type="button" class="icon-button" data-battle-close aria-label="Закрыть">×</button></header>` +
     `<div class="military-map-popover-content battle-map-card">` +
     `<p class="hint">${escape(terrainText(report))}</p>` +
-    `<div class="battle-map-sides">${sideMarkup(report, 'attacker', {compact: true})}` +
-    `${sideMarkup(report, 'defender', {compact: true})}</div>` +
+    `<div class="battle-map-sides" style="--battle-side-count:${sides.length}">` +
+    `${sides.map(side => sideMarkup(report, side, {compact: true})).join('')}</div>` +
     `${result}${notice ? `<p class="battle-map-notice">${escape(notice)}</p>` : ''}` +
     `${battleAdminMarkup(report)}` +
     `<div class="military-map-actions"><button type="button" data-battle-open class="primary">` +
@@ -405,9 +513,10 @@ async function openBattleMapCard(battle, screenX, screenY) {
 }
 
 function battleStateForUser(report, preferred = null) {
-  const ids = [Number(report.attacker_state_id), Number(report.defender_state_id)].filter(
-    id => Number.isInteger(id) && id > 0,
-  );
+  const ids = [...new Set([
+    ...SIDE_KEYS.map(side => Number(report[`${side}_state_id`])),
+    ...(report.participants || []).map(p => Number(p.state_id)),
+  ])].filter(id => Number.isInteger(id) && id > 0);
   if (preferred && ids.includes(Number(preferred))) return Number(preferred);
   const own = ownStateIds().find(id => ids.includes(id));
   if (own) return own;
@@ -509,7 +618,8 @@ export function renderBattleListMarkup(data, stateId) {
 
 export function renderBattleReportMarkup(report, stateId) {
   const resolved = report.status === 'resolved';
-  const ownWon = resolved && Number(report.winner_state_id) === Number(stateId);
+  const ownWon = stateWon(report, stateId);
+  const sides = reportSideKeys(report);
   const title = resolved ? (ownWon ? 'Победа' : 'Поражение') : statusLabel(report.status);
   const winner =
     resolved && report.winner_state_name
@@ -524,7 +634,8 @@ export function renderBattleReportMarkup(report, stateId) {
     `<p>${statusBadge(report.status)}${winner}</p>` +
     `${resolved ? `<p class="hint">${retreatText(report)}</p>` : ''}</div></header>` +
     `${battleAdminMarkup(report)}` +
-    `<div class="battle-report-sides">${sideMarkup(report, 'attacker')}${sideMarkup(report, 'defender')}</div>` +
+    `<div class="battle-report-sides" style="--battle-side-count:${sides.length}">` +
+    `${sides.map(side => sideMarkup(report, side)).join('')}</div>` +
     `<p class="battle-report-note">В отчёте — только прямые боевые потери. ` +
     `В «Истории потерь» бой и истощение показаны вместе.</p>` +
     `<h4>Раунды</h4>${roundsMarkup(report)}` +

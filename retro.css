@@ -362,7 +362,7 @@ body.retro-ui .battle-side-total,body.retro-ui .battle-side-loss{margin:5px 0 0}
 .battle-map-notice{margin:4px 0 0;padding:6px 8px;border-left:3px solid #fabd2f;background:#00000024;color:var(--ui-text)}
 .battle-freeze-notice{margin:6px 0 0!important;padding:7px 8px!important;border-left:3px solid #fabd2f;background:#fabd2f12;color:var(--ui-text)}
 .battle-freeze-notice button{margin-top:5px}
-.battle-report-sides{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.battle-report-sides{display:grid;grid-template-columns:repeat(var(--battle-side-count,2),minmax(0,1fr));gap:10px}
 .battle-report-sides .battle-side{padding:10px;border:1px solid var(--ui-border);background:#2c2a29}
 .battle-report-head h4{margin:4px 0;color:#fabd2f;font-size:18px}
 body.retro-ui .battle-report-head p{margin:4px 0}
@@ -372,10 +372,11 @@ body.retro-ui .battle-report h4{margin:10px 0 4px;color:#fabd2f}
 .battle-rounds{display:grid;gap:6px}
 .battle-round{padding:7px 9px;border:1px solid var(--ui-border);background:#2c2a29}
 .battle-round>summary{margin:0 0 5px;color:#fabd2f;cursor:pointer;font-weight:700}
-.battle-round-sides{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.battle-round-sides{display:grid;grid-template-columns:repeat(var(--battle-side-count,2),minmax(0,1fr));gap:8px}
 .battle-round-side{display:flex;flex-wrap:wrap;align-items:center;gap:3px 8px;padding-left:8px;border-left:2px solid #504945}
 .battle-round-attacker{border-left-color:#fabd2f}
 .battle-round-defender{border-left-color:#83a598}
+.battle-round-third{border-left-color:#b8bb26}
 .battle-round-role{min-width:72px;font-weight:700;color:var(--ui-text)}
 .battle-roll{display:inline-flex;align-items:center;gap:4px}
 .battle-die{display:grid!important;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);gap:2px;width:24px;height:24px;padding:3px;border:1px solid #282828;border-radius:3px;background:#fbf1c7;vertical-align:middle}
@@ -391,10 +392,12 @@ body.retro-ui .battle-explainer p{margin:6px 0 0}
 .battle-admin-panel{display:grid;gap:8px;padding:10px 12px;border:1px solid #fabd2f66;background:#fabd2f10}
 .battle-admin-panel h4{margin:0;color:#fabd2f;font-size:15px}
 .battle-admin-panel p{margin:0}
-.battle-admin-coefficients{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 10px;align-items:center}
-.battle-admin-coefficients label{font-size:12px;color:var(--ui-muted)}
-.battle-admin-coefficients input{width:100%}
-.battle-admin-coefficients button{grid-column:1/-1;justify-self:start}
+.battle-admin-coefficients,.battle-admin-side-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 10px;align-items:center}
+.battle-admin-coefficients label,.battle-admin-side-form label{font-size:12px;color:var(--ui-muted)}
+.battle-admin-coefficients input,.battle-admin-side-form select{width:100%}
+.battle-admin-coefficients button,.battle-admin-side-form button{grid-column:1/-1;justify-self:start}
+.battle-admin-side-form label .hint{display:block}
+.battle-admin-sides{display:grid;gap:8px;padding-bottom:8px;border-bottom:1px solid var(--ui-border)}
 .battle-admin-resolve{display:grid;gap:5px}
 .battle-admin-resolve button{justify-self:start}
 .battle-admin-panel .hint{margin:0!important}
@@ -414,7 +417,7 @@ body.retro-ui .battle-list-table th,body.retro-ui .battle-losses-table th{font-s
 }
 @media(max-width:760px){
   .battle-report-sides,.battle-round-sides{grid-template-columns:1fr}
-  .battle-admin-coefficients{grid-template-columns:1fr}
+  .battle-admin-coefficients,.battle-admin-side-form{grid-template-columns:1fr}
   .battle-report-head h4{font-size:16px}
   .battle-list-table thead,.battle-losses-table thead{display:none}
   .battle-list-table,.battle-list-table tbody,.battle-list-table tr,.battle-list-table td,

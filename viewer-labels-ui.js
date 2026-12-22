@@ -10,14 +10,14 @@ import {
   thematicComponents,
   view,
   viewerState,
-} from './viewer-core.js?v=battle-admin-20261222';
-import {pickProvinceId} from './viewer-input-ui.js?v=battle-admin-20261222';
-import {tintedMilitaryIcon} from './viewer-military-ui.js?v=battle-admin-20261222';
+} from './viewer-core.js?v=battle-sides-20261222';
+import {pickProvinceId} from './viewer-input-ui.js?v=battle-sides-20261222';
+import {tintedMilitaryIcon} from './viewer-military-ui.js?v=battle-sides-20261222';
 import {
   drawLocalEvents,
   drawMilitaryRoute,
   drawTradeRoutes,
-} from './viewer-overlays-ui.js?v=battle-admin-20261222';
+} from './viewer-overlays-ui.js?v=battle-sides-20261222';
 
 export function getThematicComponents(layer) {
   if (thematicComponents.has(layer)) return thematicComponents.get(layer);
@@ -300,6 +300,14 @@ function drawBattleBadges() {
     ctx.beginPath();
     ctx.arc(x, y, size * 0.82, -Math.PI * 0.36, Math.PI * 0.36);
     ctx.stroke();
+    if (battle.third_state_name) {
+      ctx.strokeStyle = safeColor(battle.third_color);
+      ctx.lineWidth = Math.max(1, size * 0.1);
+      ctx.beginPath();
+      ctx.arc(x, y, size * 0.56, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.lineWidth = Math.max(1, size * 0.14);
+    }
     ctx.strokeStyle = '#fbf1c7';
     ctx.lineWidth = Math.max(1.2, size * 0.16);
     ctx.beginPath();
@@ -346,7 +354,11 @@ function drawBattleBadges() {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
       const winnerName =
-        battle.winner_side === 'attacker' ? battle.attacker_state_name : battle.defender_state_name;
+        battle.winner_side === 'attacker'
+          ? battle.attacker_state_name
+          : battle.winner_side === 'third'
+            ? battle.third_state_name
+            : battle.defender_state_name;
       const label = resolved
         ? `Победа: ${winnerName || '—'}`
         : needsAdmin

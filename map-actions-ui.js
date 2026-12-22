@@ -6,10 +6,10 @@ import {
   clearSelectionInlines,
   emit,
   ui,
-} from './ui-core.js?v=battle-admin-20261222';
-import {loadColonizationMilitary, addFortBuildButton} from './army-ui.js?v=battle-admin-20261222';
-import {syncLegendWithSelection} from './map-ui.js?v=battle-admin-20261222';
-import {colonizationApi, conquestApi, militaryApi} from './supabase-api.js?v=battle-admin-20261222';
+} from './ui-core.js?v=battle-sides-20261222';
+import {loadColonizationMilitary, addFortBuildButton} from './army-ui.js?v=battle-sides-20261222';
+import {syncLegendWithSelection} from './map-ui.js?v=battle-sides-20261222';
+import {colonizationApi, conquestApi, militaryApi} from './supabase-api.js?v=battle-sides-20261222';
 
 window.addEventListener('map:selection-changed', () => {
   $('raid-inline')?.remove();

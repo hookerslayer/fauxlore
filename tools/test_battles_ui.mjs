@@ -45,9 +45,12 @@ must(battle, 'battle-die', 'нет кубиков раундов');
 must(battle, 'aria-label=', 'нет доступных подписей у визуальных данных');
 must(battle, 'map:battle-selected', 'карта не передаёт выбор боя');
 for (const needle of ['battleAdminMarkup', 'data-battle-admin', 'data-battle-coefficients',
-  'data-battle-resolve', "militaryBattleAdminApi('set_coefficients'", "militaryBattleAdminApi('resolve'"])
+  'data-battle-resolve', "militaryBattleAdminApi('set_coefficients'", "militaryBattleAdminApi('resolve'",
+  "militaryBattleAdminApi('assign_sides'", 'data-battle-side-form', 'data-battle-group-side',
+  'data-battle-sides', '_power_coefficient', 'SIDE_KEYS'])
   must(battle, needle, `нет административного управления сражением: ${needle}`);
-for (const phrase of ['Доп. коэффициент перевеса', 'Завершить расчёт сейчас', 'Сохранить коэффициенты'])
+for (const phrase of ['Доп. коэффициент перевеса', 'Завершить расчёт сейчас', 'Сохранить коэффициенты',
+  'Применить стороны', 'Третья сторона'])
   must(battle, phrase, `в административной карточке боя нет подписи: ${phrase}`);
 for (const phrase of ['Победа', 'Поражение', 'Ожидает расчёта', 'Нужно определить стороны', 'Прямые людские потери'])
   must(battle, phrase, `в отчёте нет обязательной подписи: ${phrase}`);
@@ -95,7 +98,10 @@ must(history, 'data-loss-battle', 'нет перехода из истории �
 
 const css = read('retro.css');
 for (const cls of ['.battle-status', '.battle-die', '.battle-report-sides', '.battle-list-table', '.battle-round-sides',
-  '.battle-admin-panel', '.battle-admin-coefficients'])
+  '.battle-admin-panel', '.battle-admin-coefficients', '.battle-admin-side-form', '.battle-round-third',
+  '--battle-side-count'])
   must(css, cls, `нет стиля ${cls}`);
+must(labels, 'third_state_name', 'значок боя не учитывает третью сторону');
+must(labels, 'third_color', 'значок боя не рисует цвет третьей стороны');
 must(css, '@media(max-width:760px)', 'нет мобильной раскладки сражений');
 console.log('PASS: UI сражений подключён: карта, список, отчёт, кубики, история и уведомления');

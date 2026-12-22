@@ -142,8 +142,95 @@ assert.ok(!adminNeedsHtml.includes('data-battle-resolve'), 'бой needs_admin �
 const adminMapHtml = m.mapPopoverMarkup(adminPending, 1);
 for (const needle of ['data-battle-admin', 'data-battle-coefficients', 'data-battle-resolve'])
   assert.ok(adminMapHtml.includes(needle), `в короткой карточке администратора нет ${needle}`);
+const adminGroups = [
+  {
+    state_id: 1,
+    state_name: 'Альфа',
+    side: 'attacker',
+    formations: [{formation_id: 11, formation_name: 'Первая армия'}],
+  },
+  {
+    state_id: 2,
+    state_name: 'Бета',
+    side: null,
+    formations: [{formation_id: 12, formation_name: 'Вторая армия'}],
+  },
+  {
+    state_id: null,
+    state_name: 'Нейтральные силы',
+    side: null,
+    formations: [{formation_id: 13, formation_name: 'Нейтральный отряд'}],
+  },
+];
+const groupsReport = {...adminPending, status: 'needs_admin', admin_groups: adminGroups};
+const groupsHtml = m.renderBattleReportMarkup(groupsReport, 1);
+for (const needle of ['data-battle-side-form', 'data-battle-group-side', 'Применить стороны',
+  'data-state-id=""', '<option value="attacker" selected>Атакующий</option>',
+  'Третья сторона', 'Нейтральные силы', 'Нейтральный отряд'])
+  assert.ok(groupsHtml.includes(needle), `в распределении сторон нет ${needle}`);
+assert.ok(!groupsHtml.includes('data-battle-resolve'), 'needs_admin не показывает кнопку расчёта');
+assert.ok(m.mapPopoverMarkup(groupsReport, 1).includes('data-battle-side-form'),
+  'распределение сторон должно быть и в короткой карточке');
+const thirdParticipant = {
+  formation_id: 13,
+  state_id: 0,
+  state_name: 'Нейтральные силы',
+  side: 'third',
+  passenger: false,
+  formation_name: 'Нейтральный отряд',
+  commander_name: null,
+  commander_fate: null,
+  current_units: [{name: 'Копейщик', quantity: 300}],
+  initial_combat_models: 300,
+  losses: {people_lost: 60, combat_models_lost: 60, unit_losses: [{name: 'Копейщик', lost: 60}]},
+};
+const threeRound = {
+  ...report.rounds[0],
+  sides: {
+    attacker: {die: 2, luck: 1.01, power: 340.4, share: 0.5, morale_before: 100,
+      morale_after: 92, losses: 8},
+    defender: {die: 3, luck: 1.02, power: 310.1, share: 0.25, morale_before: 100,
+      morale_after: 80, losses: 10},
+    third: {die: 4, luck: 0.99, power: 260, share: 0.25, morale_before: 100,
+      morale_after: 82, losses: 7},
+  },
+};
+const threeReport = {
+  ...report,
+  third_state_id: null,
+  third_state_name: 'Нейтральные силы',
+  third_power_coefficient: 1.5,
+  winner_side: 'attacker',
+  retreats: [
+    {side: 'defender', province_id: 7, province_name: 'Тихий луг'},
+    {side: 'third', province_id: null, province_name: null},
+  ],
+  rounds: [threeRound],
+  participants: [...report.participants, thirdParticipant],
+};
+const threeHtml = m.renderBattleReportMarkup(threeReport, 1);
+for (const needle of ['battle-side-third', 'battle-round-third', 'Третья сторона',
+  '--battle-side-count:3', 'Защитник: отступление в Тихий луг.',
+  'Третья сторона: безопасного пути отхода не было — остатки уничтожены.',
+  'aria-label="Третья сторона, раунд 1: кубик 4, множитель 0,99"'])
+  assert.ok(threeHtml.includes(needle), `в трёхстороннем отчёте нет ${needle}`);
+assert.ok(m.renderBattleReportMarkup(threeReport, 2).includes('Поражение'),
+  'для проигравшей стороны отчёт должен показывать поражение');
+assert.ok(m.mapPopoverMarkup(threeReport, 1).includes('battle-side-third'),
+  'короткая карточка должна показывать третью сторону');
+const adminThreeHtml = m.renderBattleReportMarkup(
+  {...threeReport, status: 'pending', rounds: [], retreats: []},
+  1,
+);
+for (const needle of ['name="third_power_coefficient"', 'value="1.5"',
+  'Третья сторона · Нейтральные силы'])
+  assert.ok(adminThreeHtml.includes(needle), `у третьей стороны нет поля коэффициента: ${needle}`);
 ui.user = {role: 'player', state_ids: [2]};
 assert.equal(m.battleStateForUser(neutralReport), 2, 'игрок-защитник должен открыть бой с нейтралами');
+ui.user = {role: 'player', state_ids: [3]};
+assert.equal(m.battleStateForUser({...threeReport, third_state_id: 3}), 3,
+  'игрок третьей стороны должен открыть бой');
+ui.user = {role: 'player', state_ids: [2]};
 const playerHtml = m.renderBattleReportMarkup(adminPending, 2);
 assert.ok(!playerHtml.includes('data-battle-admin'), 'игрок не должен видеть административное управление');
 assert.ok(!playerHtml.includes('data-battle-resolve'), 'игрок не должен видеть кнопку досрочного расчёта');

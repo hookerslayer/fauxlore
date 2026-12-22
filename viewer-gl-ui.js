@@ -7,8 +7,8 @@ import {
   tileSourceNeedsImage,
   view,
   viewerState,
-} from './viewer-core.js?v=battle-admin-20261222';
-import {TERRAIN_FIELD_CONFIG} from './ui.js?v=battle-admin-20261222';
+} from './viewer-core.js?v=battle-sides-20261222';
+import {TERRAIN_FIELD_CONFIG} from './ui.js?v=battle-sides-20261222';
 
 export function compile(type, source) {
   const shader = gl.createShader(type);

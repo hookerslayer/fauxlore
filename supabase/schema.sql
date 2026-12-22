@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict uuejuHtG4frsqaiZRMxHfupUJVCoXcSc8xggG1uBa4HyTn9HnOUU1SsBNkLzfWl
+\restrict MmUf1hQSmgveIxkByJFUPOGULner5ccXpeVpdqs7R8M4MexFNYcG1nFXwcq4jAc
 
 -- Dumped from database version 17.12 (Debian 17.12-0+deb13u1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-0+deb13u1)
@@ -7454,7 +7454,7 @@ declare
   v_commander_name text;
   v_inserted boolean;
 begin
-  if p_side not in ('attacker','defender') then raise sqlstate '22023' using message='Неизвестная сторона сражения'; end if;
+  if p_side not in ('attacker','defender','third') then raise sqlstate '22023' using message='Неизвестная сторона сражения'; end if;
   select * into f from fauxlore.military_formations where id=p_formation_id;
   if not found then return false; end if;
   select c.name into v_state_name from fauxlore.map_categories c where c.layer='states' and c.id=f.state_id;
@@ -7724,14 +7724,35 @@ end $$;
 --
 
 CREATE FUNCTION fauxlore.military_battle_land_retreat(p_battle_id bigint, p_loser_state integer) RETURNS integer
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select fauxlore.military_battle_land_retreat_side(p_battle_id,
+    (select p.side from fauxlore.military_battle_participants p
+     where p.battle_id=p_battle_id and p.state_id=coalesce(p_loser_state,0)
+     order by case p.side when 'attacker' then 1 when 'defender' then 2 else 3 end limit 1))
+$$;
+
+
+--
+-- Name: military_battle_land_retreat_side(bigint, text); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.military_battle_land_retreat_side(p_battle_id bigint, p_loser_side text) RETURNS integer
     LANGUAGE plpgsql STABLE SECURITY DEFINER
     SET search_path TO ''
     AS $$
-declare b fauxlore.military_battles; v_dest integer; v_pref integer;
+declare
+  b fauxlore.military_battles; v_dest integer; v_pref integer; v_state_ids integer[];
 begin
+  if p_loser_side is null then return null; end if;
   select * into b from fauxlore.military_battles where id=p_battle_id;
   if not found or b.domain<>'land' then return null; end if;
-  v_pref:=case when b.attacker_state_id is not distinct from p_loser_state then b.attacker_origin_province_id else null end;
+  select coalesce(array_agg(distinct p.state_id) filter (where p.state_id<>0),array[]::integer[])
+    into v_state_ids
+  from fauxlore.military_battle_participants p
+  where p.battle_id=p_battle_id and p.side=p_loser_side;
+  v_pref:=case when p_loser_side='attacker' then b.attacker_origin_province_id else null end;
   with adjacent as (
     select (n.value)::integer pid
     from fauxlore.map_adjacency a
@@ -7750,19 +7771,18 @@ begin
   )
   select c.id into v_dest
   from candidates c
-  where (c.controller is null or c.controller=p_loser_state)
+  where (c.controller is null or c.controller=any(v_state_ids))
     and not exists(
       select 1 from fauxlore.military_formations f
       where f.active and f.domain='land' and f.province_id=c.id
-        and (case when p_loser_state is null then f.state_id is not null
-                  else f.state_id is null or fauxlore.military_states_at_war(p_loser_state,f.state_id) end)
+        and fauxlore.military_battle_side_hostile_state(p_battle_id,p_loser_side,f.state_id)
     )
     and not exists(
       select 1 from fauxlore.military_battles mb
       where mb.province_id=c.id and mb.domain='land' and mb.id<>p_battle_id
         and mb.status in ('pending','needs_admin')
     )
-  order by case when c.id=v_pref then 0 when c.controller=p_loser_state then 1 else 2 end,c.id
+  order by case when c.id=v_pref then 0 when c.controller=any(v_state_ids) then 1 else 2 end,c.id
   limit 1;
   return v_dest;
 end $$;
@@ -7803,13 +7823,35 @@ $$;
 --
 
 CREATE FUNCTION fauxlore.military_battle_naval_retreat(p_battle_id bigint, p_loser_state integer) RETURNS TABLE(province_id integer, x double precision, y double precision)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select * from fauxlore.military_battle_naval_retreat_side(p_battle_id,
+    (select p.side from fauxlore.military_battle_participants p
+     where p.battle_id=p_battle_id and p.state_id=coalesce(p_loser_state,0)
+     order by case p.side when 'attacker' then 1 when 'defender' then 2 else 3 end limit 1))
+$$;
+
+
+--
+-- Name: military_battle_naval_retreat_side(bigint, text); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.military_battle_naval_retreat_side(p_battle_id bigint, p_loser_side text) RETURNS TABLE(province_id integer, x double precision, y double precision)
     LANGUAGE plpgsql STABLE SECURITY DEFINER
     SET search_path TO ''
     AS $$
-declare b fauxlore.military_battles; rec record;
+declare
+  b fauxlore.military_battles; rec record; v_state_ids integer[]; v_has_neutral boolean;
 begin
+  if p_loser_side is null then return; end if;
   select * into b from fauxlore.military_battles where id=p_battle_id;
   if not found or b.domain<>'naval' then return; end if;
+  select coalesce(array_agg(distinct p.state_id) filter (where p.state_id<>0),array[]::integer[]),
+         coalesce(bool_or(p.state_id=0),false)
+    into v_state_ids,v_has_neutral
+  from fauxlore.military_battle_participants p
+  where p.battle_id=p_battle_id and p.side=p_loser_side;
   for rec in
     with candidates as (
       select b.province_id sea_id
@@ -7822,15 +7864,22 @@ begin
       select c.sea_id,p.marker_id,p.x,p.y
       from candidates c
       join fauxlore.provinces sp on sp.id=c.sea_id and sp.kind='sea'
-      cross join lateral fauxlore.military_accessible_port(p_loser_state,c.sea_id) p
+      cross join lateral (
+        select ap.marker_id,ap.x,ap.y
+        from unnest(v_state_ids) s(state_id)
+        cross join lateral fauxlore.military_accessible_port(s.state_id,c.sea_id) ap
+        union
+        select ap.marker_id,ap.x,ap.y
+        from fauxlore.military_accessible_port(null,c.sea_id) ap
+        where v_has_neutral
+      ) p
     )
     select p.sea_id,p.x,p.y
     from ports p
     where not exists(
       select 1 from fauxlore.military_formations f
       where f.active and f.domain='naval' and f.province_id=p.sea_id
-        and (case when p_loser_state is null then f.state_id is not null
-                  else f.state_id is null or fauxlore.military_states_at_war(p_loser_state,f.state_id) end)
+        and fauxlore.military_battle_side_hostile_state(p_battle_id,p_loser_side,f.state_id)
     )
       and not exists(
         select 1 from fauxlore.military_battles mb
@@ -7882,28 +7931,20 @@ CREATE FUNCTION fauxlore.military_battle_resolve_one(p_battle_id bigint) RETURNS
     AS $$
 declare
   b fauxlore.military_battles; prm fauxlore.military_battle_parameters;
-  v_prev text; v_round integer; v_max integer; v_rounds_done integer:=0;
+  v_prev text; v_round integer; v_max integer;
   v_landform text; v_relief text; v_weather_mult numeric; v_open_sea boolean; v_assault numeric;
-  v_coeff_a numeric:=1; v_coeff_b numeric:=1;
-  v_morale_a numeric:=100; v_morale_b numeric:=100;
-  v_eff_a numeric; v_eff_b numeric; v_die_a smallint; v_die_b smallint;
-  v_luck_a numeric; v_luck_b numeric; v_share_a numeric; v_share_b numeric;
-  v_raw_a numeric; v_raw_b numeric; v_loss_a integer; v_loss_b integer;
-  v_total_a integer; v_total_b integer; v_hold_a integer; v_hold_b integer;
-  v_winner_side text; v_loser_side text; v_winner_state integer; v_loser_state integer;
-  v_rem integer; v_tf bigint; v_tu bigint; v_side text; v_loss_side integer;
-  v_details jsonb; v_ma_before numeric; v_mb_before numeric;
-  v_round_count integer:=0; v_dest integer; v_rx double precision; v_ry double precision;
-  v_current_crew integer; v_f_active boolean; v_chance numeric; v_roll numeric; v_died boolean;
+  v_sides text[]; v_round_active text[]; v_side text;
+  v_active_count integer; v_die smallint; v_total_eff numeric; v_share_a numeric;
+  v_winner_side text; v_winner_state integer;
+  v_loss_side integer; v_rem integer; v_tf bigint; v_tu bigint;
+  v_details jsonb; v_round_sides jsonb;
+  v_round_count integer:=0; v_dest integer; v_rx double precision; v_ry double precision; v_retreat integer;
+  v_f_active boolean; v_chance numeric; v_roll numeric; v_died boolean;
   v_year_now integer; v_turn_now integer; v_province_name text;
-  rec record;
+  rec record; rec2 record;
 begin
   select * into b from fauxlore.military_battles where id=p_battle_id for update;
   if not found or b.status<>'pending' then return 0; end if;
-  if b.attacker_state_id is null and b.defender_state_id is null then return 0; end if;
-  -- Доп. коэффициент перевеса стороны (0,1..2); не задан — 1, без влияния.
-  v_coeff_a:=coalesce(b.attacker_power_coefficient,1);
-  v_coeff_b:=coalesce(b.defender_power_coefficient,1);
   v_prev:=coalesce(current_setting('fauxlore.battle_internal',true),'');
   perform set_config('fauxlore.battle_internal','1',true);
   perform pg_advisory_xact_lock(hashtextextended('fauxlore:military_battle',0));
@@ -7931,9 +7972,13 @@ begin
       primary key(formation_id,unit_id)
     ) on commit drop;
   end if;
-  if to_regclass('pg_temp.mb_threat') is null then
-    create temp table pg_temp.mb_threat(
-      side text,archetype text,weight numeric,share numeric
+  if to_regclass('pg_temp.mb_side') is null then
+    create temp table pg_temp.mb_side(
+      side text primary key,morale numeric not null default 100,active boolean not null default true,
+      eff numeric not null default 0,share numeric not null default 0,opp_share numeric not null default 0,
+      total_models integer not null default 0,hold_models integer not null default 0,
+      maneuver_total numeric not null default 0,loss integer not null default 0,
+      die smallint,luck numeric,morale_before numeric
     ) on commit drop;
   end if;
   if to_regclass('pg_temp.mb_target') is null then
@@ -7942,7 +7987,7 @@ begin
       exact numeric,loss integer
     ) on commit drop;
   end if;
-  truncate pg_temp.mb_forms,pg_temp.mb_unit,pg_temp.mb_threat,pg_temp.mb_target;
+  truncate pg_temp.mb_forms,pg_temp.mb_unit,pg_temp.mb_side,pg_temp.mb_target;
 
   -- Пассажиры флотилий не сражаются, но их судьба входит в отчёт и потери.
   for rec in
@@ -7990,6 +8035,16 @@ begin
   select p.formation_id,p.side,p.state_id,p.domain,p.formation_name,p.commander_id,p.commander_name,
     p.passenger,1,1,1
   from fauxlore.military_battle_participants p where p.battle_id=b.id;
+  insert into pg_temp.mb_side(side)
+  select distinct side from pg_temp.mb_forms where not passenger;
+  select coalesce(array_agg(side order by case side when 'attacker' then 1 when 'defender' then 2 else 3 end),'{}'::text[])
+    into v_sides from pg_temp.mb_side;
+  if cardinality(v_sides)<2 then
+    update fauxlore.military_battles set status='cancelled',resolved_at=now(),
+      resolved_year=v_year_now,resolved_turn=v_turn_now where id=b.id;
+    perform set_config('fauxlore.battle_internal',v_prev,true);
+    return 0;
+  end if;
   update pg_temp.mb_forms mf set
     commander_bonus=1+0.05*(
       coalesce((l.skills->>(case when mf.domain='land' then 'Огонь' else 'Залп' end))::numeric,0)+
@@ -8013,7 +8068,9 @@ begin
     (formation_id,unit_id,side,unit_name,archetype,qty,power,loss_weight,anti_cavalry_bonus,round_power)
   select mf.formation_id,fu.unit_id,mf.side,u.name,cp.archetype,fu.quantity,
     cp.power*mf.readiness*mf.commander_bonus*
-      (case when mf.side='attacker' then v_coeff_a else v_coeff_b end)*
+      (case mf.side when 'attacker' then b.attacker_power_coefficient
+                     when 'defender' then b.defender_power_coefficient
+                     else b.third_power_coefficient end)*
       (case when mf.side='attacker' and mf.domain='land' then 1-v_assault else 1 end)*
       (case when mf.domain='land'
         then fauxlore.military_battle_local_terrain_multiplier(v_landform,v_relief,cp.archetype)
@@ -8025,72 +8082,104 @@ begin
   join fauxlore.military_unit_combat_profiles cp on cp.unit_id=u.id
   where not mf.passenger and cp.power>0;
 
-  select coalesce(sum(u.qty),0)::integer,
-         coalesce(sum(u.qty) filter(where u.archetype in ('melee_infantry','missile_infantry','cavalry')),0)::integer
-    into v_total_a,v_hold_a from pg_temp.mb_unit u where u.side='attacker';
-  select coalesce(sum(u.qty),0)::integer,
-         coalesce(sum(u.qty) filter(where u.archetype in ('melee_infantry','missile_infantry','cavalry')),0)::integer
-    into v_total_b,v_hold_b from pg_temp.mb_unit u where u.side='defender';
-  if b.domain='naval' then v_hold_a:=v_total_a; v_hold_b:=v_total_b; end if;
+  update pg_temp.mb_side s set
+    total_models=coalesce((select sum(u.qty)::integer from pg_temp.mb_unit u where u.side=s.side and u.qty>0),0),
+    hold_models=case when b.domain='naval'
+      then coalesce((select sum(u.qty)::integer from pg_temp.mb_unit u where u.side=s.side and u.qty>0),0)
+      else coalesce((select sum(u.qty)::integer from pg_temp.mb_unit u
+        where u.side=s.side and u.qty>0 and u.archetype in ('melee_infantry','missile_infantry','cavalry')),0)
+    end,
+    maneuver_total=coalesce((
+      select sum(u.qty*mf.maneuver_mult)
+      from pg_temp.mb_unit u join pg_temp.mb_forms mf on mf.formation_id=u.formation_id
+      where u.side=s.side and u.qty>0
+    ),0)
+  where s.active;
 
-  if v_hold_a=0 or v_hold_b=0 then
-    if v_hold_a=0 and v_hold_b=0 then
-      if v_total_a=0 and v_total_b=0 then
-        update fauxlore.military_battles set status='cancelled',resolved_at=now(),
-          resolved_year=v_year_now,resolved_turn=v_turn_now where id=b.id;
-        perform set_config('fauxlore.battle_internal',v_prev,true);
-        return 0;
-      end if;
-      select coalesce(sum(u.qty*u.power),0) into v_eff_a from pg_temp.mb_unit u where u.side='attacker';
-      select coalesce(sum(u.qty*u.power),0) into v_eff_b from pg_temp.mb_unit u where u.side='defender';
-      v_winner_side:=case when v_eff_a>v_eff_b then 'attacker'
-        when v_eff_b>v_eff_a then 'defender' else 'defender' end;
-    elsif v_hold_a=0 then v_winner_side:='defender';
-    else v_winner_side:='attacker'; end if;
-  else
+  if exists(select 1 from pg_temp.mb_side where active and hold_models=0) then
+    if (select coalesce(sum(total_models),0) from pg_temp.mb_side)=0 then
+      update fauxlore.military_battles set status='cancelled',resolved_at=now(),
+        resolved_year=v_year_now,resolved_turn=v_turn_now where id=b.id;
+      perform set_config('fauxlore.battle_internal',v_prev,true);
+      return 0;
+    end if;
+    update pg_temp.mb_side s set eff=coalesce((
+      select sum(u.qty*u.power) from pg_temp.mb_unit u where u.side=s.side
+    ),0);
+    update pg_temp.mb_side set active=false where active and hold_models=0;
+    select count(*) into v_active_count from pg_temp.mb_side where active;
+    if v_active_count=0 then
+      select side into v_winner_side from pg_temp.mb_side
+        order by eff desc,case side when 'defender' then 0 when 'attacker' then 1 else 2 end limit 1;
+    elsif v_active_count=1 then
+      select side into v_winner_side from pg_temp.mb_side where active;
+    end if;
+  end if;
+
+  if v_winner_side is null and (select count(*) from pg_temp.mb_side where active)>=2 then
     for v_round in 1..v_max loop
-      v_rounds_done:=v_round;
-      delete from pg_temp.mb_threat;
-      insert into pg_temp.mb_threat(side,archetype,weight,share)
-      select side,archetype,sum(qty*loss_weight),
-        sum(qty*loss_weight)/nullif(sum(sum(qty*loss_weight)) over(partition by side),0)
-      from pg_temp.mb_unit where qty>0 group by side,archetype;
-      v_die_a:=fauxlore.military_battle_roll_d6(b.id,v_round,'attacker');
-      v_die_b:=fauxlore.military_battle_roll_d6(b.id,v_round,'defender');
-      v_luck_a:=fauxlore.military_battle_round_luck(v_die_a);
-      v_luck_b:=fauxlore.military_battle_round_luck(v_die_b);
-      update pg_temp.mb_unit set round_power=power*v_luck_a where side='attacker';
-      update pg_temp.mb_unit set round_power=power*v_luck_b where side='defender';
-      select coalesce(sum(u.qty*u.round_power*coalesce((
-        select sum(th.share*(coalesce(mu.multiplier,1)+
-          case when th.archetype='cavalry' then u.anti_cavalry_bonus else 0 end))
-        from pg_temp.mb_threat th
-        left join fauxlore.military_unit_matchups mu
-          on mu.attacker_archetype=u.archetype and mu.defender_archetype=th.archetype
-        where th.side='defender'
-      ),0)),0) into v_eff_a
-      from pg_temp.mb_unit u where u.side='attacker' and u.qty>0;
-      select coalesce(sum(u.qty*u.round_power*coalesce((
-        select sum(th.share*(coalesce(mu.multiplier,1)+
-          case when th.archetype='cavalry' then u.anti_cavalry_bonus else 0 end))
-        from pg_temp.mb_threat th
-        left join fauxlore.military_unit_matchups mu
-          on mu.attacker_archetype=u.archetype and mu.defender_archetype=th.archetype
-        where th.side='attacker'
-      ),0)),0) into v_eff_b
-      from pg_temp.mb_unit u where u.side='defender' and u.qty>0;
-      if coalesce(v_eff_a,0)+coalesce(v_eff_b,0)<=0 then
-        v_winner_side:=case when v_total_a>=v_total_b then 'attacker' else 'defender' end;
+      select array_agg(side) into v_round_active from pg_temp.mb_side where active;
+      update pg_temp.mb_side set eff=0,share=0,opp_share=0,loss=0;
+      update pg_temp.mb_side s set
+        total_models=coalesce((select sum(u.qty)::integer from pg_temp.mb_unit u where u.side=s.side and u.qty>0),0),
+        hold_models=case when b.domain='naval'
+          then coalesce((select sum(u.qty)::integer from pg_temp.mb_unit u where u.side=s.side and u.qty>0),0)
+          else coalesce((select sum(u.qty)::integer from pg_temp.mb_unit u
+            where u.side=s.side and u.qty>0 and u.archetype in ('melee_infantry','missile_infantry','cavalry')),0)
+        end,
+        maneuver_total=coalesce((
+          select sum(u.qty*mf.maneuver_mult)
+          from pg_temp.mb_unit u join pg_temp.mb_forms mf on mf.formation_id=u.formation_id
+          where u.side=s.side and u.qty>0
+        ),0)
+      where s.active;
+      foreach v_side in array v_round_active loop
+        v_die:=fauxlore.military_battle_roll_d6(b.id,v_round,v_side);
+        update pg_temp.mb_side set die=v_die,luck=fauxlore.military_battle_round_luck(v_die),
+          morale_before=morale where side=v_side;
+      end loop;
+      update pg_temp.mb_unit u set round_power=u.power*ms.luck
+        from pg_temp.mb_side ms where ms.side=u.side and ms.active;
+      foreach v_side in array v_round_active loop
+        update pg_temp.mb_side ms set eff=coalesce((
+          select sum(u.qty*u.round_power*coalesce((
+            select sum(th.weight/nullif(th.total_weight,0)*(coalesce(mu.multiplier,1)+
+              case when th.archetype='cavalry' then u.anti_cavalry_bonus else 0 end))
+            from (
+              select a.archetype,sum(a.qty*a.loss_weight) weight,
+                     sum(sum(a.qty*a.loss_weight)) over() total_weight
+              from pg_temp.mb_unit a
+              join pg_temp.mb_side es on es.side=a.side and es.active
+              where a.qty>0 and a.side<>u.side
+              group by a.archetype
+            ) th
+            left join fauxlore.military_unit_matchups mu
+              on mu.attacker_archetype=u.archetype and mu.defender_archetype=th.archetype
+          ),0))
+          from pg_temp.mb_unit u
+          where u.side=v_side and u.qty>0
+        ),0) where ms.side=v_side;
+      end loop;
+      select coalesce(sum(eff),0) into v_total_eff from pg_temp.mb_side where active;
+      if v_total_eff<=0 then
+        select side into v_winner_side from pg_temp.mb_side where active
+          order by total_models desc,
+            case side when 'attacker' then 0 when 'defender' then 1 else 2 end limit 1;
         exit;
       end if;
-      v_share_a:=v_eff_a/(v_eff_a+v_eff_b); v_share_b:=1-v_share_a;
-      select prm.casualty_rate*v_share_b*coalesce(sum(u.qty*mf.maneuver_mult) filter(where u.side='attacker'),0),
-             prm.casualty_rate*v_share_a*coalesce(sum(u.qty*mf.maneuver_mult) filter(where u.side='defender'),0)
-        into v_raw_a,v_raw_b
-      from pg_temp.mb_unit u join pg_temp.mb_forms mf on mf.formation_id=u.formation_id
-      where u.qty>0;
-      v_loss_a:=least(v_total_a,greatest(0,floor(v_raw_a+0.5)::integer));
-      v_loss_b:=least(v_total_b,greatest(0,floor(v_raw_b+0.5)::integer));
+      select count(*) into v_active_count from pg_temp.mb_side where active;
+      if v_active_count=2 and not exists(select 1 from pg_temp.mb_side where active and side not in ('attacker','defender')) then
+        select eff into v_share_a from pg_temp.mb_side where side='attacker';
+        v_share_a:=v_share_a/v_total_eff;
+        update pg_temp.mb_side set
+          share=case when side='attacker' then v_share_a else 1-v_share_a end,
+          opp_share=case when side='attacker' then 1-v_share_a else v_share_a end
+          where active;
+      else
+        update pg_temp.mb_side set share=eff/v_total_eff,opp_share=(v_total_eff-eff)/v_total_eff where active;
+      end if;
+      update pg_temp.mb_side set loss=least(total_models,greatest(0,
+        floor(prm.casualty_rate*opp_share*maneuver_total+0.5)::integer)) where active;
 
       truncate pg_temp.mb_target;
       insert into pg_temp.mb_target(formation_id,unit_id,side,qty,weight,exact,loss)
@@ -8099,16 +8188,18 @@ begin
           select sum(a.qty*a.round_power*(coalesce(mu.multiplier,1)+
             case when u.archetype='cavalry' then a.anti_cavalry_bonus else 0 end))
           from pg_temp.mb_unit a
+          join pg_temp.mb_side asd on asd.side=a.side and asd.active
           left join fauxlore.military_unit_matchups mu
             on mu.attacker_archetype=a.archetype and mu.defender_archetype=u.archetype
-          where a.side=case when u.side='attacker' then 'defender' else 'attacker' end and a.qty>0
+          where a.side<>u.side and a.qty>0
         ),0),0,0
       from pg_temp.mb_unit u
       join pg_temp.mb_forms mf on mf.formation_id=u.formation_id
+      join pg_temp.mb_side us on us.side=u.side and us.active
       where u.qty>0;
 
-      foreach v_side in array array['attacker','defender']::text[] loop
-        v_loss_side:=case when v_side='attacker' then v_loss_a else v_loss_b end;
+      foreach v_side in array v_round_active loop
+        select loss into v_loss_side from pg_temp.mb_side where side=v_side;
         update pg_temp.mb_target t set exact=case when s.sumw>0 then v_loss_side*t.weight/s.sumw else 0 end,loss=0
         from (select coalesce(sum(weight),0) sumw from pg_temp.mb_target where side=v_side) s
         where t.side=v_side;
@@ -8125,14 +8216,16 @@ begin
         end loop;
       end loop;
 
-      select jsonb_build_object(
-        'attacker',coalesce(jsonb_agg(jsonb_build_object(
+      select coalesce(jsonb_object_agg(ms.side,coalesce(x.arr,'[]'::jsonb)),'{}'::jsonb)
+        into v_details
+      from pg_temp.mb_side ms
+      left join (
+        select side,jsonb_agg(jsonb_build_object(
           'formation_id',formation_id,'unit_id',unit_id,'lost',loss
-        ) order by formation_id,unit_id) filter (where side='attacker' and loss>0),'[]'::jsonb),
-        'defender',coalesce(jsonb_agg(jsonb_build_object(
-          'formation_id',formation_id,'unit_id',unit_id,'lost',loss
-        ) order by formation_id,unit_id) filter (where side='defender' and loss>0),'[]'::jsonb)
-      ) into v_details from pg_temp.mb_target;
+        ) order by formation_id,unit_id) filter (where loss>0) arr
+        from pg_temp.mb_target group by side
+      ) x on x.side=ms.side
+      where ms.side=any(v_round_active);
 
       delete from fauxlore.military_formation_units fu using pg_temp.mb_target t
         where t.loss>0 and fu.formation_id=t.formation_id and fu.unit_id=t.unit_id and fu.quantity=t.loss;
@@ -8143,97 +8236,120 @@ begin
         from pg_temp.mb_target t
         where t.loss>0 and u.formation_id=t.formation_id and u.unit_id=t.unit_id;
 
-      v_ma_before:=v_morale_a; v_mb_before:=v_morale_b;
-      v_morale_a:=greatest(0,v_morale_a-prm.morale_damage*v_share_b);
-      v_morale_b:=greatest(0,v_morale_b-prm.morale_damage*v_share_a);
+      update pg_temp.mb_side set morale=greatest(0,morale-prm.morale_damage*opp_share)
+        where active;
+      select jsonb_object_agg(side,jsonb_build_object(
+        'die',die,'luck',luck,'power',eff,'share',share,
+        'morale_before',morale_before,'morale_after',morale,'losses',loss
+      )) into v_round_sides from pg_temp.mb_side where active;
+
       insert into fauxlore.military_battle_rounds(
         battle_id,round_no,attacker_die,defender_die,attacker_luck,defender_luck,
         attacker_power,defender_power,attacker_share,
         morale_attacker_before,morale_defender_before,morale_attacker_after,morale_defender_after,
-        attacker_losses,defender_losses,details
-      ) values(
-        b.id,v_round,v_die_a,v_die_b,v_luck_a,v_luck_b,v_eff_a,v_eff_b,v_share_a,
-        v_ma_before,v_mb_before,v_morale_a,v_morale_b,v_loss_a,v_loss_b,v_details
-      );
+        attacker_losses,defender_losses,details,sides
+      )
+      select b.id,v_round,coalesce(a.die,1::smallint),coalesce(d.die,1::smallint),
+        coalesce(a.luck,1),coalesce(d.luck,1),a.eff,d.eff,a.share,
+        coalesce(a.morale_before,a.morale),coalesce(d.morale_before,d.morale),
+        a.morale,d.morale,a.loss,d.loss,v_details,v_round_sides
+      from pg_temp.mb_side a cross join pg_temp.mb_side d
+      where a.side='attacker' and d.side='defender';
       v_round_count:=v_round;
 
-      select coalesce(sum(u.qty),0)::integer,
-             coalesce(sum(u.qty) filter(where u.archetype in ('melee_infantry','missile_infantry','cavalry')),0)::integer
-        into v_total_a,v_hold_a from pg_temp.mb_unit u where u.side='attacker' and u.qty>0;
-      select coalesce(sum(u.qty),0)::integer,
-             coalesce(sum(u.qty) filter(where u.archetype in ('melee_infantry','missile_infantry','cavalry')),0)::integer
-        into v_total_b,v_hold_b from pg_temp.mb_unit u where u.side='defender' and u.qty>0;
-      if b.domain='naval' then v_hold_a:=v_total_a; v_hold_b:=v_total_b; end if;
-      if v_hold_a=0 or v_hold_b=0 or v_morale_a<=0 or v_morale_b<=0 then
-        if (v_hold_a=0 or v_morale_a<=0) and (v_hold_b=0 or v_morale_b<=0) then
-          v_winner_side:=case when v_eff_a>v_eff_b then 'attacker'
-            when v_eff_b>v_eff_a then 'defender' else 'defender' end;
-        elsif v_hold_a=0 or v_morale_a<=0 then v_winner_side:='defender';
-        else v_winner_side:='attacker'; end if;
+      update pg_temp.mb_side s set
+        total_models=coalesce((select sum(u.qty)::integer from pg_temp.mb_unit u where u.side=s.side and u.qty>0),0),
+        hold_models=case when b.domain='naval'
+          then coalesce((select sum(u.qty)::integer from pg_temp.mb_unit u where u.side=s.side and u.qty>0),0)
+          else coalesce((select sum(u.qty)::integer from pg_temp.mb_unit u
+            where u.side=s.side and u.qty>0 and u.archetype in ('melee_infantry','missile_infantry','cavalry')),0)
+        end
+      where s.active;
+      update pg_temp.mb_side set active=false
+        where active and (hold_models=0 or morale<=0);
+      select count(*) into v_active_count from pg_temp.mb_side where active;
+      if v_active_count<=1 then
+        if v_active_count=0 then
+          select side into v_winner_side from pg_temp.mb_side
+            where side=any(v_round_active)
+            order by eff desc,case side when 'defender' then 0 when 'attacker' then 1 else 2 end limit 1;
+        else
+          select side into v_winner_side from pg_temp.mb_side where active;
+        end if;
         exit;
       end if;
     end loop;
     if v_winner_side is null then
-      if v_morale_a>v_morale_b then v_winner_side:='attacker';
-      elsif v_morale_b>v_morale_a then v_winner_side:='defender';
-      elsif v_eff_a>v_eff_b then v_winner_side:='attacker';
-      elsif v_eff_b>v_eff_a then v_winner_side:='defender';
-      else v_winner_side:='defender'; end if;
+      select side into v_winner_side from pg_temp.mb_side where active
+        order by morale desc,eff desc,
+          case side when 'defender' then 0 when 'attacker' then 1 else 2 end limit 1;
     end if;
   end if;
 
-  v_winner_state:=case when v_winner_side='attacker' then b.attacker_state_id else b.defender_state_id end;
-  v_loser_side:=case when v_winner_side='attacker' then 'defender' else 'attacker' end;
-  v_loser_state:=case when v_loser_side='attacker' then b.attacker_state_id else b.defender_state_id end;
-
-  if b.domain='land' then
-    v_dest:=fauxlore.military_battle_land_retreat(b.id,v_loser_state);
-    if v_dest is not null then
-      for rec in
-        select distinct p.formation_id
-        from fauxlore.military_battle_participants p
-        join fauxlore.military_formations f on f.id=p.formation_id
-        where p.battle_id=b.id and p.side=v_loser_side and not p.passenger and f.active
-          and exists(select 1 from fauxlore.military_formation_units fu where fu.formation_id=f.id)
-      loop
-        update fauxlore.military_formations f
-          set province_id=v_dest,
-              position_x=(select (p.center->>0)::double precision from fauxlore.provinces p where p.id=v_dest),
-              position_y=(select (p.center->>1)::double precision from fauxlore.provinces p where p.id=v_dest)
-          where f.id=rec.formation_id;
-      end loop;
+  -- Отступают все проигравшие стороны: каждая получает свою безопасную провинцию/порт.
+  v_retreat:=null;
+  for rec in
+    select x.side from (
+      select distinct side from fauxlore.military_battle_participants
+      where battle_id=b.id and side<>v_winner_side
+    ) x
+    order by case x.side when 'attacker' then 1 when 'defender' then 2 else 3 end
+  loop
+    v_side:=rec.side;
+    v_dest:=null; v_rx:=null; v_ry:=null;
+    if b.domain='land' then
+      v_dest:=fauxlore.military_battle_land_retreat_side(b.id,v_side);
+      if v_dest is not null then
+        for rec2 in
+          select distinct p.formation_id
+          from fauxlore.military_battle_participants p
+          join fauxlore.military_formations f on f.id=p.formation_id
+          where p.battle_id=b.id and p.side=v_side and not p.passenger and f.active
+            and exists(select 1 from fauxlore.military_formation_units fu where fu.formation_id=f.id)
+        loop
+          update fauxlore.military_formations f
+            set province_id=v_dest,
+                position_x=(select (p.center->>0)::double precision from fauxlore.provinces p where p.id=v_dest),
+                position_y=(select (p.center->>1)::double precision from fauxlore.provinces p where p.id=v_dest)
+            where f.id=rec2.formation_id;
+        end loop;
+      else
+        for rec2 in
+          select distinct p.formation_id from fauxlore.military_battle_participants p
+          join fauxlore.military_formations f on f.id=p.formation_id
+          where p.battle_id=b.id and p.side=v_side and not p.passenger and f.active
+        loop
+          perform fauxlore.military_battle_destroy_formation(rec2.formation_id);
+        end loop;
+      end if;
     else
-      for rec in
-        select distinct p.formation_id from fauxlore.military_battle_participants p
-        join fauxlore.military_formations f on f.id=p.formation_id
-        where p.battle_id=b.id and p.side=v_loser_side and not p.passenger and f.active
-      loop
-        perform fauxlore.military_battle_destroy_formation(rec.formation_id);
-      end loop;
+      select r.province_id,r.x,r.y into v_dest,v_rx,v_ry
+        from fauxlore.military_battle_naval_retreat_side(b.id,v_side) r limit 1;
+      if v_dest is not null then
+        for rec2 in
+          select distinct p.formation_id from fauxlore.military_battle_participants p
+          join fauxlore.military_formations f on f.id=p.formation_id
+          where p.battle_id=b.id and p.side=v_side and not p.passenger and f.active
+            and exists(select 1 from fauxlore.military_formation_units fu where fu.formation_id=f.id)
+        loop
+          update fauxlore.military_formations set province_id=v_dest,position_x=v_rx,position_y=v_ry
+            where id=rec2.formation_id;
+        end loop;
+      else
+        for rec2 in
+          select distinct p.formation_id from fauxlore.military_battle_participants p
+          join fauxlore.military_formations f on f.id=p.formation_id
+          where p.battle_id=b.id and p.side=v_side and not p.passenger and f.active
+        loop
+          perform fauxlore.military_battle_destroy_formation(rec2.formation_id);
+        end loop;
+      end if;
     end if;
-  else
-    select r.province_id,r.x,r.y into v_dest,v_rx,v_ry
-      from fauxlore.military_battle_naval_retreat(b.id,v_loser_state) r limit 1;
-    if v_dest is not null then
-      for rec in
-        select distinct p.formation_id from fauxlore.military_battle_participants p
-        join fauxlore.military_formations f on f.id=p.formation_id
-        where p.battle_id=b.id and p.side=v_loser_side and not p.passenger and f.active
-          and exists(select 1 from fauxlore.military_formation_units fu where fu.formation_id=f.id)
-      loop
-        update fauxlore.military_formations set province_id=v_dest,position_x=v_rx,position_y=v_ry
-          where id=rec.formation_id;
-      end loop;
-    else
-      for rec in
-        select distinct p.formation_id from fauxlore.military_battle_participants p
-        join fauxlore.military_formations f on f.id=p.formation_id
-        where p.battle_id=b.id and p.side=v_loser_side and not p.passenger and f.active
-      loop
-        perform fauxlore.military_battle_destroy_formation(rec.formation_id);
-      end loop;
-    end if;
-  end if;
+    insert into fauxlore.military_battle_retreats(battle_id,side,province_id)
+      values(b.id,v_side,v_dest)
+      on conflict (battle_id,side) do update set province_id=excluded.province_id;
+    if v_dest is not null and v_retreat is null then v_retreat:=v_dest; end if;
+  end loop;
 
   -- Пустые формирования (включая потопленные флотилии с пассажирами) уходят из игры.
   for rec in
@@ -8281,9 +8397,14 @@ begin
     end if;
   end loop;
 
+  select min(p.state_id) filter (where p.state_id<>0) into v_winner_state
+  from fauxlore.military_battle_participants p
+  where p.battle_id=b.id and p.side=v_winner_side;
+
   update fauxlore.military_battles
-    set status='resolved',winner_state_id=v_winner_state,resolved_at=now(),
-        resolved_year=v_year_now,resolved_turn=v_turn_now,retreat_province_id=v_dest
+    set status='resolved',winner_state_id=v_winner_state,winner_side=v_winner_side,
+        resolved_at=now(),resolved_year=v_year_now,resolved_turn=v_turn_now,
+        retreat_province_id=v_retreat
     where id=b.id;
 
   for rec in
@@ -8293,7 +8414,7 @@ begin
   loop
     insert into fauxlore.notifications(account_id,kind,title,message,target_provinces,target_layer,target_battle_id)
     select distinct ast.account_id,'military_battle',
-      case when rec.state_id=v_winner_state then 'Победа в бою за '||v_province_name
+      case when rec.side=v_winner_side then 'Победа в бою за '||v_province_name
            else 'Поражение в бою за '||v_province_name end,
       'Бой завершён. Прямые потери государства: '||rec.people_lost||' чел.',
       array[b.province_id],'military',b.id
@@ -8315,7 +8436,7 @@ CREATE FUNCTION fauxlore.military_battle_roll_d6(p_battle_id bigint, p_round int
     SET search_path TO ''
     AS $$
 begin
-  if p_round<1 or p_side not in ('attacker','defender') then
+  if p_round<1 or p_side not in ('attacker','defender','third') then
     raise sqlstate '22023' using message='Некорректный бросок сражения';
   end if;
   return (1+floor(fauxlore.military_battle_seeded_fraction(
@@ -8357,6 +8478,38 @@ $$;
 
 
 --
+-- Name: military_battle_side_hostile_state(bigint, text, integer); Type: FUNCTION; Schema: fauxlore; Owner: -
+--
+
+CREATE FUNCTION fauxlore.military_battle_side_hostile_state(p_battle_id bigint, p_side text, p_other_state integer) RETURNS boolean
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  v_state_ids integer[];
+  v_other_state_ids integer[];
+  v_has_neutral boolean;
+begin
+  select coalesce(array_agg(distinct p.state_id) filter (where p.state_id<>0),array[]::integer[]),
+         coalesce(bool_or(p.state_id=0),false)
+    into v_state_ids,v_has_neutral
+  from fauxlore.military_battle_participants p
+  where p.battle_id=p_battle_id and p.side=p_side;
+  select coalesce(array_agg(distinct p.state_id) filter (where p.state_id<>0),array[]::integer[])
+    into v_other_state_ids
+  from fauxlore.military_battle_participants p
+  where p.battle_id=p_battle_id and p.side<>p_side;
+  if p_other_state is null or p_other_state=0 then
+    return not v_has_neutral;
+  end if;
+  if p_other_state=any(v_state_ids) then return false; end if;
+  if p_other_state=any(v_other_state_ids) then return true; end if;
+  if v_has_neutral then return true; end if;
+  return exists(select 1 from unnest(v_state_ids) s where fauxlore.military_states_at_war(s,p_other_state));
+end $$;
+
+
+--
 -- Name: military_battle_sync_contacts(integer, text, integer, integer); Type: FUNCTION; Schema: fauxlore; Owner: -
 --
 
@@ -8385,34 +8538,43 @@ begin
     where province_id=p_province_id and domain=p_domain and status in ('pending','needs_admin')
     order by id desc limit 1 for update;
   if found then
-    if b.attacker_state_id is null or b.defender_state_id is null then
-      v_state_side:=coalesce(b.attacker_state_id,b.defender_state_id);
-      v_conflict:=exists(select 1 from unnest(v_states) s where s<>v_state_side);
-    else
-      v_conflict:=v_neutral or exists(
-        select 1 from unnest(v_states) s
-        where s not in (b.attacker_state_id,b.defender_state_id)
-          and (fauxlore.military_states_at_war(s,b.attacker_state_id) or
-               fauxlore.military_states_at_war(s,b.defender_state_id))
-      );
-    end if;
+    for rec in
+      select cf.formation_id,mapped.side
+      from fauxlore.military_battle_contact_formations(p_province_id,p_domain) cf
+      join lateral (
+        select p.side
+        from fauxlore.military_battle_participants p
+        where p.battle_id=b.id and p.state_id=coalesce(cf.state_id,0)
+        order by case p.side when 'attacker' then 1 when 'defender' then 2 else 3 end
+        limit 1
+      ) mapped on true
+    loop
+      perform fauxlore.military_battle_add_participant(b.id,rec.formation_id,rec.side,false);
+    end loop;
+    with contact as (
+      select distinct coalesce(cf.state_id,0) state_id
+      from fauxlore.military_battle_contact_formations(p_province_id,p_domain) cf
+    ), mapped as (
+      select distinct p.state_id from fauxlore.military_battle_participants p where p.battle_id=b.id
+    ), unaligned as (
+      select c.state_id from contact c
+      where not exists(select 1 from mapped m where m.state_id=c.state_id)
+    )
+    select
+      exists(select 1 from unaligned u where u.state_id=0)
+      or exists(
+        select 1 from unaligned u
+        where u.state_id<>0 and (
+          exists(select 1 from fauxlore.military_battle_participants p
+            where p.battle_id=b.id and p.state_id=0)
+          or exists(select 1 from fauxlore.military_battle_participants p
+            where p.battle_id=b.id and p.state_id<>0
+              and fauxlore.military_states_at_war(u.state_id,p.state_id))
+        )
+      )
+    into v_conflict;
     v_status:=case when v_conflict then 'needs_admin' else 'pending' end;
     if b.status<>v_status then update fauxlore.military_battles set status=v_status where id=b.id; end if;
-    for rec in
-      select cf.formation_id,cf.state_id from fauxlore.military_battle_contact_formations(p_province_id,p_domain) cf
-    loop
-      v_side:=null;
-      if rec.state_id is null then
-        if b.attacker_state_id is null then v_side:='attacker';
-        elsif b.defender_state_id is null then v_side:='defender';
-        end if;
-      elsif rec.state_id=b.attacker_state_id then v_side:='attacker';
-      elsif rec.state_id=b.defender_state_id then v_side:='defender';
-      end if;
-      if v_side is not null then
-        perform fauxlore.military_battle_add_participant(b.id,rec.formation_id,v_side,false);
-      end if;
-    end loop;
     return b.id;
   end if;
 
@@ -8887,7 +9049,7 @@ CREATE FUNCTION fauxlore.military_formation_in_pending_battle(p_formation_id big
   select exists(
     select 1 from fauxlore.military_battle_participants p
     join fauxlore.military_battles b on b.id=p.battle_id
-    where p.formation_id=p_formation_id and p.side in ('attacker','defender')
+    where p.formation_id=p_formation_id and p.side in ('attacker','defender','third')
       and b.status in ('pending','needs_admin')
   )
 $$;
@@ -19273,15 +19435,16 @@ declare
   actor fauxlore.accounts;
   b fauxlore.military_battles;
   v_payload jsonb:=coalesce(payload,'{}'::jsonb);
-  v_att numeric; v_def numeric;
+  v_att numeric; v_def numeric; v_third numeric;
   v_prev text; v_count integer;
+  v_assignments jsonb;
   rec record;
 begin
   actor:=fauxlore.current_account();
   if actor.id is null or actor.role is distinct from 'admin' then
     raise sqlstate '42501' using message='Нужна роль администратора';
   end if;
-  if action is null or action not in ('set_coefficients','resolve') then
+  if action is null or action not in ('set_coefficients','assign_sides','resolve') then
     raise sqlstate '22023' using message='Неизвестное действие администратора сражений';
   end if;
   if jsonb_typeof(v_payload)<>'object' then
@@ -19300,17 +19463,89 @@ begin
     end if;
     v_att:=b.attacker_power_coefficient;
     v_def:=b.defender_power_coefficient;
+    v_third:=b.third_power_coefficient;
     if v_payload ? 'attacker_power_coefficient' then
       v_att:=fauxlore.military_battle_parse_coefficient(v_payload->'attacker_power_coefficient');
     end if;
     if v_payload ? 'defender_power_coefficient' then
       v_def:=fauxlore.military_battle_parse_coefficient(v_payload->'defender_power_coefficient');
     end if;
+    if v_payload ? 'third_power_coefficient' then
+      v_third:=fauxlore.military_battle_parse_coefficient(v_payload->'third_power_coefficient');
+    end if;
     update fauxlore.military_battles
-      set attacker_power_coefficient=v_att,defender_power_coefficient=v_def
+      set attacker_power_coefficient=v_att,defender_power_coefficient=v_def,
+          third_power_coefficient=v_third
       where id=b.id;
     return jsonb_build_object('ok',true,'id',b.id,'status',b.status,
-      'attacker_power_coefficient',v_att,'defender_power_coefficient',v_def);
+      'attacker_power_coefficient',v_att,'defender_power_coefficient',v_def,
+      'third_power_coefficient',v_third);
+  end if;
+
+  if action='assign_sides' then
+    if b.status not in ('pending','needs_admin') then
+      raise sqlstate '55000' using message='Стороны можно менять только до расчёта сражения';
+    end if;
+    v_assignments:=v_payload->'assignments';
+    if v_assignments is null or jsonb_typeof(v_assignments)<>'array' then
+      raise sqlstate '22023' using message='Не передано распределение сторон';
+    end if;
+    if to_regclass('pg_temp.mb_assign_group') is null then
+      create temp table pg_temp.mb_assign_group(
+        group_key integer primary key,state_id integer,state_name text
+      ) on commit drop;
+    end if;
+    if to_regclass('pg_temp.mb_assign_input') is null then
+      create temp table pg_temp.mb_assign_input(
+        group_key integer primary key,side text not null
+      ) on commit drop;
+    end if;
+    truncate pg_temp.mb_assign_group,pg_temp.mb_assign_input;
+    insert into pg_temp.mb_assign_group(group_key,state_id,state_name)
+    select coalesce(cf.state_id,0),cf.state_id,
+      coalesce((select c.name from fauxlore.map_categories c
+        where c.layer='states' and c.id=cf.state_id),'Нейтральные силы')
+    from fauxlore.military_battle_contact_formations(b.province_id,b.domain) cf
+    group by cf.state_id;
+    begin
+      insert into pg_temp.mb_assign_input(group_key,side)
+      select coalesce(nullif(a->>'state_id','')::integer,0),btrim(coalesce(a->>'side',''))
+      from jsonb_array_elements(v_assignments) a;
+    exception when others then
+      raise sqlstate '22023' using message='Некорректное распределение сторон';
+    end;
+    if exists(select 1 from pg_temp.mb_assign_input i
+      where not exists(select 1 from pg_temp.mb_assign_group g where g.group_key=i.group_key)) then
+      raise sqlstate '22023' using message='В распределении есть сторона, которой нет в провинции';
+    end if;
+    if exists(select 1 from pg_temp.mb_assign_input where side not in ('attacker','defender','third')) then
+      raise sqlstate '22023' using message='Допустимые стороны: attacker, defender, third';
+    end if;
+    if exists(select 1 from pg_temp.mb_assign_group g
+      where not exists(select 1 from pg_temp.mb_assign_input i where i.group_key=g.group_key)) then
+      raise sqlstate '22023' using message='Назначьте сторону каждому контингенту в провинции';
+    end if;
+    if not exists(select 1 from pg_temp.mb_assign_input where side='attacker')
+       or not exists(select 1 from pg_temp.mb_assign_input where side='defender') then
+      raise sqlstate '22023' using message='Нужны минимум два лагеря: атакующий и защитник';
+    end if;
+    delete from fauxlore.military_battle_participants where battle_id=b.id;
+    for rec in
+      select cf.formation_id,i.side
+      from fauxlore.military_battle_contact_formations(b.province_id,b.domain) cf
+      join pg_temp.mb_assign_input i on i.group_key=coalesce(cf.state_id,0)
+      order by cf.formation_id
+    loop
+      perform fauxlore.military_battle_add_participant(b.id,rec.formation_id,rec.side,false);
+    end loop;
+    update fauxlore.military_battles set
+      attacker_state_id=(select min(bp.state_id) filter (where bp.state_id<>0)
+        from fauxlore.military_battle_participants bp where bp.battle_id=b.id and bp.side='attacker'),
+      defender_state_id=(select min(bp.state_id) filter (where bp.state_id<>0)
+        from fauxlore.military_battle_participants bp where bp.battle_id=b.id and bp.side='defender'),
+      status='pending'
+      where id=b.id;
+    return jsonb_build_object('ok',true,'id',b.id,'status','pending');
   end if;
 
   if b.status='needs_admin' then
@@ -19343,7 +19578,7 @@ begin
   perform set_config('fauxlore.battle_internal',v_prev,true);
   select * into b from fauxlore.military_battles where id=battle_key;
   return jsonb_build_object('ok',true,'id',b.id,'status',b.status,
-    'winner_state_id',b.winner_state_id,
+    'winner_state_id',b.winner_state_id,'winner_side',b.winner_side,
     'rounds',(select count(*) from fauxlore.military_battle_rounds r where r.battle_id=b.id));
 end $$;
 
@@ -19552,22 +19787,41 @@ begin
     'id',b.id,'province_id',b.province_id,'province_name',p.name,
     'domain',b.domain,'status',b.status,'year',b.year,'turn',b.turn,
     'resolved_year',b.resolved_year,'resolved_turn',b.resolved_turn,
-    'attacker_state_id',b.attacker_state_id,'attacker_state_name',case when b.attacker_state_id is null then 'Нейтральные силы' else att.name end,'attacker_color',att.color,
-    'defender_state_id',b.defender_state_id,'defender_state_name',case when b.defender_state_id is null then 'Нейтральные силы' else def.name end,'defender_color',def.color,
+    'attacker_state_id',sd.att_id,'attacker_state_name',sd.att_name,'attacker_color',att.color,
+    'defender_state_id',sd.def_id,'defender_state_name',sd.def_name,'defender_color',def.color,
+    'third_state_id',sd.third_id,'third_state_name',sd.third_name,'third_color',thd.color,
     'winner_state_id',b.winner_state_id,
-    'winner_side',case when b.status='resolved' then case when b.winner_state_id is not distinct from b.attacker_state_id then 'attacker'
-      when b.winner_state_id is not distinct from b.defender_state_id then 'defender' else null end else null end,
+    'winner_side',b.winner_side,
     'participant_formation_ids',coalesce((
       select jsonb_agg(bp.formation_id order by bp.formation_id)
       from fauxlore.military_battle_participants bp
-      where bp.battle_id=b.id and not bp.passenger and bp.side in ('attacker','defender')
+      where bp.battle_id=b.id and not bp.passenger
     ),'[]'::jsonb)
   ) order by case b.status when 'pending' then 0 when 'needs_admin' then 1 else 2 end,b.id desc),'[]'::jsonb)
   into v_battles
   from fauxlore.military_battles b
   join fauxlore.provinces p on p.id=b.province_id
-  left join fauxlore.map_categories att on att.layer='states' and att.id=b.attacker_state_id
-  left join fauxlore.map_categories def on def.layer='states' and def.id=b.defender_state_id
+  cross join lateral (
+    select
+      (select min(bp.state_id) filter (where bp.state_id<>0) from fauxlore.military_battle_participants bp
+        where bp.battle_id=b.id and bp.side='attacker') att_id,
+      (select string_agg(x.name, ', ' order by x.name) from
+        (select distinct bp.state_name name from fauxlore.military_battle_participants bp
+          where bp.battle_id=b.id and bp.side='attacker') x) att_name,
+      (select min(bp.state_id) filter (where bp.state_id<>0) from fauxlore.military_battle_participants bp
+        where bp.battle_id=b.id and bp.side='defender') def_id,
+      (select string_agg(x.name, ', ' order by x.name) from
+        (select distinct bp.state_name name from fauxlore.military_battle_participants bp
+          where bp.battle_id=b.id and bp.side='defender') x) def_name,
+      (select min(bp.state_id) filter (where bp.state_id<>0) from fauxlore.military_battle_participants bp
+        where bp.battle_id=b.id and bp.side='third') third_id,
+      (select string_agg(x.name, ', ' order by x.name) from
+        (select distinct bp.state_name name from fauxlore.military_battle_participants bp
+          where bp.battle_id=b.id and bp.side='third') x) third_name
+  ) sd
+  left join fauxlore.map_categories att on att.layer='states' and att.id=sd.att_id
+  left join fauxlore.map_categories def on def.layer='states' and def.id=sd.def_id
+  left join fauxlore.map_categories thd on thd.layer='states' and thd.id=sd.third_id
   where (
       b.status in ('pending','needs_admin')
       or (b.status='resolved' and (
@@ -19579,7 +19833,8 @@ begin
       actor.role='admin'
       or exists(
         select 1 from fauxlore.account_states ast
-        where ast.account_id=actor.id and ast.state_id in (b.attacker_state_id,b.defender_state_id)
+        join fauxlore.military_battle_participants bp on bp.state_id=ast.state_id
+        where ast.account_id=actor.id and bp.battle_id=b.id
       )
     );
   return jsonb_build_object('battles',v_battles,
@@ -19600,6 +19855,9 @@ declare
   b fauxlore.military_battles;
   target_state integer;
   v_payload jsonb:=coalesce(payload,'{}'::jsonb);
+  v_att_id integer; v_def_id integer; v_third_id integer;
+  v_att_name text; v_def_name text; v_third_name text;
+  v_winner_name text;
 begin
   actor:=fauxlore.current_account();
   if actor.id is null then raise sqlstate '42501' using message='Требуется вход'; end if;
@@ -19609,24 +19867,60 @@ begin
     if not found then raise sqlstate 'P0002' using message='Сражение не найдено'; end if;
     if actor.role<>'admin' and not exists(
       select 1 from fauxlore.account_states ast
-      where ast.account_id=actor.id and ast.state_id in (b.attacker_state_id,b.defender_state_id)
+      join fauxlore.military_battle_participants bp on bp.battle_id=b.id
+      where ast.account_id=actor.id and ast.state_id=bp.state_id
     ) then raise sqlstate '42501' using message='Нет доступа к сражению'; end if;
+    select
+      (select min(bp.state_id) filter (where bp.state_id<>0) from fauxlore.military_battle_participants bp
+        where bp.battle_id=b.id and bp.side='attacker'),
+      (select min(bp.state_id) filter (where bp.state_id<>0) from fauxlore.military_battle_participants bp
+        where bp.battle_id=b.id and bp.side='defender'),
+      (select min(bp.state_id) filter (where bp.state_id<>0) from fauxlore.military_battle_participants bp
+        where bp.battle_id=b.id and bp.side='third')
+      into v_att_id,v_def_id,v_third_id;
+    select
+      (select string_agg(x.name,', ' order by x.name) from
+        (select distinct bp.state_name name from fauxlore.military_battle_participants bp
+          where bp.battle_id=b.id and bp.side='attacker') x),
+      (select string_agg(x.name,', ' order by x.name) from
+        (select distinct bp.state_name name from fauxlore.military_battle_participants bp
+          where bp.battle_id=b.id and bp.side='defender') x),
+      (select string_agg(x.name,', ' order by x.name) from
+        (select distinct bp.state_name name from fauxlore.military_battle_participants bp
+          where bp.battle_id=b.id and bp.side='third') x)
+      into v_att_name,v_def_name,v_third_name;
+    if b.winner_side is not null then
+      v_winner_name:=case b.winner_side when 'attacker' then v_att_name
+        when 'defender' then v_def_name else v_third_name end;
+    else
+      v_winner_name:=case when b.winner_state_id is null then 'Нейтральные силы'
+        else (select c.name from fauxlore.map_categories c where c.layer='states' and c.id=b.winner_state_id) end;
+    end if;
     return jsonb_build_object(
       'id',b.id,'province_id',b.province_id,
       'province_name',(select p.name from fauxlore.provinces p where p.id=b.province_id),
       'domain',b.domain,'status',b.status,'year',b.year,'turn',b.turn,
       'attacker_power_coefficient',b.attacker_power_coefficient,
       'defender_power_coefficient',b.defender_power_coefficient,
+      'third_power_coefficient',b.third_power_coefficient,
       'resolved_year',b.resolved_year,'resolved_turn',b.resolved_turn,
       'retreat_province_id',b.retreat_province_id,
       'retreat_province_name',(select rp.name from fauxlore.provinces rp where rp.id=b.retreat_province_id),
-      'attacker_state_id',b.attacker_state_id,'defender_state_id',b.defender_state_id,
-      'attacker_state_name',(case when b.attacker_state_id is null then 'Нейтральные силы' else (select c.name from fauxlore.map_categories c where c.layer='states' and c.id=b.attacker_state_id) end),
-      'defender_state_name',(case when b.defender_state_id is null then 'Нейтральные силы' else (select c.name from fauxlore.map_categories c where c.layer='states' and c.id=b.defender_state_id) end),
+      'retreats',coalesce((
+        select jsonb_agg(jsonb_build_object(
+          'side',r.side,'province_id',r.province_id,'province_name',rp.name
+        ) order by case r.side when 'attacker' then 1 when 'defender' then 2 else 3 end)
+        from fauxlore.military_battle_retreats r
+        left join fauxlore.provinces rp on rp.id=r.province_id
+        where r.battle_id=b.id
+      ),'[]'::jsonb),
+      'attacker_state_id',v_att_id,'defender_state_id',v_def_id,'third_state_id',v_third_id,
+      'attacker_state_name',v_att_name,
+      'defender_state_name',v_def_name,
+      'third_state_name',v_third_name,
       'winner_state_id',b.winner_state_id,
-      'winner_state_name',(case when b.winner_state_id is null then 'Нейтральные силы' else (select c.name from fauxlore.map_categories c where c.layer='states' and c.id=b.winner_state_id) end),
-      'winner_side',case when b.status='resolved' then case when b.winner_state_id is not distinct from b.attacker_state_id then 'attacker'
-        when b.winner_state_id is not distinct from b.defender_state_id then 'defender' else null end else null end,
+      'winner_state_name',v_winner_name,
+      'winner_side',b.winner_side,
       'terrain',jsonb_build_object(
         'assault_penalty',b.terrain_assault_penalty,
         'landform',b.terrain_snapshot->>'landform','relief',b.terrain_snapshot->>'relief',
@@ -19651,10 +19945,29 @@ begin
           'initial_combat_models',p.initial_combat_models,'losses',p.losses,
           'commander_fate',p.commander_fate,'commander_death_chance',p.commander_death_chance,
           'commander_death_roll',p.commander_death_roll
-        ) order by case p.side when 'attacker' then 0 else 1 end,p.passenger,p.formation_id)
+        ) order by case p.side when 'attacker' then 0 when 'defender' then 1 else 2 end,
+          p.passenger,p.formation_id)
         from fauxlore.military_battle_participants p
         where p.battle_id=b.id
       ),'[]'::jsonb),
+      'admin_groups',case when actor.role='admin' and b.status in ('pending','needs_admin') then coalesce((
+        select jsonb_agg(jsonb_build_object(
+          'state_id',g.state_id,'state_name',g.state_name,'side',g.side,'formations',g.formations
+        ) order by case when g.state_id is null then 1 else 0 end,g.state_name)
+        from (
+          select cf.state_id,
+            coalesce((select c.name from fauxlore.map_categories c
+              where c.layer='states' and c.id=cf.state_id),'Нейтральные силы') state_name,
+            (select min(bp.side) from fauxlore.military_battle_participants bp
+              where bp.battle_id=b.id and bp.state_id=coalesce(cf.state_id,0)) side,
+            jsonb_agg(jsonb_build_object(
+              'formation_id',cf.formation_id,'formation_name',f.name
+            ) order by f.name,cf.formation_id) formations
+          from fauxlore.military_battle_contact_formations(b.province_id,b.domain) cf
+          join fauxlore.military_formations f on f.id=cf.formation_id
+          group by cf.state_id
+        ) g
+      ),'[]'::jsonb) else null end,
       'rounds',coalesce((
         select jsonb_agg((to_jsonb(r)-'battle_id'-'id') order by r.round_no)
         from fauxlore.military_battle_rounds r where r.battle_id=b.id
@@ -19676,25 +19989,33 @@ begin
         'domain',q.domain,'status',q.status,'year',q.year,'turn',q.turn,
         'resolved_year',q.resolved_year,'resolved_turn',q.resolved_turn,
         'opponent_state_id',q.opponent_state_id,'opponent_name',q.opponent_name,
-        'own_side',case when q.attacker_state_id=target_state then 'attacker' else 'defender' end,
+        'own_side',q.own_side,
         'outcome',case when q.status='resolved' then
-          case when q.winner_state_id=target_state then 'victory' else 'defeat' end
+          case when q.won_by_target then 'victory' else 'defeat' end
           else q.status end,
         'people_lost',q.people_lost,'commander_dead',q.commander_dead
       ) order by q.year desc,q.turn desc,q.id desc)
       from (
         select mb.*,pr.name province_name,
-          case when mb.attacker_state_id=target_state then mb.defender_state_id else mb.attacker_state_id end opponent_state_id,
-          coalesce((select c.name from fauxlore.map_categories c
-            where c.layer='states' and c.id=case when mb.attacker_state_id=target_state
-              then mb.defender_state_id else mb.attacker_state_id end),'Нейтральные силы') opponent_name,
+          (select min(bp.state_id) from fauxlore.military_battle_participants bp
+            where bp.battle_id=mb.id and bp.state_id<>target_state and bp.state_id<>0) opponent_state_id,
+          coalesce((select string_agg(x.name,', ' order by x.name) from
+            (select distinct bp.state_name name from fauxlore.military_battle_participants bp
+              where bp.battle_id=mb.id and bp.state_id<>target_state) x),
+            'Нейтральные силы') opponent_name,
+          (select bp.side from fauxlore.military_battle_participants bp
+            where bp.battle_id=mb.id and bp.state_id=target_state
+            order by case bp.side when 'attacker' then 1 when 'defender' then 2 else 3 end limit 1) own_side,
+          exists(select 1 from fauxlore.military_battle_participants bp
+            where bp.battle_id=mb.id and bp.state_id=target_state and bp.side=mb.winner_side) won_by_target,
           coalesce((select sum((bp.losses->>'people_lost')::bigint)
             from fauxlore.military_battle_participants bp
             where bp.battle_id=mb.id and bp.state_id=target_state),0) people_lost,
           exists(select 1 from fauxlore.military_battle_participants bp
             where bp.battle_id=mb.id and bp.state_id=target_state and bp.commander_fate='dead') commander_dead
         from fauxlore.military_battles mb join fauxlore.provinces pr on pr.id=mb.province_id
-        where mb.attacker_state_id=target_state or mb.defender_state_id=target_state
+        where exists(select 1 from fauxlore.military_battle_participants bp
+          where bp.battle_id=mb.id and bp.state_id=target_state)
         order by mb.year desc,mb.turn desc,mb.id desc limit 100
       ) q
     ),'[]'::jsonb));
@@ -19743,7 +20064,10 @@ begin
       from fauxlore.military_battles b
       join fauxlore.provinces pr on pr.id=b.province_id
       where b.status in ('pending','needs_admin')
-        and (b.attacker_state_id=target_state or b.defender_state_id=target_state)
+        and exists(
+          select 1 from fauxlore.military_battle_participants bp
+          where bp.battle_id=b.id and bp.state_id=target_state
+        )
     ),'[]'::jsonb)
   );
 end $$;
@@ -22528,7 +22852,19 @@ CREATE TABLE fauxlore.military_battle_participants (
     joined_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT military_battle_participants_commander_fate_check CHECK ((commander_fate = ANY (ARRAY['dead'::text, 'survived'::text]))),
     CONSTRAINT military_battle_participants_domain_check CHECK ((domain = ANY (ARRAY['land'::text, 'naval'::text]))),
-    CONSTRAINT military_battle_participants_side_check CHECK ((side = ANY (ARRAY['attacker'::text, 'defender'::text])))
+    CONSTRAINT military_battle_participants_side_check CHECK ((side = ANY (ARRAY['attacker'::text, 'defender'::text, 'third'::text])))
+);
+
+
+--
+-- Name: military_battle_retreats; Type: TABLE; Schema: fauxlore; Owner: -
+--
+
+CREATE TABLE fauxlore.military_battle_retreats (
+    battle_id bigint NOT NULL,
+    side text NOT NULL,
+    province_id integer,
+    CONSTRAINT military_battle_retreats_side_check CHECK ((side = ANY (ARRAY['attacker'::text, 'defender'::text, 'third'::text])))
 );
 
 
@@ -22555,6 +22891,7 @@ CREATE TABLE fauxlore.military_battle_rounds (
     defender_losses integer NOT NULL,
     details jsonb DEFAULT '{}'::jsonb NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    sides jsonb DEFAULT '{}'::jsonb NOT NULL,
     CONSTRAINT military_battle_rounds_attacker_die_check CHECK (((attacker_die >= 1) AND (attacker_die <= 6))),
     CONSTRAINT military_battle_rounds_attacker_losses_check CHECK ((attacker_losses >= 0)),
     CONSTRAINT military_battle_rounds_defender_die_check CHECK (((defender_die >= 1) AND (defender_die <= 6))),
@@ -22621,11 +22958,15 @@ CREATE TABLE fauxlore.military_battles (
     retreat_province_id integer,
     attacker_power_coefficient numeric(6,3) DEFAULT 1 NOT NULL,
     defender_power_coefficient numeric(6,3) DEFAULT 1 NOT NULL,
+    third_power_coefficient numeric(6,3) DEFAULT 1 NOT NULL,
+    winner_side text,
     CONSTRAINT military_battles_attacker_power_coefficient_check CHECK (((attacker_power_coefficient >= 0.1) AND (attacker_power_coefficient <= (2)::numeric))),
     CONSTRAINT military_battles_defender_power_coefficient_check CHECK (((defender_power_coefficient >= 0.1) AND (defender_power_coefficient <= (2)::numeric))),
     CONSTRAINT military_battles_domain_check CHECK ((domain = ANY (ARRAY['land'::text, 'naval'::text]))),
     CONSTRAINT military_battles_participants_check CHECK ((jsonb_typeof(participants) = 'array'::text)),
-    CONSTRAINT military_battles_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'needs_admin'::text, 'resolved'::text, 'cancelled'::text])))
+    CONSTRAINT military_battles_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'needs_admin'::text, 'resolved'::text, 'cancelled'::text]))),
+    CONSTRAINT military_battles_third_power_coefficient_check CHECK (((third_power_coefficient >= 0.1) AND (third_power_coefficient <= (2)::numeric))),
+    CONSTRAINT military_battles_winner_side_check CHECK (((winner_side IS NULL) OR (winner_side = ANY (ARRAY['attacker'::text, 'defender'::text, 'third'::text]))))
 );
 
 
@@ -25460,6 +25801,14 @@ ALTER TABLE ONLY fauxlore.military_battle_participants
 
 
 --
+-- Name: military_battle_retreats military_battle_retreats_pkey; Type: CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.military_battle_retreats
+    ADD CONSTRAINT military_battle_retreats_pkey PRIMARY KEY (battle_id, side);
+
+
+--
 -- Name: military_battle_rounds military_battle_rounds_battle_id_round_no_key; Type: CONSTRAINT; Schema: fauxlore; Owner: -
 --
 
@@ -26919,6 +27268,13 @@ CREATE INDEX marker_state_idx ON fauxlore.map_markers USING btree (state_layer, 
 --
 
 CREATE INDEX military_battle_participants_formation_idx ON fauxlore.military_battle_participants USING btree (formation_id, battle_id);
+
+
+--
+-- Name: military_battle_participants_state_idx; Type: INDEX; Schema: fauxlore; Owner: -
+--
+
+CREATE INDEX military_battle_participants_state_idx ON fauxlore.military_battle_participants USING btree (state_id, battle_id);
 
 
 --
@@ -28769,6 +29125,22 @@ ALTER TABLE ONLY fauxlore.mercenary_groups
 
 ALTER TABLE ONLY fauxlore.military_battle_participants
     ADD CONSTRAINT military_battle_participants_battle_id_fkey FOREIGN KEY (battle_id) REFERENCES fauxlore.military_battles(id) ON DELETE CASCADE;
+
+
+--
+-- Name: military_battle_retreats military_battle_retreats_battle_id_fkey; Type: FK CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.military_battle_retreats
+    ADD CONSTRAINT military_battle_retreats_battle_id_fkey FOREIGN KEY (battle_id) REFERENCES fauxlore.military_battles(id) ON DELETE CASCADE;
+
+
+--
+-- Name: military_battle_retreats military_battle_retreats_province_id_fkey; Type: FK CONSTRAINT; Schema: fauxlore; Owner: -
+--
+
+ALTER TABLE ONLY fauxlore.military_battle_retreats
+    ADD CONSTRAINT military_battle_retreats_province_id_fkey FOREIGN KEY (province_id) REFERENCES fauxlore.provinces(id);
 
 
 --
@@ -31770,6 +32142,13 @@ REVOKE ALL ON FUNCTION fauxlore.military_battle_land_retreat(p_battle_id bigint,
 
 
 --
+-- Name: FUNCTION military_battle_land_retreat_side(p_battle_id bigint, p_loser_side text); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.military_battle_land_retreat_side(p_battle_id bigint, p_loser_side text) FROM PUBLIC;
+
+
+--
 -- Name: FUNCTION military_battle_local_terrain_multiplier(p_landform text, p_relief text, p_archetype text); Type: ACL; Schema: fauxlore; Owner: -
 --
 
@@ -31788,6 +32167,13 @@ REVOKE ALL ON FUNCTION fauxlore.military_battle_matchup(p_attacker text, p_defen
 --
 
 REVOKE ALL ON FUNCTION fauxlore.military_battle_naval_retreat(p_battle_id bigint, p_loser_state integer) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION military_battle_naval_retreat_side(p_battle_id bigint, p_loser_side text); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.military_battle_naval_retreat_side(p_battle_id bigint, p_loser_side text) FROM PUBLIC;
 
 
 --
@@ -31823,6 +32209,13 @@ REVOKE ALL ON FUNCTION fauxlore.military_battle_round_luck(p_die smallint) FROM 
 --
 
 REVOKE ALL ON FUNCTION fauxlore.military_battle_seeded_fraction(p_key text) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION military_battle_side_hostile_state(p_battle_id bigint, p_side text, p_other_state integer); Type: ACL; Schema: fauxlore; Owner: -
+--
+
+REVOKE ALL ON FUNCTION fauxlore.military_battle_side_hostile_state(p_battle_id bigint, p_side text, p_other_state integer) FROM PUBLIC;
 
 
 --
@@ -33675,5 +34068,5 @@ GRANT INSERT(expires_at) ON TABLE fauxlore_vps_preview.sessions TO fauxlore_auth
 -- PostgreSQL database dump complete
 --
 
-\unrestrict uuejuHtG4frsqaiZRMxHfupUJVCoXcSc8xggG1uBa4HyTn9HnOUU1SsBNkLzfWl
+\unrestrict MmUf1hQSmgveIxkByJFUPOGULner5ccXpeVpdqs7R8M4MexFNYcG1nFXwcq4jAc
 

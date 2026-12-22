@@ -1,7 +1,7 @@
 // Список государств и оболочка страниц государства; открывает renderStateDetails.
-import {renderStateDetails} from './state-ui.js?v=battle-admin-20261222';
+import {renderStateDetails} from './state-ui.js?v=battle-sides-20261222';
 import {PRINCIPLES} from './state-principles.js';
-import {governmentFormPreviewApi} from './supabase-api.js?v=battle-admin-20261222';
+import {governmentFormPreviewApi} from './supabase-api.js?v=battle-sides-20261222';
 import {
   $,
   STATE_SECTIONS,
@@ -11,7 +11,7 @@ import {
   showStatus,
   ui,
   uiActions,
-} from './ui-core.js?v=battle-admin-20261222';
+} from './ui-core.js?v=battle-sides-20261222';
 
 export function renderPlayerStateSection(host, tab, quiet = false) {
   if (!ui.user) {
